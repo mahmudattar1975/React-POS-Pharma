@@ -3,6 +3,7 @@ import { getItemAndBatchesByBarcode, getOtherBranchStock, getSellableBatches, se
 import { searchCustomers } from '../erp/customers.js';
 import { getErpSession } from '../erp/erpAuth.js';
 import { config } from '../config.js';
+import { projectErpBranchStock } from '../crossBranchStock.js';
 
 export const erpRouter = Router();
 
@@ -59,7 +60,16 @@ erpRouter.get('/items/:itemNo/batches', async (req, res) => {
 // cashier can't get a cross-branch answer right now, not that the sale itself is blocked.
 erpRouter.get('/items/:itemNo/other-branches', async (req, res) => {
   try {
-    res.json(await getOtherBranchStock(Number(req.params.itemNo)));
+    const rows = await getOtherBranchStock(Number(req.params.itemNo));
+    // SEC-06: admins keep exact quantities; other authenticated users get the same coarse band used
+    // by the PharmaDB route. The projection happens here so an ERP client can never read exact stock
+    // from a cashier response.
+    res.json(rows.map((row) => projectErpBranchStock({
+      storeNo: row.storeNo,
+      storeNameEn: row.storeNameEn,
+      storeNameAr: row.storeNameAr,
+      qtyOnHand: row.qtyOnHand,
+    }, req.auth)));
   } catch (err) {
     res.status(502).json({ error: String(err) });
   }

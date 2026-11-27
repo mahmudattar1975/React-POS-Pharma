@@ -37,7 +37,9 @@ export interface ControlledRegisterEntry {
   prescriptionId?: string; // registry id
   prescriptionNo?: string;
   prescriberName?: string;
-  patientNationalId?: string;
+  // SEC-12: the register is persisted in localStorage and its CSV/UI only ever show a masked ID,
+  // so keep the masked value here instead of a second plaintext copy of the patient's national ID.
+  patientNationalIdMasked?: string;
   invoiceId?: string;
   invoiceNo?: string;
   saleLineId?: string;

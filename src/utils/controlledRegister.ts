@@ -5,7 +5,6 @@ import type {
   ControlledRegisterEntry,
   ControlledRegisterKind,
 } from '../types/controlledRegister';
-import { maskNationalId } from './wasfaty';
 
 export const CONTROLLED_REGISTER_KIND_LABEL: Record<ControlledRegisterKind, string> = {
   opening: 'Opening balance',
@@ -135,7 +134,7 @@ export function controlledRegisterCsv(
         entry.branchId ? branchNames[entry.branchId] ?? entry.branchId : 'Unassigned',
         entry.prescriptionNo ?? '',
         entry.prescriberName ?? '',
-        maskNationalId(entry.patientNationalId),
+        entry.patientNationalIdMasked ?? '',
         entry.invoiceNo ?? '',
         entry.returnNo ?? '',
         entry.pharmacist,

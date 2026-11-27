@@ -22,10 +22,15 @@ export interface BranchContext {
   source: 'database' | 'fallback';
 }
 
+// SEC-06: exact quantities are returned only to admins. Cashiers get a coarse hint so the
+// "where can I get this?" helper still works without disclosing another branch's exact stock.
+export type StockAvailability = 'in_stock' | 'low_stock';
+
 export interface BranchStock {
   branchId: string;
   code: string;
   nameEn: string;
   nameAr: string;
-  qtyOnHand: number;
+  availability: StockAvailability;
+  qtyOnHand?: number;
 }

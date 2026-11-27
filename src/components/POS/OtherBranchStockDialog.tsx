@@ -4,11 +4,17 @@ import {
   Typography, CircularProgress, Alert, Stack, Chip,
 } from '@mui/material';
 import { getOtherBranchStock } from '../../api/branchApi';
-import type { BranchStock } from '../../types/branch';
+import type { BranchStock, StockAvailability } from '../../types/branch';
 import type { Item } from '../../types/catalog';
 import { formatQty } from '../../utils/format';
 
-import { T } from '../../i18n';
+import { T, useT } from '../../i18n';
+
+const AVAILABILITY_LABEL: Record<StockAvailability, string> = {
+  in_stock: 'In stock',
+  low_stock: 'Low stock',
+};
+
 interface Props {
   open: boolean;
   item: Item | null;
@@ -18,6 +24,7 @@ interface Props {
 // Reads OUR shared PharmaDB, not the read-only ERP, so it works for every catalogue item - local
 // seed items included. A server failure is advisory: the cashier simply cannot check right now.
 export default function OtherBranchStockDialog({ open, item, onClose }: Props) {
+  const tr = useT();
   const [state, setState] = useState<{ loading: boolean; error: string | null; branches: BranchStock[] }>({
     loading: false,
     error: null,
@@ -79,7 +86,9 @@ export default function OtherBranchStockDialog({ open, item, onClose }: Props) {
                     }
                     secondary={b.nameAr}
                   />
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{formatQty(b.qtyOnHand)}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {typeof b.qtyOnHand === 'number' ? formatQty(b.qtyOnHand) : tr(AVAILABILITY_LABEL[b.availability])}
+                  </Typography>
                 </ListItem>
               ))}
             </List>

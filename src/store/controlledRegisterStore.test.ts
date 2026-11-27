@@ -113,6 +113,16 @@ describe('controlledRegisterStore', () => {
     expect(returned.reversalOf).toBe(dispensed.id);
   });
 
+  it('persists only a masked patient ID, never the raw national ID', () => {
+    const [, entry] = dispense(1);
+    expect(entry.patientNationalIdMasked).toBe('••••••7890');
+    expect(entry).not.toHaveProperty('patientNationalId');
+
+    const serialised = JSON.stringify(register.getState().entries);
+    expect(serialised).toContain('patientNationalIdMasked');
+    expect(serialised).not.toContain('1234567890');
+  });
+
   it('seeds the opening row only once per item and branch', () => {
     dispense(1);
     catalog.getState().decrementBatch('b-tr-1', 1);

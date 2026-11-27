@@ -25,7 +25,6 @@ import {
 import { CONTROLLED_STATUS_LABEL } from '../../utils/controlledSubstances';
 import { formatQty } from '../../utils/format';
 import { itemCodes } from '../../utils/itemMaster';
-import { maskNationalId } from '../../utils/wasfaty';
 
 import { T, useT } from '../../i18n';
 const KIND_COLOR: Record<ControlledRegisterKind, 'default' | 'primary' | 'success' | 'warning' | 'error'> = {
@@ -438,7 +437,7 @@ export default function ControlledRegisterPage() {
                   </TableCell>
                   <TableCell>
                     <Typography variant="caption" sx={{ display: 'block' }}>{entry.prescriberName ?? '—'}</Typography>
-                    <Typography variant="caption" color="text.secondary">{maskNationalId(entry.patientNationalId) || '—'}</Typography>
+                    <Typography variant="caption" color="text.secondary">{entry.patientNationalIdMasked || '—'}</Typography>
                   </TableCell>
                   <TableCell>
                     <Typography variant="caption" sx={{ display: 'block' }}>{entry.pharmacist}</Typography>

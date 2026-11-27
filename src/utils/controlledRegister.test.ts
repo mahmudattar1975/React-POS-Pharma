@@ -82,7 +82,7 @@ describe('controlledRegisterCsv', () => {
           expiryDate: '2028-01-31',
           prescriptionNo: 'RX-2001',
           prescriberName: 'Dr. Saleh',
-          patientNationalId: '1234567890',
+          patientNationalIdMasked: '••••••7890',
           invoiceNo: 'SIM-000001',
           pharmacist: 'Mona',
           witness: 'Omar',
@@ -113,7 +113,8 @@ describe('controlledRegisterCsv', () => {
     expect(dispensed).toContain(',,10,15,CC-01 — Riyadh,RX-2001,Dr. Saleh,');
     expect(dispensed).toContain('"Dispensed, ""as written"""');
     expect(dispensed).toContain('Mona,Omar');
-    // Full national ID never leaves the building.
+    // The store persists only the masked value, so the CSV cannot leak the full ID.
+    expect(dispensed).toContain('••••••7890');
     expect(dispensed).not.toContain('1234567890');
 
     const returned = lines[2];

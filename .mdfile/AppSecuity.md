@@ -854,5 +854,103 @@ process can still use the key".
 - `data/zatca-invoices.json` (signed UBL retention) and the RSD/Wasfaty ledgers are still plaintext
   JSON. They are not the CSID private key, but they do contain invoice/customer data and need their
   own retention/access-control decision.
-- SEC-11 (JWT in localStorage), SEC-12 (PHI in localStorage), SEC-06 (cross-branch stock policy),
-  SEC-07 (tenant/company columns), rate limiting and WORM/central audit shipping remain open.
+- SEC-11 (JWT in localStorage), SEC-12 (PHI in localStorage) and SEC-07 (tenant/company columns),
+  rate limiting and WORM/central audit shipping remained open at this point. SEC-11/12 are closed in
+  §17 and SEC-06 is closed with a tiered policy in §18.
+
+---
+
+## 17. Remediation status — SEC-11/12 browser storage (2026-11-27)
+
+Owner-approved scope: synthetic tokens for implementation/tests; real dotnet-pos JWT configuration
+and authorized staging verification remain deferred. A BFF/HttpOnly-cookie redesign would require
+changes across `:4300` auth, CORS credentials, CSRF protection and every E2E seed, so it was **not**
+attempted in this pass. The local-first sale remains authoritative; no SQL/DB data was changed.
+
+### 17.1 Implemented
+
+| Finding | Change | Evidence |
+|---|---|---|
+| SEC-11 | `src/store/authStore.ts` no longer uses Zustand `persist`. The JWT is written only to `sessionStorage['pharmacy-auth-token']`; `localStorage['pharmacy-auth']` keeps cashierId/username/fullName/isAdmin only. A reload in the same tab restores the session; a new tab has no token and is logged out. | `authStore.ts` |
+| SEC-11 | A legacy full session found in `pharmacy-auth` is migrated once: token copied to sessionStorage, localStorage rewritten without it. Missing token, malformed JSON and stale identity are treated as logged out. Logout clears both keys. | `src/store/authStore.test.ts` |
+| SEC-11 | `authHeaders()`, `posApi`, `RequireAuth`, `App.tsx` boot sync and all `:4300` clients still read the same in-memory `CashierSession`; no API/business logic changed. E2E seeds the two keys separately. | `e2e/fixtures.ts`, `.tmp-screenshots/capture.mjs` |
+| SEC-12 | The controlled-drug register no longer persists a second raw national ID: new rows store `patientNationalIdMasked`, and pre-existing persisted rows are sanitised on rehydrate. CSV/UI already only showed the masked value, so the export and displayed register are unchanged. | `types/controlledRegister.ts`, `controlledRegisterStore.ts`, `utils/controlledRegister.ts`, `ControlledRegisterPage.tsx` |
+| SEC-12 | Customer lookup now masks the national ID in the result list (the raw value remains available in the store for the Wasfaty/prescription capture flows). | `CustomerLookupDialog.tsx` |
+| Tests | 6 new regressions: token absent from localStorage, legacy migration, logout clearing both stores, tokenless identity rejected, malformed envelope removed, controlled-register mask/no raw ID. | `src/store/authStore.test.ts`, `src/store/controlledRegisterStore.test.ts` |
+
+### 17.2 Verification evidence
+
+- `npm run build` (root `tsc -b && vite build`) and server `npm run build` (`tsc -b`): pass, no
+  chunk-size warning. `npm run lint`: pass with only pre-existing warnings; no new warning in the
+  changed files.
+- `npm test`: **628 passed / 54 files** (was 622/53 after SEC-09; 6 new tests).
+  `npm run test:e2e`: **47 passed** — POS, prescription, controlled-register, Wasfaty, RSD and
+  return flows stayed green with the backend down, so local-first behaviour is unchanged.
+- `authHeaders()` read cost (100,000 calls after 2,000 warm-ups): before **10.27 ms total /
+  0.000103 ms per call** (with zustand-persist storage warnings in Node); after **10.71 ms total /
+  0.000107 ms per call** (no storage warnings). Difference is within measurement noise and not on a
+  user-visible path. No SQL query, index or DB write was involved.
+- No real dotnet-pos token, live ZATCA/SFDA call, destructive staging action or third-party test was
+  performed.
+
+### 17.3 Remaining risks / decisions required
+
+- `sessionStorage` is still JavaScript-readable: any successful XSS in the same tab can read the
+  token. This removes the persistent/replayable copy, not token theft in an active session.
+- There is no server-side revocation/deny-list, refresh rotation, HttpOnly cookie or BFF. Real
+  dotnet-pos JWT config and a staging replay test are still mandatory before production.
+- Prescriptions, sales, customers and retry queues still contain raw PHI in localStorage because the
+  till must keep selling offline and refills/controlled registers/receipt reprints need those values.
+  Logging out deliberately does **not** wipe them; doing so would destroy ERP records. OS account
+  separation, kiosk auto-lock, retention limits and a server-authoritative PHI design are still needed.
+- Client-side PHI encryption was not used: it is not XSS-proof and WebCrypto's async API conflicts
+  with the synchronous Zustand selectors. Do not describe this pass as “PHI eliminated” or “100%
+  secure”; it is a bounded footprint reduction plus a credential-storage fix.
+- SEC-07, rate limiting and WORM/central audit shipping remain open; SEC-06 is now tiered (§18).
+
+---
+
+## 18. Remediation status — SEC-06 cross-branch stock (2026-11-27)
+
+Owner-approved policy: **admins keep exact quantities; cashiers get branch identity plus a coarse
+availability hint**. This preserves the "this branch is out — where else can I get it?" till helper
+without putting exact commercial stock counts into every cashier session. No company/tenant claim or
+column exists yet (SEC-07), so a same-company-only filter is explicitly *not* claimed here.
+
+### 18.1 Implemented
+
+| Finding | Change | Evidence |
+|---|---|---|
+| SEC-06 | `server/src/crossBranchStock.ts` derives `availability` from the verified `req.auth` only: `<10` units → `low_stock`, `>=10` → `in_stock`. Exact `qtyOnHand` is omitted from the response object unless `isAdmin` is true; query/body values cannot override it, and a missing principal fails closed to the coarse view. | `crossBranchStock.ts` |
+| SEC-06 | Both disclosure paths use the same projection: `/api/stock/other-branches` (`projectLocalBranchStock`) and `/api/erp/items/:itemNo/other-branches` (`projectErpBranchStock`). Zero-stock branches remain excluded and existing sort order is unchanged. | `routes/stock.ts`, `routes/erp.ts` |
+| SEC-06 | The branch-master lookup now selects only `id`, `code`, `nameEn`, `nameAr` instead of whole `BranchRecord` rows. No `Batch` query, index, schema or DB write changed. | `routes/stock.ts` |
+| UX | `BranchStock.qtyOnHand` is now optional and `availability` is required. The dialog shows the exact number for admins and a translated `In stock` / `Low stock` label for cashiers. | `types/branch.ts`, `api/erpApi.ts`, `OtherBranchStockDialog.tsx`, `i18n/translations.ts` |
+| Tests | 5 new HTTP-level regressions: cashier response has no exact quantity on both routes, admin response keeps it on both routes, `?isAdmin=true` is ignored, and a principal-less request still fails closed to the coarse view. | `server/tests/routes/crossBranchStock.test.ts` |
+
+### 18.2 Verification evidence
+
+- `npm run build` (root `tsc -b && vite build`) and server `npm run build` (`tsc -b`): pass, no
+  chunk-size warning. `npm run lint`: pass with only pre-existing warnings; no new warning in the
+  changed files.
+- `npm test`: **633 passed / 55 files** (was 628/54 after SEC-11/12; 5 new SEC-06 route tests).
+  `npm run test:e2e`: **47 passed** — POS, prescription, controlled-register, Wasfaty, RSD and
+  return flows stayed green with the backend down, so local-first behaviour is unchanged.
+- DTO + `JSON.stringify` cost (100,000 calls after 2,000 warm-ups): old exact row **99.42 ms total /
+  0.000994 ms per call / 94 bytes**; new cashier row **112.32 ms / 0.001123 ms / 105 bytes**; new
+  admin row **127.43 ms / 0.001274 ms / 120 bytes**. ERP row: **105.17 ms / 0.001052 ms** coarse and
+  **121.73 ms / 0.001217 ms** exact. The projection adds roughly 0.00013–0.00028 ms per row and is
+  not user-visible at these branch counts. No SQL execution plan comparison was needed because no
+  query shape, index or table changed; the only SQL adjustment was a narrower branch-name projection.
+- No live database write, ERP call, destructive staging action or third-party test was performed.
+
+### 18.3 Remaining risks / decisions required
+
+- Branch identity and names are still returned to cashiers — that was the approved business need.
+  The coarse band is a hint, not a stock count, but the `<10` threshold is now a documented policy.
+- There is no token-derived `companyId`/`tenantId` and no company column on `Branch`/`Batch`, so
+  cross-company leakage is *unverifiable and unenforceable* until SEC-07 plus dotnet-pos claim
+  changes land. Do not describe this as full tenant isolation.
+- Exact access depends on the verified `isAdmin` JWT signal. Real staging verification still needs
+  authorized admin and cashier tokens from dotnet-pos; this pass used synthetic signed tokens only.
+- The ERP variant remains advisory and is not confirmed live against the real ERP backend; an
+  unavailable ERP still means "can't check right now" and never blocks a sale.

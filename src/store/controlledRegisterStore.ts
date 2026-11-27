@@ -15,6 +15,7 @@ import type {
 } from '../types/controlledRegister';
 import { useCatalogStore } from './catalogStore';
 import { currentBranchId, rowsForBranch } from '../utils/branchScope';
+import { maskNationalId } from '../utils/wasfaty';
 
 interface ControlledRegisterState {
   entries: ControlledRegisterEntry[];
@@ -107,7 +108,7 @@ export const useControlledRegisterStore = create<ControlledRegisterState>()(
           prescriptionId: input.prescriptionId,
           prescriptionNo: input.prescriptionNo,
           prescriberName: input.prescriberName,
-          patientNationalId: input.patientNationalId,
+          patientNationalIdMasked: maskNationalId(input.patientNationalId),
           invoiceId: input.invoiceId,
           invoiceNo: input.invoiceNo,
           saleLineId: input.saleLineId,
@@ -122,6 +123,22 @@ export const useControlledRegisterStore = create<ControlledRegisterState>()(
         return opening ? [opening, entry] : [entry];
       },
     }),
-    { name: 'pharmacy-controlled-register' },
+    {
+      name: 'pharmacy-controlled-register',
+      // Migrate existing local registers in place: the raw ID is replaced by the same masked value
+      // the UI and CSV already exported, so historical rows keep their display without the PHI copy.
+      onRehydrateStorage: () => (state) => {
+        if (!state) return;
+        state.entries = state.entries.map((entry) => {
+          const sanitized = entry as ControlledRegisterEntry & { patientNationalId?: string };
+          if (typeof sanitized.patientNationalId === 'string') {
+            sanitized.patientNationalIdMasked =
+              sanitized.patientNationalIdMasked ?? maskNationalId(sanitized.patientNationalId);
+            delete sanitized.patientNationalId;
+          }
+          return sanitized;
+        });
+      },
+    },
   ),
 );

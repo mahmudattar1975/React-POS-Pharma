@@ -34,7 +34,9 @@ const context = await browser.newContext({
 });
 
 await context.addInitScript((session) => {
-  localStorage.setItem('pharmacy-auth', JSON.stringify({ state: { session }, version: 0 }));
+  const { token, ...publicSession } = session;
+  sessionStorage.setItem('pharmacy-auth-token', token);
+  localStorage.setItem('pharmacy-auth', JSON.stringify({ state: { session: publicSession }, version: 0 }));
 }, TEST_SESSION);
 
 await context.route('http://localhost:5000/**', (route) => {

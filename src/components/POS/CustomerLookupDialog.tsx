@@ -8,6 +8,7 @@ import { useCustomerStore } from '../../store/customerStore';
 import type { Customer, CustomerTier } from '../../types/customer';
 import { pointsToSar } from '../../utils/loyalty';
 import { formatMoney } from '../../utils/format';
+import { maskNationalId } from '../../utils/wasfaty';
 
 import { T, useT } from '../../i18n';
 interface Props {
@@ -107,7 +108,7 @@ export default function CustomerLookupDialog({ open, onClose, onSelect }: Props)
                   <ListItemText
                     primary={`${c.nameEn}${c.nameAr ? ` · ${c.nameAr}` : ''} ${c.tier !== 'normal' ? `(${tr(TIER_LABEL[c.tier])})` : ''}`}
                     secondary={
-                      `${c.phone}${c.email ? ` · ${c.email}` : ''}${c.nationalId ? ` · ID ${c.nationalId}` : ''} · ` +
+                      `${c.phone}${c.email ? ` · ${c.email}` : ''}${c.nationalId ? ` · ID ${maskNationalId(c.nationalId)}` : ''} · ` +
                       `${balance} points (SAR ${formatMoney(pointsToSar(balance))})` +
                       (mainAccount ? ` · household of ${mainAccount.nameEn}` : '')
                     }

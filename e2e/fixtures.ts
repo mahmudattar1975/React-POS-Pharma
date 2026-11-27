@@ -5,7 +5,8 @@ import { test as base, expect, type Page } from '@playwright/test';
 // means a bare page.goto('/') just lands on /login. Tests still want a genuinely fresh browser
 // context (fresh seed data/localStorage - see playwright.config.ts), so instead of sharing a
 // pre-authenticated context we seed the two things that gate entry, per context:
-//   1. the zustand-persisted auth session, via addInitScript (runs before the app boots);
+//   1. the cashier identity in localStorage plus its token in sessionStorage, via addInitScript
+//      (runs before the app boots; SEC-11 keeps credentials out of persistent storage);
 //   2. dotnet-pos itself, stubbed at the network layer - these specs are about this app's own
 //      behaviour, and the real backend needs SQL Server plus a cashier login to exist.
 // Any dotnet-pos endpoint a test happens to hit gets a benign empty JSON body; a failed mirror is
@@ -33,7 +34,9 @@ const OPEN_SHIFT = {
 
 async function seedCashierAndShift(page: Page) {
   await page.addInitScript((session) => {
-    localStorage.setItem('pharmacy-auth', JSON.stringify({ state: { session }, version: 0 }));
+    const { token, ...publicSession } = session;
+    sessionStorage.setItem('pharmacy-auth-token', token);
+    localStorage.setItem('pharmacy-auth', JSON.stringify({ state: { session: publicSession }, version: 0 }));
   }, TEST_SESSION);
 
   await page.route('http://localhost:5000/**', (route) => {

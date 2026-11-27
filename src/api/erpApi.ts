@@ -1,5 +1,6 @@
 // Talks to this app's own server (server/src/routes/erp.ts), which reads real item/batch/customer
 // data from XPH via the existing PharmaAxis .NET backend. Read-only - see server/src/erp/README.md.
+import type { StockAvailability } from '../types/branch';
 import { authHeaders } from './authHeaders';
 
 const BASE_URL = import.meta.env.VITE_ZATCA_SERVER_URL ?? 'http://localhost:4300';
@@ -92,7 +93,8 @@ export interface BranchStock {
   storeNo: number;
   storeNameAr: string;
   storeNameEn: string;
-  qtyOnHand: number;
+  availability: StockAvailability;
+  qtyOnHand?: number; // admins only (SEC-06)
 }
 
 // Not confirmed working against the real ERP backend yet (built from reading its source, not
