@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../db/prisma.js';
-import { terminalBranch } from '../branch.js';
+import { tenantOf } from '../tenant.js';
 import { DEFAULT_BRANCHES, type BranchRecord } from '../branches.js';
 import { projectLocalBranchStock, type LocalBranchStockDto } from '../crossBranchStock.js';
 
@@ -19,11 +19,14 @@ stockRouter.get('/other-branches', async (req, res) => {
   }
 
   try {
+    const tenant = tenantOf(req);
     const totals = await prisma.batch.groupBy({
       by: ['branchId'],
       where: {
+        // SEC-06/07: other branches are a till hint only when they belong to the SAME company.
+        companyId: tenant.companyId,
         itemId,
-        branchId: { not: terminalBranch.id },
+        branchId: { not: tenant.branchId },
         qtyOnHand: { gt: 0 },
       },
       _sum: { qtyOnHand: true },
@@ -33,6 +36,7 @@ stockRouter.get('/other-branches', async (req, res) => {
     let names: Array<Pick<BranchRecord, 'id' | 'code' | 'nameEn' | 'nameAr'>> = DEFAULT_BRANCHES;
     try {
       const rows = await prisma.branch.findMany({
+        where: { companyId: tenant.companyId },
         orderBy: { code: 'asc' },
         select: { id: true, code: true, nameEn: true, nameAr: true },
       });

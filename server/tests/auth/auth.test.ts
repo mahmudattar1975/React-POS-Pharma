@@ -66,6 +66,43 @@ function response() {
   return res as unknown as Response & { statusCode: number; body: unknown };
 }
 
+describe('SEC-07 tenant claims', () => {
+  it('reads configured company/branch claim names from a verified token', async () => {
+    const res = response();
+    const req = request(`Bearer ${await token({ claims: { tnt: 'cc-co-001', store: 'cc-br-002' } })}`);
+    const next = vi.fn();
+    await (requireAuth(await config({
+      AUTH_JWT_COMPANY_ID_CLAIM: 'tnt',
+      AUTH_JWT_BRANCH_ID_CLAIM: 'store',
+    })) as Handler)(req, res, next);
+    expect(next).toHaveBeenCalledOnce();
+    expect(req.auth).toMatchObject({ companyId: 'cc-co-001', branchId: 'cc-br-002' });
+  });
+
+  it('rejects a token with no tenant claims when they are required (production policy)', async () => {
+    const auth = requireAuth(await config({ AUTH_REQUIRE_TENANT_CLAIMS: 'true' }));
+    const res = response();
+    const next = vi.fn();
+    await (auth as Handler)(request(`Bearer ${await token()}`), res, next);
+    expect(res.statusCode).toBe(401);
+    expect(res.body).toEqual({ error: 'invalid_token' });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('accepts legacy tokens without tenant claims when the policy is disabled', async () => {
+    const res = response();
+    const req = request(`Bearer ${await token()}`);
+    const next = vi.fn();
+    await (requireAuth(await config({ AUTH_REQUIRE_TENANT_CLAIMS: 'false' })) as Handler)(req, res, next);
+    expect(next).toHaveBeenCalledOnce();
+    expect(req.auth?.companyId).toBeUndefined();
+  });
+
+  it('rejects an invalid tenant-policy flag at startup', async () => {
+    await expect(config({ AUTH_REQUIRE_TENANT_CLAIMS: 'maybe' })).rejects.toThrow(/true or false/);
+  });
+});
+
 describe('loadAuthConfig', () => {
   it('fails closed when the signing key or issuer/audience are missing', async () => {
     await expect(loadAuthConfig({})).rejects.toThrow(/AUTH_JWT_SECRET|required/i);

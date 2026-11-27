@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
-import { terminalBranch } from '../branch.js';
+import { tenantOf } from '../tenant.js';
 import { RequestError, badRequest, conflict } from '../validation/common.js';
 import { validateReturnInput, validateSaleInput } from '../validation/sales.js';
 
@@ -38,17 +38,18 @@ function respondWithError(res: Response, err: unknown): void {
 salesRouter.post('/', async (req, res) => {
   try {
     const input = validateSaleInput(req.body, cashierOf(req));
+    const tenant = tenantOf(req);
 
     const outcome = await prisma.$transaction(async (tx) => {
       // SEC-04 idempotency: replayed backups (from the pending-sync queue) must not decrement
       // stock a second time. A colliding document from another branch is a conflict, never a
       // silent overwrite.
       const existing = await tx.sale.findFirst({
-        where: { OR: [{ id: input.id }, { invoiceNo: input.invoiceNo }] },
-        select: { id: true, invoiceNo: true, branchId: true },
+        where: { companyId: tenant.companyId, OR: [{ id: input.id }, { invoiceNo: input.invoiceNo }] },
+        select: { id: true, invoiceNo: true, branchId: true, companyId: true },
       });
       if (existing) {
-        if (existing.branchId !== terminalBranch.id || existing.invoiceNo !== input.invoiceNo) {
+        if (existing.branchId !== tenant.branchId || existing.companyId !== tenant.companyId || existing.invoiceNo !== input.invoiceNo) {
           return { status: 409, body: { error: 'Document id or invoice number belongs to another sale.' } } as const;
         }
         return { status: 200, body: { ok: true, duplicate: true } } as const;
@@ -60,7 +61,7 @@ salesRouter.post('/', async (req, res) => {
       // update is the atomic stock check: it fails if this branch's shelf count is already short.
       for (const line of input.lines) {
         const batch = await tx.batch.findFirst({
-          where: { branchId: terminalBranch.id, itemId: line.itemId, batchNo: line.batchNo },
+          where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: line.itemId, batchNo: line.batchNo },
           select: { id: true },
         });
         if (!batch) continue; // A batch seeded only in the browser is skipped, never a backup failure.
@@ -77,7 +78,8 @@ salesRouter.post('/', async (req, res) => {
         data: {
           id: input.id,
           invoiceNo: input.invoiceNo,
-          branchId: terminalBranch.id,
+          branchId: tenant.branchId,
+          companyId: tenant.companyId,
           invoiceType: input.invoiceType,
           date: input.date,
           customerId: input.customerId,
@@ -149,15 +151,16 @@ salesRouter.post('/', async (req, res) => {
 salesRouter.post('/returns', async (req, res) => {
   try {
     const input = validateReturnInput(req.body);
+    const tenant = tenantOf(req);
 
     const outcome = await prisma.$transaction(async (tx) => {
       // SEC-03 idempotency: a replayed return must not restock the same lines again.
       const existing = await tx.returnRecord.findFirst({
-        where: { OR: [{ id: input.id }, { returnNo: input.returnNo }] },
-        select: { id: true, returnNo: true, branchId: true },
+        where: { companyId: tenant.companyId, OR: [{ id: input.id }, { returnNo: input.returnNo }] },
+        select: { id: true, returnNo: true, branchId: true, companyId: true },
       });
       if (existing) {
-        if (existing.branchId !== terminalBranch.id || existing.returnNo !== input.returnNo) {
+        if (existing.branchId !== tenant.branchId || existing.companyId !== tenant.companyId || existing.returnNo !== input.returnNo) {
           return { status: 409, body: { error: 'Return id or number belongs to another sale.' } } as const;
         }
         return { status: 200, body: { ok: true, duplicate: true } } as const;
@@ -166,7 +169,7 @@ salesRouter.post('/returns', async (req, res) => {
       // SEC-03: the original sale must belong to THIS terminal. Client-supplied line and invoice
       // ids can no longer reach another branch's rows.
       const original = await tx.sale.findFirst({
-        where: { id: input.originalInvoiceId, branchId: terminalBranch.id },
+        where: { id: input.originalInvoiceId, branchId: tenant.branchId, companyId: tenant.companyId },
         select: {
           id: true,
           pointsEarned: true,
@@ -219,7 +222,7 @@ salesRouter.post('/returns', async (req, res) => {
       for (const line of input.lines) {
         const source = originalById.get(line.saleLineId)!;
         const batch = await tx.batch.findFirst({
-          where: { branchId: terminalBranch.id, itemId: source.itemId, batchNo: source.batchNo },
+          where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: source.itemId, batchNo: source.batchNo },
           select: { id: true },
         });
         if (!batch) continue;
@@ -235,7 +238,8 @@ salesRouter.post('/returns', async (req, res) => {
         data: {
           id: input.id,
           returnNo: input.returnNo,
-          branchId: terminalBranch.id,
+          branchId: tenant.branchId,
+          companyId: tenant.companyId,
           date: input.date,
           originalInvoiceId: input.originalInvoiceId,
           originalInvoiceNo: input.originalInvoiceNo,

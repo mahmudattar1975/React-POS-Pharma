@@ -15,6 +15,15 @@ function strings(value: unknown): string[] {
   return typeof value === 'string' ? [value] : [];
 }
 
+// A tenant key may be issued as a string or an integer id. Anything else is unusable and is
+// treated as absent, which fails closed when tenant claims are required.
+function tenantId(claims: Record<string, unknown>, names: string[]): string | undefined {
+  const value = firstClaim(claims, names);
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
+  return undefined;
+}
+
 // Verifies signature, algorithm, issuer, audience and lifetimes before any claim is trusted.
 // Unknown claim layouts fail closed rather than yielding an anonymous principal.
 export async function verifyToken(token: string, config: AuthConfig): Promise<Principal> {
@@ -45,5 +54,12 @@ export async function verifyToken(token: string, config: AuthConfig): Promise<Pr
     (typeof adminValue === 'string' && adminValue.toLowerCase() === 'true') ||
     roles.some((role) => role.toLowerCase() === 'admin');
 
-  return { cashierId, username, fullName, roles, isAdmin, claims: payload };
+  const companyId = tenantId(claims, config.companyIdClaims);
+  const branchId = tenantId(claims, config.branchIdClaims);
+  if (config.requireTenantClaims) {
+    if (!companyId) throw new Error('invalid companyId claim');
+    if (!branchId) throw new Error('invalid branchId claim');
+  }
+
+  return { cashierId, username, fullName, roles, isAdmin, companyId, branchId, claims: payload };
 }

@@ -47,6 +47,10 @@ export async function securityAudit(
       cashierId: principal?.cashierId ?? 0,
       username: principal?.username ?? 'anonymous',
       fullName: principal?.fullName ?? '',
+      // SEC-07: which company/branch the action was performed under. A denied tenant attempt is
+      // recorded separately by requireTenant with both the claimed and expected scope.
+      companyId: req.tenant?.companyId ?? null,
+      branchId: req.tenant?.branchId ?? null,
     },
     detail: safeDetail(detail),
   };

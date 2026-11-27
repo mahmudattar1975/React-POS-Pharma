@@ -9,6 +9,10 @@ export interface Principal {
   roles: string[];
   isAdmin: boolean;
   claims: JWTPayload;
+  // SEC-07: optional in development (legacy tokens); required in production by AuthConfig.
+  // Derived only from verified claims, never from the request body or a local file.
+  companyId?: string;
+  branchId?: string;
 }
 
 declare global {

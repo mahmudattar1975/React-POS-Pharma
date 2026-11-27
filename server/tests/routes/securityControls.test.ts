@@ -181,7 +181,8 @@ describe('ZATCA production switches (SEC-10)', () => {
     expect(missing.body).toMatchObject({ error: 'confirmation_required', confirmation: 'PRODUCTION ENVIRONMENT' });
     expect(onboardingMocks.setZatcaEnvironment).not.toHaveBeenCalled();
     expect(await auditRecords()).toEqual([expect.objectContaining({
-      action: 'zatca.environment.production', outcome: 'denied', actor: { cashierId: 1, username: 'admin', fullName: 'Test Admin' },
+      action: 'zatca.environment.production', outcome: 'denied',
+      actor: expect.objectContaining({ cashierId: 1, username: 'admin', fullName: 'Test Admin' }),
     })]);
 
     const wrong = await post('/api/zatca/onboarding/environment', {

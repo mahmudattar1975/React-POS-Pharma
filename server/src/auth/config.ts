@@ -2,6 +2,7 @@
 // Fail closed: a missing key, issuer or audience prevents the server from starting rather than
 // silently accepting unauthenticated traffic.
 import { createRemoteJWKSet, importSPKI, jwtVerify } from 'jose';
+import { DEFAULT_COMPANY_ID } from '../companies.js';
 
 type VerifyKey = Parameters<typeof jwtVerify>[1];
 
@@ -15,6 +16,12 @@ export interface AuthConfig {
   fullNameClaims: string[];
   rolesClaims: string[];
   adminClaim: string;
+  // SEC-07: claim names and the expected company are environment-driven. The fallbacks are common
+  // claim spellings only; set the exact dotnet-pos names explicitly in production.
+  companyIdClaims: string[];
+  branchIdClaims: string[];
+  tenantCompanyId: string;
+  requireTenantClaims: boolean;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -30,6 +37,14 @@ function claimList(env: NodeJS.ProcessEnv, name: string, fallback: string): stri
     .split(',')
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+function boolEnv(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
+  const raw = env[name]?.trim().toLowerCase();
+  if (!raw) return fallback;
+  if (raw === 'true' || raw === '1' || raw === 'yes') return true;
+  if (raw === 'false' || raw === '0' || raw === 'no') return false;
+  throw new Error(`${name} must be true or false`);
 }
 
 export async function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): Promise<AuthConfig> {
@@ -82,5 +97,11 @@ export async function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): Prom
       'roles,role,http://schemas.microsoft.com/ws/2008/06/identity/claims/role'
     ),
     adminClaim: env.AUTH_JWT_ADMIN_CLAIM?.trim() || 'isAdmin',
+    companyIdClaims: claimList(env, 'AUTH_JWT_COMPANY_ID_CLAIM', 'companyId,tenantId,organizationId'),
+    branchIdClaims: claimList(env, 'AUTH_JWT_BRANCH_ID_CLAIM', 'branchId,branchCode,storeNo'),
+    tenantCompanyId: env.AUTH_TENANT_COMPANY_ID?.trim() || DEFAULT_COMPANY_ID,
+    // Production refuses any token without both tenant claims; development keeps accepting the
+    // legacy dotnet-pos token shape so the offline till and E2E suite remain usable.
+    requireTenantClaims: boolEnv(env, 'AUTH_REQUIRE_TENANT_CLAIMS', env.NODE_ENV === 'production'),
   };
 }

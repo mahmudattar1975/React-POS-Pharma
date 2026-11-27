@@ -13,7 +13,7 @@ import {
 } from '../../node_modules/.prisma/dotnet-pos-client/index.js';
 import { dotnetPos } from '../db/dotnetPosPrisma.js';
 import { prisma } from '../db/prisma.js';
-import { terminalBranch } from '../branch.js';
+import { tenantOf } from '../tenant.js';
 import { RequestError, badRequest } from '../validation/common.js';
 
 export const incentivesRouter = Router();
@@ -396,11 +396,12 @@ incentivesRouter.post('/records', requireAdmin, async (req, res) => {
       }
     }
 
-    // SEC-03/08: the original invoice must belong to this terminal. For a return this also gives
-    // the ORIGINAL invoice number, which is what the dotnet-pos sale row must match.
+    // SEC-03/07/08: the original invoice must belong to this terminal AND this company. For a
+    // return this also gives the ORIGINAL invoice number, which the dotnet-pos sale row must match.
+    const tenant = tenantOf(req);
     const localSale = saleId
       ? await prisma.sale.findFirst({
-          where: { id: saleId, branchId: terminalBranch.id },
+          where: { id: saleId, branchId: tenant.branchId, companyId: tenant.companyId },
           select: { id: true, invoiceNo: true },
         })
       : null;
@@ -410,7 +411,7 @@ incentivesRouter.post('/records', requireAdmin, async (req, res) => {
     // been backed up locally, a replay of this mirror must not increment it again.
     if (lines.some((l) => toNum(l.incentiveAmount) < 0)) {
       const recordedReturn = await prisma.returnRecord.findFirst({
-        where: { returnNo: invoiceNo, branchId: terminalBranch.id },
+        where: { returnNo: invoiceNo, branchId: tenant.branchId, companyId: tenant.companyId },
         select: { id: true },
       });
       if (recordedReturn) {

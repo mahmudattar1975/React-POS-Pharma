@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
-import { terminalBranch } from '../branch.js';
+import { tenantOf } from '../tenant.js';
 import { RequestError, conflict } from '../validation/common.js';
 import { validateReceiving, validateReversal } from '../validation/receiving.js';
 
@@ -34,14 +34,16 @@ function respondWithError(res: Response, err: unknown): void {
 receivingRouter.post('/', async (req, res) => {
   try {
     const input = validateReceiving(req.body);
+    const tenant = tenantOf(req);
     const outcome = await prisma.$transaction(async (tx) => {
       if (input.receivingId) {
-        const existing = await tx.receivingBackupEvent.findUnique({
-          where: { id: input.receivingId },
-          select: { branchId: true, kind: true },
+        // findFirst (not findUnique) so a replay id owned by another company is invisible here.
+        const existing = await tx.receivingBackupEvent.findFirst({
+          where: { id: input.receivingId, companyId: tenant.companyId },
+          select: { branchId: true, companyId: true, kind: true },
         });
         if (existing) {
-          if (existing.branchId !== terminalBranch.id || existing.kind !== 'receive') {
+          if (existing.branchId !== tenant.branchId || existing.companyId !== tenant.companyId || existing.kind !== 'receive') {
             return { status: 409, body: { error: 'Receiving event belongs to another terminal.' } } as const;
           }
           return { status: 200, body: { ok: true, duplicate: true } } as const;
@@ -72,7 +74,7 @@ receivingRouter.post('/', async (req, res) => {
       // uses locally, re-derived independently here rather than trusted from the client, since this
       // DB's own batches table may already differ from the browser's view of which batch is "new".
       const existingBatch = await tx.batch.findFirst({
-        where: { branchId: terminalBranch.id, itemId: input.itemId, batchNo: input.batchNo },
+        where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: input.itemId, batchNo: input.batchNo },
         select: { id: true },
       });
       if (existingBatch) {
@@ -86,15 +88,20 @@ receivingRouter.post('/', async (req, res) => {
         let newId = input.batchId;
         const idOwner = await tx.batch.findUnique({
           where: { id: input.batchId },
-          select: { branchId: true },
+          select: { branchId: true, companyId: true },
         });
-        if (idOwner && idOwner.branchId !== terminalBranch.id) {
-          newId = `${terminalBranch.id}:${input.batchId}`;
+        if (idOwner && (idOwner.branchId !== tenant.branchId || idOwner.companyId !== tenant.companyId)) {
+          // Preserve the existing within-company name; only a cross-company collision needs a
+          // company-qualified id so another tenant's batch can never be overwritten.
+          newId = idOwner.companyId !== tenant.companyId
+            ? `${tenant.companyId}:${input.batchId}`
+            : `${tenant.branchId}:${input.batchId}`;
         }
         await tx.batch.create({
           data: {
             id: newId,
-            branchId: terminalBranch.id,
+            branchId: tenant.branchId,
+            companyId: tenant.companyId,
             itemId: input.itemId,
             batchNo: input.batchNo,
             expiryDate: input.expiryDate ?? new Date(input.receivedDate),
@@ -112,7 +119,8 @@ receivingRouter.post('/', async (req, res) => {
           data: {
             id: input.receivingId,
             kind: 'receive',
-            branchId: terminalBranch.id,
+            branchId: tenant.branchId,
+            companyId: tenant.companyId,
             itemId: input.itemId,
             batchNo: input.batchNo,
             qty: input.qty,
@@ -135,14 +143,15 @@ receivingRouter.post('/', async (req, res) => {
 receivingRouter.post('/reverse', async (req, res) => {
   try {
     const input = validateReversal(req.body);
+    const tenant = tenantOf(req);
     const outcome = await prisma.$transaction(async (tx) => {
       if (input.reversalId) {
-        const existing = await tx.receivingBackupEvent.findUnique({
-          where: { id: input.reversalId },
-          select: { branchId: true, kind: true },
+        const existing = await tx.receivingBackupEvent.findFirst({
+          where: { id: input.reversalId, companyId: tenant.companyId },
+          select: { branchId: true, companyId: true, kind: true },
         });
         if (existing) {
-          if (existing.branchId !== terminalBranch.id || existing.kind !== 'reverse') {
+          if (existing.branchId !== tenant.branchId || existing.companyId !== tenant.companyId || existing.kind !== 'reverse') {
             return { status: 409, body: { error: 'Reversal belongs to another terminal.' } } as const;
           }
           return { status: 200, body: { ok: true, duplicate: true } } as const;
@@ -150,7 +159,7 @@ receivingRouter.post('/reverse', async (req, res) => {
       }
 
       const batch = await tx.batch.findFirst({
-        where: { branchId: terminalBranch.id, itemId: input.itemId, batchNo: input.batchNo },
+        where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: input.itemId, batchNo: input.batchNo },
         select: { id: true },
       });
       if (batch) {
@@ -167,7 +176,8 @@ receivingRouter.post('/reverse', async (req, res) => {
           data: {
             id: input.reversalId,
             kind: 'reverse',
-            branchId: terminalBranch.id,
+            branchId: tenant.branchId,
+            companyId: tenant.companyId,
             itemId: input.itemId,
             batchNo: input.batchNo,
             qty: input.qty,

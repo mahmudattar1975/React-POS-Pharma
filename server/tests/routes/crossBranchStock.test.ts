@@ -24,10 +24,19 @@ const SEED = {
 
 const prismaMock = {
   batch: {
-    groupBy: vi.fn(async () => SEED.batches.map((b) => ({ branchId: b.branchId, _sum: { qtyOnHand: b.qty } }))),
+    groupBy: vi.fn(async (args: any) => {
+      // SEC-07: assert the same-company filter at the query boundary, not just in the response.
+      expect(args.by).toEqual(['branchId']);
+      expect(args.where.companyId).toBe('cc-co-001');
+      expect(args.where.branchId).toEqual({ not: 'cc-br-001' });
+      return SEED.batches.map((b) => ({ branchId: b.branchId, _sum: { qtyOnHand: b.qty } }));
+    }),
   },
   branch: {
-    findMany: vi.fn(async () => SEED.branches),
+    findMany: vi.fn(async (args: any) => {
+      expect(args.where).toEqual({ companyId: 'cc-co-001' });
+      return SEED.branches;
+    }),
   },
 };
 

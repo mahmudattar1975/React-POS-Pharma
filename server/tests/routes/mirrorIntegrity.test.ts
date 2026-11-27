@@ -110,6 +110,7 @@ const prismaMock = {
   },
   receivingBackupEvent: {
     findUnique: async ({ where }: { where: Row }) => state.events.find((row) => matches(row, where)) ?? null,
+    findFirst: async ({ where }: { where: Row }) => state.events.find((row) => matches(row, where)) ?? null,
     create: async ({ data }: { data: Row }) => {
       state.events.push({ ...data });
       return data;
@@ -154,7 +155,7 @@ beforeEach(() => {
 
 function seedSale(branchId = 't1', qty = 5, returnedQty = 0) {
   state.sales.push({
-    id: 'sale-1', invoiceNo: 'T1-SIM-000001', branchId, status: 'completed',
+    id: 'sale-1', invoiceNo: 'T1-SIM-000001', branchId, companyId: 'cc-co-001', status: 'completed',
     pointsEarned: 10, pointsRedeemed: 0, pointsEarnedClawedBack: 0,
     pointsRedeemedRefunded: 0, totalIncentive: 5, totalIncentiveClawedBack: 0,
   });
@@ -165,7 +166,7 @@ function seedSale(branchId = 't1', qty = 5, returnedQty = 0) {
 
 function seedBatch(qty = 10, branchId = 't1') {
   state.batches.push({
-    id: 'bat-1', branchId, itemId: 'itm-1', batchNo: 'B1', qtyOnHand: qty,
+    id: 'bat-1', branchId, companyId: 'cc-co-001', itemId: 'itm-1', batchNo: 'B1', qtyOnHand: qty,
   });
 }
 
@@ -219,7 +220,7 @@ describe('sales mirror (SEC-03/04)', () => {
     const res = await post('/sales', salePayload());
     expect(res.status).toBe(201);
     expect(state.batches[0].qtyOnHand).toBe(8);
-    expect(state.sales[0]).toMatchObject({ branchId: 't1', cashierName: 'Amal Saleh', status: 'completed' });
+    expect(state.sales[0]).toMatchObject({ branchId: 't1', companyId: 'cc-co-001', cashierName: 'Amal Saleh', status: 'completed' });
 
     const replay = await post('/sales', salePayload());
     expect(replay.status).toBe(200);
@@ -237,6 +238,17 @@ describe('sales mirror (SEC-03/04)', () => {
 
   it('refuses to modify another branch\'s invoice through a return', async () => {
     seedSale('t2');
+    seedBatch(10);
+    const res = await post('/sales/returns', returnPayload());
+    expect(res.status).toBe(409);
+    expect(state.batches[0].qtyOnHand).toBe(10);
+    expect(state.returns).toHaveLength(0);
+    expect(state.sales[0].status).toBe('completed');
+  });
+
+  it('refuses to modify another company\'s invoice even with the same branch id', async () => {
+    seedSale('t1');
+    state.sales[0].companyId = 'co-2';
     seedBatch(10);
     const res = await post('/sales/returns', returnPayload());
     expect(res.status).toBe(409);
@@ -285,11 +297,19 @@ describe('receiving mirror (SEC-05)', () => {
 
   it('adds stock once and treats a replayed event id as a no-op', async () => {
     expect((await post('/receiving', receivingPayload())).status).toBe(201);
-    expect(state.batches[0]).toMatchObject({ branchId: 't1', batchNo: 'B2', qtyOnHand: 10 });
+    expect(state.batches[0]).toMatchObject({ branchId: 't1', companyId: 'cc-co-001', batchNo: 'B2', qtyOnHand: 10 });
     expect((await post('/receiving', receivingPayload())).status).toBe(200);
     expect(state.batches).toHaveLength(1);
     expect(state.batches[0].qtyOnHand).toBe(10);
     expect(state.events).toHaveLength(1);
+    expect(state.events[0]).toMatchObject({ branchId: 't1', companyId: 'cc-co-001' });
+  });
+
+  it('does not treat another company\'s receiving event id as a replay', async () => {
+    state.events.push({ id: 'rcv-1', kind: 'receive', branchId: 't1', companyId: 'co-2' });
+    expect((await post('/receiving', receivingPayload())).status).toBe(201);
+    expect(state.events).toHaveLength(2);
+    expect(state.events[1]).toMatchObject({ companyId: 'cc-co-001' });
   });
 
   it('reverses a delivery once, never below zero, and dedupes the reversal', async () => {

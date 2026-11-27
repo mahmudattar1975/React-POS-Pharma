@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAdmin } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
+import { tenantOf } from '../tenant.js';
 import { DEFAULT_BRANCHES, normalizeBranchCode, type BranchRecord } from '../branches.js';
 
 // The shared branch master, edited from Settings > Branches. There is deliberately no DELETE:
@@ -42,9 +43,13 @@ function validate(body: Record<string, unknown>, isCreate: boolean) {
   };
 }
 
-branchesRouter.get('/', async (_req, res) => {
+branchesRouter.get('/', async (req, res) => {
   try {
-    const rows = await prisma.branch.findMany({ orderBy: { code: 'asc' } });
+    const tenant = tenantOf(req);
+    const rows = await prisma.branch.findMany({
+      where: { companyId: tenant.companyId },
+      orderBy: { code: 'asc' },
+    });
     res.json({ branches: rows, source: 'database' });
   } catch (err) {
     // Offline / DB not migrated yet: the till and Settings can still work from the in-code seed.
@@ -55,15 +60,18 @@ branchesRouter.get('/', async (_req, res) => {
 branchesRouter.post('/', requireAdmin, async (req, res) => {
   try {
     const value = validate(req.body as Record<string, unknown>, true);
+    const tenant = tenantOf(req);
     const duplicate = await prisma.branch.findFirst({
-      where: { OR: [{ id: value.id }, { code: value.code }] },
+      where: { companyId: tenant.companyId, OR: [{ id: value.id }, { code: value.code }] },
       select: { id: true, code: true },
     });
     if (duplicate) {
       res.status(409).json({ error: `A branch with this ID or code already exists (${duplicate.code}).` });
       return;
     }
-    const created = await prisma.branch.create({ data: { ...value, id: value.id! } });
+    const created = await prisma.branch.create({
+      data: { ...value, id: value.id!, companyId: tenant.companyId },
+    });
     res.status(201).json(created);
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -72,7 +80,11 @@ branchesRouter.post('/', requireAdmin, async (req, res) => {
 
 branchesRouter.patch('/:id', requireAdmin, async (req, res) => {
   try {
-    const existing = await prisma.branch.findUnique({ where: { id: req.params.id } });
+    const tenant = tenantOf(req);
+    // findFirst keeps another company's branch invisible even when its id is known.
+    const existing = await prisma.branch.findFirst({
+      where: { id: req.params.id, companyId: tenant.companyId },
+    });
     if (!existing) {
       res.status(404).json({ error: 'Branch not found.' });
       return;
@@ -80,8 +92,8 @@ branchesRouter.patch('/:id', requireAdmin, async (req, res) => {
     const value = validate(req.body as Record<string, unknown>, false);
     if (value.code !== existing.code) {
       // Rewriting a code would silently re-label historical invoice numbers, which are evidence.
-      const usage = await prisma.sale.count({ where: { branchId: existing.id } });
-      const returns = await prisma.returnRecord.count({ where: { branchId: existing.id } });
+      const usage = await prisma.sale.count({ where: { companyId: tenant.companyId, branchId: existing.id } });
+      const returns = await prisma.returnRecord.count({ where: { companyId: tenant.companyId, branchId: existing.id } });
       if (usage + returns > 0) {
         res.status(409).json({ error: 'Code cannot change: documents already exist for this branch. Add a new branch instead.' });
         return;

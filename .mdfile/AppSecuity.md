@@ -585,6 +585,12 @@ Positive: no SQL injection found in Prisma raw queries (see section 12).
 
 **Conclusion:** Company/branch isolation **cannot currently be asserted**. This is a production blocker.
 
+**Update (2026-11-28, see §19):** PharmaDB and the Express SQL mirrors are now code-scoped to a
+verified token tenant, and branch authorization is token-derived rather than file-derived. This is
+**PARTIAL / staging-pending**, not a production pass: the migration has not been applied live, the
+dotnet-pos claim mapping has not been configured, and the external dotnet-pos ledger plus process-local
+JSON stores remain outside this scope.
+
 ---
 
 ## 10. Remediation Plan (Deliverable 9)
@@ -628,7 +634,7 @@ Positive: no SQL injection found in Prisma raw queries (see section 12).
 |---|---|
 | Critical vulnerabilities unresolved | **FAIL** — SEC-01, SEC-02 |
 | High-risk vulnerabilities without approved mitigation | **FAIL** — SEC-03–SEC-13, SEC-27 |
-| Company or branch isolation bypassable | **FAIL** — SEC-03, SEC-07 |
+| Company or branch isolation bypassable | **PARTIAL** — PharmaDB/Express scope enforced in code (§19); migration, staging claim mapping and external-ledger/JSON residual risk still open |
 | Unauthorized users can execute privileged operations | **FAIL** — SEC-01, SEC-02, SEC-10 |
 | Database credentials exposed | **FAIL** — SEC-20 (cleartext local file), SEC-19 (TLS trust disabled) |
 | SQL Server publicly exposed without approved architecture | **UNKNOWN** — no infra config; must verify in staging |
@@ -954,3 +960,72 @@ column exists yet (SEC-07), so a same-company-only filter is explicitly *not* cl
   authorized admin and cashier tokens from dotnet-pos; this pass used synthetic signed tokens only.
 - The ERP variant remains advisory and is not confirmed live against the real ERP backend; an
   unavailable ERP still means "can't check right now" and never blocks a sale.
+
+---
+
+## 19. Remediation status — SEC-07 tenant/company isolation (2026-11-28)
+
+Owner decisions implemented here: **one company (`cc-co-001`), four branches**; JWT claim names must
+be **environment-configurable and explicit in production**; scope **PharmaDB, the Express SQL mirrors
+and cross-branch stock**. The external dotnet-pos ledger and process-local JSON stores are recorded
+below as residual risk, not silently claimed as isolated.
+
+### 19.1 Implemented
+
+| Finding | Change | Evidence |
+|---|---|---|
+| SEC-07 | `AuthConfig` gained `companyIdClaims`, `branchIdClaims`, `tenantCompanyId` and `requireTenantClaims`. Env vars: `AUTH_JWT_COMPANY_ID_CLAIM`, `AUTH_JWT_BRANCH_ID_CLAIM`, `AUTH_TENANT_COMPANY_ID`, `AUTH_REQUIRE_TENANT_CLAIMS`. Invalid boolean flags fail at startup; `NODE_ENV=production` defaults to requiring claims, development keeps legacy tokens usable. | `server/src/auth/config.ts` |
+| SEC-07 | `verifyToken` reads configured string/integer claim names from the **verified** token. A missing tenant claim returns `401 invalid_token` when the policy is enabled; unknown claim shapes are treated as absent. | `server/src/auth/verifyToken.ts`, `server/src/auth/principal.ts` |
+| SEC-07 | New `requireTenant` is mounted immediately after `requireAuth`. Token company must equal `AUTH_TENANT_COMPANY_ID`; token branch must equal `terminalBranch.id`. Misconfiguration or cross-tenant use returns `403 tenant_mismatch` / `403 branch_mismatch` and audits `tenant_scope_denied` with claimed and expected values. Editing `branch.json` cannot redirect another token's authorization. | `server/src/auth/tenant.ts`, `server/src/index.ts` |
+| SEC-07 | The allowed path is synchronous; only a denial awaits the audit append. This avoids a promise/microtask hop on every sale while keeping denial evidence durable before the response. | `server/src/auth/tenant.ts` |
+| SEC-07 | `companyId` (default `cc-co-001`) and composite indexes added to `Branch`, `Sale`, `ReturnRecord`, `Batch` and `ReceivingBackupEvent`. Migration staged at `server/prisma/migrations/20261128130000_add_company_scope/migration.sql`; **not applied live**. | `server/prisma/schema.prisma`, migration SQL |
+| SEC-07 | Sales, returns, receiving/reversal idempotency, batch lookups, branch master, boot context and incentive source-invoice checks are scoped by verified tenant company **and** terminal branch. No frontend `CompanyId`/`BranchId` is trusted. Route-level direct tests use `tenantOf(req)` as a deterministic fallback; production always uses middleware-set scope. | `routes/sales.ts`, `routes/receiving.ts`, `routes/stock.ts`, `routes/branches.ts`, `routes/context.ts`, `routes/incentives.ts`, `src/tenant.ts` |
+| SEC-07 | Cross-branch stock now filters `companyId = tenant.companyId` in both the batch aggregate and the branch-name lookup, so the SEC-06 coarse hint never crosses companies. | `server/src/routes/stock.ts` |
+| SEC-07 | Audit actor metadata now carries the tenant company/branch under which an action occurred. | `server/src/audit.ts` |
+| Tests | New 4-case `tenantIsolation.test.ts`, 4 new claim-policy cases in `auth.test.ts`, cross-company mirror cases in `mirrorIntegrity.test.ts`, query-boundary assertions in `crossBranchStock.test.ts`, and tenant-aware actor expectation in `securityControls.test.ts`. | `server/tests/**` |
+
+### 19.2 Verification evidence
+
+- `npx prisma validate` and `npx prisma generate`: pass. Migration SQL parsed against the configured
+  SQL Server with `SET PARSEONLY ON`: **exit 0**. No migration was applied and no business row was
+  read or written by this check.
+- Server `npm run build` (`tsc -b`) and root `npm run build` (`tsc -b && vite build`): pass; no
+  chunk-size warning. `npm run lint`: pass with only pre-existing warnings; no new warning in the
+  changed SEC-07 files.
+- `npm test`: **643 passed / 56 files** (up from 633/55 after SEC-06; 10 new SEC-07 assertions).
+- `npm run test:e2e`: **46 passed / 1 failed** — `purchasing.spec.ts:123` (“receives an item with
+  no expiry date…”) hit the 30 s timeout. It fails in isolation on this tree **and** on the
+  unmodified parent `b69dfbf` in a temporary worktree (there it reaches the later expiry-rendering
+  assertion), so it is a pre-existing/flaky frontend purchasing E2E issue, not a SEC-07 server
+  regression; no `:4300` backend was involved. An earlier full run in this pass was also 46/47,
+  with a Wasfaty lazy-route timeout that passed on isolated rerun. Both failures are recorded
+  honestly instead of being counted as green. SEC-07 behaviour is covered by the 643 passing unit
+  tests and the HTTP-level tenant suite.
+- Synthetic benchmark, 5,000 iterations after 200 warm-ups, HS256 tokens, local machine:
+  empty-async baseline **0.001062 ms/call**; `requireAuth` with legacy token **0.471329 ms/call**;
+  `requireAuth` with tenant token **0.461307 ms/call**; `requireTenant` allowed **0.001228 ms/call**;
+  `requireAuth + requireTenant` **0.467133 ms/call**; `tenantOf(req)` **0.000378 ms/call**; old
+  groupBy `where` serialization **0.001054 ms/call** vs new company-scoped **0.000940 ms/call**.
+  The tenant middleware adds no measurable allowed-path cost; the earlier ~1.2 ms observation was a
+  benchmark bug — the synthetic branch id did not match this terminal's `br-ph001`, so every
+  "allowed" iteration was actually an audited denial. Denials still pay the intentional audit write.
+- No real dotnet-pos JWT, live database migration, destructive staging action, third-party test or
+  live ZATCA/SFDA movement was performed. Security evidence is synthetic/authorised-local only.
+
+### 19.3 Remaining risks / decisions required
+
+- **Migration approval required.** Code and schema expect `companyId` columns; the staged migration
+  must be applied before this build is deployed against the live database. Do not deploy schema and
+  code out of step.
+- The external dotnet-pos ledger (`cashier`, `item`, `commission_item`, `pos`, `pos_item`) has no
+  company column in the inspected schema and is **not** isolated by this app.
+- ZATCA/Wasfaty/RSD settings, claim/callback ledgers and invoice archives remain process-local or
+  global JSON files with no tenant field. They are residual risk and need a separate storage/tenancy
+  decision.
+- Real staging validation still needs the exact dotnet-pos claim names and values, issuer/audience/key
+  or JWKS, `AUTH_REQUIRE_TENANT_CLAIMS=true`, and authorised admin/cashier accounts. Until then,
+  two-tenant protection is proven only by synthetic signed-token regressions.
+- `security-audit.jsonl` is append-only local evidence, not WORM or centrally shipped; rate limiting,
+  key rotation and continuous monitoring are still absent. No system can be declared 100% secure.
+- The production readiness decision in §11 remains **DO NOT DEPLOY** until migration, staging
+  verification and the residual stores above are resolved.

@@ -23,6 +23,9 @@ model Sale {
   // Terminal that issued this document. Set explicitly by routes/sales.ts from this PC's
   // branch.json; the default only covers rows written before branch tagging existed.
   branchId    String @db.NVarChar(100) @default("cc-br-001")
+  // SEC-07: legal entity that owns the document. Set from the verified request tenant, never from
+  // the payload. The default backfills rows written before tenant tagging existed.
+  companyId   String @db.NVarChar(100) @default("cc-co-001")
   invoiceType String @db.NVarChar(100)  // 'simplified' | 'standard'
   date        DateTime
   createdAt   DateTime @default(now())
@@ -63,6 +66,7 @@ model Sale {
   incentiveRecords IncentiveRecord[]
 
   @@index([branchId])
+  @@index([companyId, branchId])
   @@map("sales")
 }
 
@@ -122,6 +126,7 @@ model ReturnRecord {
   id                String @db.NVarChar(100) @id @default(uuid())
   returnNo          String @db.NVarChar(100) @unique
   branchId          String @db.NVarChar(100) @default("cc-br-001")
+  companyId         String @db.NVarChar(100) @default("cc-co-001")
   date              DateTime
   originalInvoiceId String @db.NVarChar(100)
   sale              Sale     @relation(fields: [originalInvoiceId], references: [id])
@@ -132,6 +137,7 @@ model ReturnRecord {
   lines ReturnLine[]
 
   @@index([branchId])
+  @@index([companyId, branchId])
   @@map("return_records")
 }
 
@@ -155,6 +161,9 @@ model ReturnLine {
 // Deactivate instead of deleting: invoice prefixes and history still reference the code.
 model Branch {
   id           String @db.NVarChar(100) @id  // system id, e.g. cc-br-001
+  // SEC-07: a branch belongs to exactly one company. A token claiming another company is denied
+  // before it can reach this master; the default backfills the four seeded branches.
+  companyId    String @db.NVarChar(100) @default("cc-co-001")
   code         String @db.NVarChar(100) @unique  // short prefix used on invoices, e.g. RIY
   nameEn       String @db.NVarChar(100)
   nameAr       String @db.NVarChar(100)
@@ -168,6 +177,7 @@ model Branch {
   createdAt    DateTime @default(now())
 
   @@index([isActive])
+  @@index([companyId])
   @@map("branches")
 }
 
@@ -405,6 +415,8 @@ model Batch {
   // Stock is owned by one branch. Two branches can hold the same item/batchNo independently, so
   // every stock lookup (and the "top up vs create" decision) must filter on branchId as well.
   branchId                String @db.NVarChar(100) @default("cc-br-001")
+  // SEC-07: stock is owned by one company AND one branch; cross-branch lookups must filter both.
+  companyId               String @db.NVarChar(100) @default("cc-co-001")
   itemId                  String @db.NVarChar(100)
   item                    Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
   batchNo                 String @db.NVarChar(100)
@@ -418,6 +430,7 @@ model Batch {
   salePriceOverride       Decimal? @db.Decimal(12, 3)
 
   @@index([branchId, itemId, batchNo])
+  @@index([companyId, branchId, itemId, batchNo])
   @@map("batches")
 }
 
@@ -429,6 +442,7 @@ model ReceivingBackupEvent {
   id         String   @db.NVarChar(100) @id
   kind       String   @db.NVarChar(10) // 'receive' | 'reverse'
   branchId   String   @db.NVarChar(100)
+  companyId  String   @db.NVarChar(100) @default("cc-co-001")
   itemId     String   @db.NVarChar(100)
   batchNo    String   @db.NVarChar(100)
   qty        Int
@@ -436,6 +450,7 @@ model ReceivingBackupEvent {
   createdAt  DateTime @default(now())
 
   @@index([branchId, itemId, batchNo])
+  @@index([companyId, branchId, itemId, batchNo])
   @@map("receiving_backup_events")
 }
 
