@@ -11,6 +11,8 @@ import { seedItemCategories } from './seedData';
 
 export type ItemImportField =
   | 'barcode'
+  | 'itemNo'
+  | 'gtin'
   | 'extraBarcodes'
   | 'nameEn'
   | 'nameAr'
@@ -35,6 +37,8 @@ export type ItemImportField =
 
 export const ITEM_IMPORT_FIELDS: readonly ItemImportField[] = [
   'barcode',
+  'itemNo',
+  'gtin',
   'extraBarcodes',
   'nameEn',
   'nameAr',
@@ -58,18 +62,27 @@ export const ITEM_IMPORT_FIELDS: readonly ItemImportField[] = [
   'manufacturerNo',
 ];
 
-export const ITEM_IMPORT_REQUIRED: readonly ItemImportField[] = ['barcode', 'nameEn'];
+export const ITEM_IMPORT_REQUIRED: readonly ItemImportField[] = ['nameEn'];
+
+// Literal used for every blank TEXT field the item master can store. Numeric cells stay 0 and
+// Yes/No switches keep their existing SQL value (or the column default for a new item).
+export const ITEM_IMPORT_NONE = 'None';
 
 export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
   barcode: [
     'barcode', 'bar code', 'gtin', 'gtin no', 'item code', 'item no', 'item number', 'sku',
     'product code', 'code', 'الباركود', 'رمز الصنف', 'كود الصنف', 'رقم الصنف', 'الرمز',
   ],
+  itemNo: [
+    'item no', 'item no optional', 'item number', 'item code', 'internal item no', 'internal code',
+    'رقم الصنف', 'كود الصنف', 'رقم الصنف الداخلي',
+  ],
+  gtin: ['gtin', 'gtin optional', 'gtin no', 'pack gtin', 'barcode gtin', 'الباركود', 'رقم GTIN'],
   // One row stays one item even when the pack prints several codes. The column may hold one code or
   // several separated by ; , | or the Arabic comma, so legacy sheets with "Barcode 2 / Barcode 3"
   // columns can be merged into one cell without losing a code.
   extraBarcodes: [
-    'extra barcodes', 'extra barcode', 'additional barcodes', 'additional barcode',
+    'extra barcodes', 'extra barcodes optional', 'extra barcode', 'additional barcodes', 'additional barcode',
     'alternate barcode', 'alternative barcode', 'secondary barcode', 'other barcodes',
     'barcode 2', 'barcode2', 'barcode 3', 'barcode3', 'barcodes',
     'الباركود الإضافي', 'باركود إضافي', 'كود إضافي', 'رموز إضافية', 'الباركود 2', 'الباركود 3',
@@ -97,7 +110,7 @@ export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
   ],
   itemCategories: [
     'itemcategories', 'item categories', 'item category id', 'itemcategoryid', 'category id',
-    'categoryid', 'category code', 'item category code', 'category name', 'category name english',
+    'categoryid', 'categoryid optional', 'category code', 'item category code', 'category name', 'category name english',
     'category name arabic', 'فئات الصنف', 'فئة الصنف', 'الفئات', 'كود الفئة', 'رقم الفئة', 'اسم الفئة',
   ],
   unit: [
@@ -141,11 +154,11 @@ export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
     'active', 'is active', 'status', 'item status', 'نشط', 'الحالة', 'حالة الصنف',
   ],
   vendorNo: [
-    'vendor', 'vendor no', 'vendor name', 'preferred vendor', 'المورد', 'اسم المورد',
+    'vendor', 'vendor optional', 'vendor no', 'vendor name', 'preferred vendor', 'المورد', 'اسم المورد',
   ],
   manufacturerNo: [
-    'manufactured', 'manufacturer', 'manufacturer no', 'manufacturer name', 'company',
-    'الشركة المصنعة', 'الشركة',
+    'manufactured', 'manufactured optional', 'manufacturer', 'manufacturer no', 'manufacturer name',
+    'company', 'الشركة المصنعة', 'الشركة',
   ],
 };
 
@@ -153,11 +166,18 @@ export type ItemColumnMapping = Partial<Record<ItemImportField, string>>;
 
 export type ItemImportStatus = 'create' | 'update' | 'error';
 
-// The shape sent to POST /api/items/import. `id`/`itemNo` are deliberately absent: the server owns
-// the SQL primary key, and the local store assigns item numbers when it adopts the imported rows.
+// The shape sent to POST /api/items/import. `id` is deliberately absent: the server owns the SQL
+// primary key. A supplied `itemNo` is only an optional sheet value used to build a generated code;
+// the server still decides the final identity.
 export interface ItemImportPayloadRow {
   preferredId?: string;
+  // Blank in the sheet means "let the server assign a cosmetic code from the item number". The
+  // preview keeps it blank so the owner is not shown a number that another branch might already use.
   barcode: string;
+  autoBarcode?: boolean;
+  // Item No / GTIN are optional sheet columns. A generated code is copied into both on the server.
+  itemNo?: number;
+  gtin?: string;
   // Other codes printed on the same pack: either from the Extra Barcodes column or from later rows
   // with the same English name. The server mirrors them into ItemBarcodes for every branch.
   barcodes?: string[];
@@ -240,6 +260,16 @@ function cell(row: Record<string, unknown>, column?: string): string {
   return String(value).trim();
 }
 
+// Item No is an internal identifier, not a price: no thousands separators, no decimals, no text.
+// NaN means the cell was filled with something the item master cannot store.
+function parseItemNumber(value: string): number | undefined {
+  const text = arabicDigits(value).trim();
+  if (!text) return undefined;
+  const parsed = Number(text);
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 2_147_483_647) return Number.NaN;
+  return parsed;
+}
+
 // Excel turns long numeric-looking barcodes into strings like "6.9442E+12" when the column is
 // General. Expand that back to the full integer using string arithmetic (not Number.toString, which
 // can round long codes). Fractional exponents stay invalid so the preview can tell the owner to
@@ -285,7 +315,8 @@ function itemNameKey(nameEn: string): string {
   return nameEn.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-function appendNote(existing: string | undefined, addition: string): string {
+function appendNote(existing: string | undefined, addition?: string): string | undefined {
+  if (!addition) return existing;
   return existing ? `${existing} ${addition}` : addition;
 }
 
@@ -401,40 +432,52 @@ export function planItemImport(
     const rawBarcode = cell(sheetRow, columns.barcode).replace(/\s+/g, '');
     const barcode = normaliseBarcodeCell(rawBarcode);
     const key = barcode.toLowerCase();
+    // A blank barcode is not an error any more: the server assigns an Item No-based cosmetic code
+    // and mirrors it into GTIN. Leave the preview blank rather than inventing a number locally.
+    const autoBarcode = barcode === '';
     const scientific = /^[+-]?\d+(?:\.\d+)?[eE][+-]?\d+$/.test(rawBarcode);
-    if (!barcode) {
-      rows.push(rowError(row, 'Barcode is missing.', barcode));
-      return;
+    if (!autoBarcode) {
+      // A fractional scientific value (e.g. 1.23E-2 -> 0.0123) is not a barcode; the dots allowed by
+      // the general barcode validator are for codes, not decimal points.
+      if (scientific && !/^\d+$/.test(barcode)) {
+        rows.push(rowError(
+          row,
+          'Barcode was shown in scientific notation with decimals. Format the Excel column as Text and re-enter the full digits.',
+          barcode,
+        ));
+        return;
+      }
+      if (!isValidBarcode(barcode)) {
+        rows.push(rowError(row, 'Barcode must be 4-32 letters, digits, dots, dashes, @ or underscores.', barcode));
+        return;
+      }
+      const firstRow = seen.get(key);
+      if (firstRow !== undefined) {
+        rows.push(rowError(row, `Barcode already used on row ${firstRow}.`, barcode));
+        return;
+      }
+      const extraRow = seenExtras.get(key);
+      if (extraRow !== undefined) {
+        rows.push(rowError(row, `Barcode already used as an extra code on row ${extraRow}.`, barcode));
+        return;
+      }
+      seen.set(key, row);
     }
-    // A fractional scientific value (e.g. 1.23E-2 -> 0.0123) is not a barcode; the dots allowed by
-    // the general barcode validator are for codes, not decimal points.
-    if (scientific && !/^\d+$/.test(barcode)) {
-      rows.push(rowError(
-        row,
-        'Barcode was shown in scientific notation with decimals. Format the Excel column as Text and re-enter the full digits.',
-        barcode,
-      ));
-      return;
-    }
-    if (!isValidBarcode(barcode)) {
-      rows.push(rowError(row, 'Barcode must be 4-32 letters, digits, dots, dashes, @ or underscores.', barcode));
-      return;
-    }
-    const firstRow = seen.get(key);
-    if (firstRow !== undefined) {
-      rows.push(rowError(row, `Barcode already used on row ${firstRow}.`, barcode));
-      return;
-    }
-    const extraRow = seenExtras.get(key);
-    if (extraRow !== undefined) {
-      rows.push(rowError(row, `Barcode already used as an extra code on row ${extraRow}.`, barcode));
-      return;
-    }
-    seen.set(key, row);
 
-    const existing = byCode.get(key);
+    const itemNo = parseItemNumber(cell(sheetRow, columns.itemNo));
+    if (Number.isNaN(itemNo)) {
+      rows.push(rowError(row, 'Item No must be a positive whole number.', barcode));
+      return;
+    }
+    const gtin = cell(sheetRow, columns.gtin);
+    if (gtin.length > 32) {
+      rows.push(rowError(row, 'GTIN is longer than 32 characters.', barcode));
+      return;
+    }
+
+    const existing = autoBarcode ? undefined : byCode.get(key);
     const barcodes = extraBarcodesFromCell(cell(sheetRow, columns.extraBarcodes));
-    const claimed = new Set<string>([key]);
+    const claimed = new Set<string>(autoBarcode ? [] : [key]);
     for (const extra of barcodes) {
       const extraKey = extra.toLowerCase();
       if (!isValidBarcode(extra)) {
@@ -536,7 +579,7 @@ export function planItemImport(
     }
     const category = matchedCategory
       ? itemCategoryLabel(matchedCategory)
-      : cell(sheetRow, columns.category);
+      : cell(sheetRow, columns.category) || ITEM_IMPORT_NONE;
     if (category.length > 100) {
       rows.push(rowError(row, 'Category is longer than 100 characters.', barcode));
       return;
@@ -555,7 +598,7 @@ export function planItemImport(
         target.barcode.toLowerCase(),
         ...(target.barcodes ?? []).map((code) => code.toLowerCase()),
       ]);
-      for (const code of [barcode, ...barcodes]) {
+      for (const code of [...(autoBarcode ? [] : [barcode]), ...barcodes]) {
         const codeKey = code.toLowerCase();
         if (claimed.has(codeKey)) {
           rows.push(rowError(row, `Barcode ${code} is already listed on row ${target.row}.`, barcode));
@@ -579,15 +622,23 @@ export function planItemImport(
       return;
     }
 
+    const autoNote = autoBarcode
+      ? 'Barcode was blank; the server will assign an Item No-based cosmetic code and copy it to GTIN.'
+      : undefined;
     const newRow: ItemImportRow = {
       row,
       status: existing ? 'update' : 'create',
       preferredId: existing?.id,
       barcode,
+      autoBarcode,
+      itemNo,
+      // A blank GTIN is a real item-master text field, so it migrates as "None" too. For a generated
+      // barcode the server overwrites this with the cosmetic code.
+      gtin: autoBarcode ? undefined : gtin || ITEM_IMPORT_NONE,
       barcodes: barcodes.length > 0 ? barcodes : undefined,
       nameEn,
-      nameAr,
-      unit: cell(sheetRow, columns.unit),
+      nameAr: nameAr || ITEM_IMPORT_NONE,
+      unit: cell(sheetRow, columns.unit) || ITEM_IMPORT_NONE,
       category,
       categoryId: matchedCategory?.categoryId,
       basePrice: Math.round((basePrice + Number.EPSILON) * 1000) / 1000,
@@ -603,9 +654,10 @@ export function planItemImport(
       reorderLevel,
       controlledStatus: parseControlled(cell(sheetRow, columns.controlledStatus)),
       isActive: parseBoolean(cell(sheetRow, columns.isActive), true),
-      vendorNo: vendorNo || undefined,
-      manufacturerNo: manufacturerNo || undefined,
-      note: priceNote,
+      // Blank text fields migrate as the literal "None" so every terminal sees the same value.
+      vendorNo: vendorNo || ITEM_IMPORT_NONE,
+      manufacturerNo: manufacturerNo || ITEM_IMPORT_NONE,
+      note: appendNote(priceNote, autoNote),
     };
     rows.push(newRow);
     byName.set(itemNameKey(nameEn), newRow);
@@ -614,13 +666,16 @@ export function planItemImport(
   const apply = rows
     .filter((row): row is ItemImportRow & { status: 'create' | 'update' } => row.status !== 'error')
     .map(({
-      preferredId, barcode, barcodes, nameEn, nameAr, unit, category, categoryId, basePrice,
-      vatRate, requiresBatchTracking, hasExpiry, requiresSerialNumber, requiresPrescription,
-      isControlledDrug, isNarcotic, isTaxable, isTemperatureSensitive, reorderLevel,
-      controlledStatus, isActive, vendorNo, manufacturerNo,
+      preferredId, barcode, autoBarcode, itemNo, gtin, barcodes, nameEn, nameAr, unit, category,
+      categoryId, basePrice, vatRate, requiresBatchTracking, hasExpiry, requiresSerialNumber,
+      requiresPrescription, isControlledDrug, isNarcotic, isTaxable, isTemperatureSensitive,
+      reorderLevel, controlledStatus, isActive, vendorNo, manufacturerNo,
     }) => ({
       preferredId,
       barcode,
+      autoBarcode,
+      itemNo,
+      gtin,
       barcodes,
       nameEn,
       nameAr,

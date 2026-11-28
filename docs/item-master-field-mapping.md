@@ -64,6 +64,29 @@ existing app-specific fields that are not in the recommended list and were delib
 `manufacturerId`/`manufacturerNo` and `vendorId`/`vendorNo` are two representations of one link;
 they are counted as four columns but never hold contradictory values.
 
+## Excel import identity and blank-cell rules
+
+`POST /api/items/import` (used by the downloadable sample) now fills the item master deterministically
+instead of leaving gaps:
+
+- **Blank `Barcode`** is accepted. The server picks a free SQL `Item No` (or the optional sheet
+  `Item No`) and writes a cosmetic code `ITEM-<6-digit Item No>` to `barcode` **and** `gtin`. The
+  review preview stays blank because only SQL knows which numbers are already used across branches.
+  A requested `Item No` that is already taken blocks the file with a 400 instead of silently
+  renumbering it.
+- **Blank text cells** migrate as the literal `None`: Arabic Name, Category, Unit, GTIN, Vendor and
+  Manufactured. Numeric cells stay `0`; blank Yes/No switches keep the existing SQL value on update
+  or the column default on create.
+- **Unknown Vendor / Manufactured values** are added to `CustVendor` (type 1, both name columns from
+  the sheet, empty phone) and `Manufacturers` (new stable `CompanyNo`) before the item write. The
+  item stores the returned stable key so the DB trigger can fill `vendorId` / `manufacturerId`.
+  Created masters are snapshotted and removed if any later item write fails, so a failed import
+  leaves no orphan master rows. The response includes `mastersCreated` counts for information.
+
+The server applies these rules even when a caller bypasses the browser planner, then runs the normal
+duplicate-code and ownership checks against the final generated codes. Boot sync (`/api/items`) now
+returns `itemNo` and `gtin` so every terminal adopts the same generated identity.
+
 ## Master tables (staged)
 
 | Table | Purpose | Seed |
@@ -158,6 +181,7 @@ optional `Extra Barcodes` and `CategoryID` columns). The importer writes the nin
 `hasExpiry` is the wire name for `requiresExpiryDate`; blank switch cells keep an existing SQL value
 on update and use the column default on create. A cell that is neither Yes/No nor 1/0 blocks the
 whole file. The .NET `dbo.item` commission master has none of these switch columns, so only
-`dbo.items` is updated with them. The importer still writes free-text `unit`/`category` and the text
-vendor/manufacturer keys; resolving those and the other new columns from spreadsheets remains a
-separate change, so they stay `NULL` until set through the form.
+`dbo.items` is updated with them. `unit`/`category` remain free text; blank cells become `None`.
+Vendor and Manufactured values are resolved (or created) into their master tables as described
+above. Brand, Unit and Location FKs are still chosen in the Item Master form — the importer does not
+auto-create those masters yet.

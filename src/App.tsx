@@ -96,6 +96,9 @@ export default function App() {
         const items: Item[] = rows.map((row) => ({
           id: row.id,
           barcode: row.barcode,
+          // Server-generated cosmetic codes and their Item No are shared master identity.
+          itemNo: row.itemNo ?? undefined,
+          gtin: row.gtin ?? undefined,
           nameAr: row.nameAr,
           nameEn: row.nameEn,
           unit: row.unit,

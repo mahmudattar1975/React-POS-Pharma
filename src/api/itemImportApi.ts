@@ -15,6 +15,8 @@ export interface ItemImportResult {
   updated: number;
   app: { created: number; updated: number };
   legacy: { created: number; updated: number };
+  // Informational counts of any Vendor/Manufacturer masters created by this import.
+  mastersCreated?: { vendors: number; manufacturers: number };
   items: ImportedItemRecord[];
 }
 

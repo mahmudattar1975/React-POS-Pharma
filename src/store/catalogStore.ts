@@ -591,6 +591,10 @@ export const useCatalogStore = create<CatalogState>()(
           }
           const master = {
             barcode: row.barcode,
+            // The server owns the cosmetic code and its Item No/GTIN, so an imported or boot-synced
+            // row must adopt that identity on this terminal too.
+            ...(row.itemNo !== undefined ? { itemNo: row.itemNo } : {}),
+            ...(row.gtin !== undefined ? { gtin: row.gtin } : {}),
             barcodes: barcodes.length > 0 ? barcodes : undefined,
             nameAr: row.nameAr,
             nameEn: row.nameEn,
@@ -604,8 +608,8 @@ export const useCatalogStore = create<CatalogState>()(
             controlledStatus: row.controlledStatus ?? undefined,
             vendorNo: row.vendorNo ?? undefined,
             manufacturerNo: row.manufacturerNo ?? undefined,
-            // Excel-import rows omit these fields; a boot sync supplies every one of them. Keep a
-            // locally chosen brand when SQL has no link, but let explicit SQL booleans win.
+            // Older Excel-import rows omit these fields; a boot sync and the newer sample supply
+            // them. Keep a locally chosen brand when SQL has no link, but let explicit SQL booleans win.
             ...(row.brandId != null ? { brandId: row.brandId } : {}),
             ...(row.costPrice !== undefined ? { costPrice: row.costPrice ?? undefined } : {}),
             ...(row.hasExpiry !== undefined ? { hasExpiry: row.hasExpiry } : {}),

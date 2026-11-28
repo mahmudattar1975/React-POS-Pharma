@@ -83,7 +83,7 @@ const GUIDE_ROWS: (string | number)[][] = [
   ['isTemperatureSensitive', 'No', 'No', 'Yes for cold-chain/refrigerated products.'],
   ['Active', 'No', 'Yes', 'No discontinues the item in the POS catalogue.'],
   ['', '', '', ''],
-  ['TIP', '', '', 'Delete both sample rows before importing your own items. Rows 1 and 2 have the same name on purpose: they become one item with two scannable barcodes. Yes/No, 1/0 and true/false are all accepted for the switch columns; a value such as "Yess" blocks the file rather than being silently treated as blank.'],
+  ['TIP', '', '', 'Delete both sample rows before importing your own items. Rows 1 and 2 have the same name on purpose: they become one item with two scannable barcodes. A blank Barcode becomes an Item No-based cosmetic code copied to GTIN; blank text fields become "None"; blank numbers become 0 and blank switches keep the SQL default/existing value. Yes/No, 1/0 and true/false are all accepted for the switch columns; a value such as "Yess" blocks the file rather than being silently treated as blank.'],
 ];
 
 // The owner asked for an explicit Excel → Item Master mapping. This sheet is guidance only (the
@@ -93,23 +93,31 @@ export const ITEM_IMPORT_FIELD_MAPPING_ROWS: string[][] = [
   ['Excel column', 'Item Master field', 'dbo.items column', 'Required', 'Accepted values / format', 'Notes'],
   [
     'Barcode', 'Barcode / code', 'barcode', 'Yes', '4-32 letters, digits, ., -, @ or _ (format as Text)',
-    'Primary scannable code; other rows with the same English name become aliases in dbo.ItemBarcodes.',
+    'Primary scannable code. If blank, the server assigns an Item No-based cosmetic code; other rows with the same English name become aliases in dbo.ItemBarcodes.',
+  ],
+  [
+    'Item No (optional)', 'Item No', 'itemNo', 'No', 'Positive whole number',
+    'Used in place of the SQL next number when Barcode is blank; the cosmetic code is ITEM-<padded Item No> and is copied to GTIN.',
+  ],
+  [
+    'GTIN (optional)', 'GTIN', 'gtin', 'No', 'Text, max 32 characters',
+    'Blank becomes "None"; a generated cosmetic barcode is copied here instead.',
   ],
   [
     'Item Name (English)', 'Item Name (English)', 'nameEn', 'Yes', 'Text, max 150 characters',
     'Case and repeated spaces are ignored when merging rows into one item.',
   ],
-  ['Arabic Name', 'Arabic Name', 'nameAr', 'No', 'Text, max 150 characters', 'Shown on invoices and labels.'],
+  ['Arabic Name', 'Arabic Name', 'nameAr', 'No', 'Text, max 150 characters', 'Shown on invoices and labels; blank becomes "None".'],
   [
     'Sale Price', 'Sale price (basePrice)', 'basePrice', 'No', 'Number >= 0; blank becomes 0',
     'VAT-exclusive SAR price, stored as Decimal(12,3).',
   ],
-  ['VAT %', 'VAT rate', 'vatRate', 'No', '0 to 100; 15 or 15% means 15%', 'Stored as a fraction (0.15), Decimal(6,4).'],
+  ['VAT %', 'VAT rate', 'vatRate', 'No', '0 to 100; 15 or 15% means 15%', 'Blank becomes 0; stored as a fraction (0.15), Decimal(6,4).'],
   [
     'Category', 'Category (free text)', 'category', 'No', 'Text, max 100 characters',
-    'Add a CategoryID column to link dbo.Categories; the canonical label then replaces this text.',
+    'Blank becomes "None". Add a CategoryID column to link dbo.Categories; the canonical label then replaces this text.',
   ],
-  ['Unit', 'Unit', 'unit', 'No', 'Text, max 100 characters', 'Free-text POS/receipt label; no Units FK is set by the import.'],
+  ['Unit', 'Unit', 'unit', 'No', 'Text, max 100 characters', 'Free-text POS/receipt label; blank becomes "None" and no Units FK is set by the import.'],
   ['Reorder Level', 'Reorder level', 'reorderLevel', 'No', 'Whole number >= 0', 'Stock trigger point.'],
   [
     'Controlled Status', 'Controlled status', 'controlledStatus', 'No', 'Prescription or schedule_a … schedule_e',
@@ -150,6 +158,14 @@ export const ITEM_IMPORT_FIELD_MAPPING_ROWS: string[][] = [
   [
     'Active', 'Active', 'isActive', 'No', 'Yes/No, 1/0, true/false',
     'Also written to the .NET dbo.item master; each terminal keeps its own branch-local flag.',
+  ],
+  [
+    'Vendor (optional)', 'Preferred vendor', 'vendorNo + dbo.CustVendor', 'No', 'Text, max 50 characters',
+    'Blank becomes "None". An unknown value is added to the vendor master (type 1) and its stable VendorNo is stored on the item.',
+  ],
+  [
+    'Manufactured (optional)', 'Manufacturer / company', 'manufacturerNo + dbo.Manufacturers', 'No', 'Text, max 50 characters',
+    'Blank becomes "None". An unknown value is added to Manufacturers and its CompanyNo is stored on the item.',
   ],
   [
     'Extra Barcodes (optional)', 'Extra barcodes / aliases', 'dbo.ItemBarcodes', 'No', 'Codes separated by ; , | or Arabic comma',

@@ -73,6 +73,79 @@ describe('itemImport planning', () => {
     });
   });
 
+  it('accepts a blank barcode and sends Item No / GTIN / masters for server assignment', () => {
+    const withMasters = detectItemColumns([...headers, 'Item No', 'GTIN', 'Vendor', 'Manufactured']);
+    const plan = planItemImport([row({
+      Barcode: '',
+      'Item No': 4242,
+      GTIN: '',
+      Vendor: '',
+      Manufactured: '',
+      'Arabic name': '',
+      Category: '',
+      Unit: '',
+    })], withMasters, []);
+    expect(plan.errors).toBe(0);
+    expect(plan.create).toBe(1);
+    expect(plan.apply[0]).toMatchObject({
+      barcode: '',
+      autoBarcode: true,
+      itemNo: 4242,
+      nameAr: 'None',
+      category: 'None',
+      unit: 'None',
+      vendorNo: 'None',
+      manufacturerNo: 'None',
+    });
+    // The generated cosmetic code is assigned in SQL, so the preview stays blank instead of
+    // inventing a number that another branch might already own.
+    expect(plan.apply[0].gtin).toBeUndefined();
+    expect(plan.rows[0].note).toMatch(/server will assign/i);
+  });
+
+  it('allows several blank barcodes because the server assigns a unique code to each', () => {
+    const plan = planItemImport([
+      row({ Barcode: '', 'Item Name': 'First item' }),
+      row({ Barcode: '', 'Item Name': 'Second item' }),
+    ], columns, []);
+    expect(plan.errors).toBe(0);
+    expect(plan.create).toBe(2);
+  });
+
+  it('rejects a non-integer Item No before the file reaches the server', () => {
+    const withItemNo = detectItemColumns([...headers, 'Item No']);
+    const plan = planItemImport([row({ Barcode: '', 'Item No': '12.5' })], withItemNo, []);
+    expect(plan.errors).toBe(1);
+    expect(plan.rows[0].note).toMatch(/positive whole number/i);
+    expect(plan.apply).toHaveLength(0);
+  });
+
+  it('writes None into blank text fields while numbers keep their zero defaults', () => {
+    const withOptional = detectItemColumns([...headers, 'GTIN', 'Vendor', 'Manufactured']);
+    const plan = planItemImport([row({
+      GTIN: '',
+      Vendor: '',
+      Manufactured: '',
+      'Arabic name': '',
+      Category: '',
+      Unit: '',
+      'Sale Price': '',
+      'VAT %': '',
+    })], withOptional, []);
+    expect(plan.errors).toBe(0);
+    expect(plan.apply[0]).toMatchObject({
+      barcode: '6281007320999',
+      gtin: 'None',
+      nameAr: 'None',
+      category: 'None',
+      unit: 'None',
+      vendorNo: 'None',
+      manufacturerNo: 'None',
+      basePrice: 0,
+      vatRate: 0,
+    });
+  });
+
   it('keeps several printed codes on one row and parses ; and , separators', () => {
     const extraColumns = detectItemColumns([...headers, 'Extra Barcodes']);
     expect(extraColumns.extraBarcodes).toBe('Extra Barcodes');
@@ -344,6 +417,12 @@ describe('Excel sample template', () => {
     expect(mapping).toEqual(ITEM_IMPORT_FIELD_MAPPING_ROWS);
     for (const header of ITEM_IMPORT_SAMPLE_HEADERS) {
       expect(mapping.some((row) => row[0] === header), header).toBe(true);
+    }
+    // Optional columns are documented even though they are not on the first sheet by default.
+    for (const optional of [
+      'Item No (optional)', 'GTIN (optional)', 'Vendor (optional)', 'Manufactured (optional)',
+    ]) {
+      expect(mapping.some((row) => row[0] === optional), optional).toBe(true);
     }
     expect(mapping).toContainEqual(expect.arrayContaining([
       'requires ExpiryDate', 'Has expiry (hasExpiry)', 'requiresExpiryDate',

@@ -13,9 +13,25 @@ const CONTROLLED_STATUSES = new Set([
 ]);
 const MAX_ROWS = 1000;
 
+// Blank TEXT cells migrate as this literal, matching the browser planner. Numbers stay 0 and switch
+// cells keep their SQL default/existing value.
+export const ITEM_IMPORT_NONE = 'None';
+
+// Blank barcodes are replaced by a clearly cosmetic internal code so an item with no printed GTIN
+// still has one stable scannable key. The same value is copied to gtin when requested.
+export const AUTO_BARCODE_PREFIX = 'ITEM-';
+export function autoBarcodeFor(itemNo: number): string {
+  return `${AUTO_BARCODE_PREFIX}${String(itemNo).padStart(6, '0')}`;
+}
+
 export interface ItemImportInput {
   preferredId?: string;
   barcode: string;
+  // Set by the browser when the Excel barcode cell was blank. The server reassigns the final code
+  // from SQL so every terminal sees the same cosmetic identity.
+  autoBarcode?: boolean;
+  itemNo?: number;
+  gtin?: string;
   // Other printed codes for the same item. Stored in the app's ItemBarcodes child table; the .NET
   // dbo.item master keeps its single Code column unchanged.
   barcodes?: string[];
@@ -102,10 +118,21 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   const row = raw as Record<string, unknown>;
   const at = (label: string) => `Row ${index + 2}: ${label}`;
 
-  const barcode = text(row.barcode, at('barcode'), 32, true);
-  if (!BARCODE_RE.test(barcode)) {
+  const autoBarcode = row.autoBarcode === undefined ? false : boolean(row.autoBarcode, at('auto barcode'));
+  const barcode = text(row.barcode, at('barcode'), 32);
+  if (!barcode && !autoBarcode) throw new Error(`${at('barcode')} is required.`);
+  if (barcode && !BARCODE_RE.test(barcode)) {
     throw new Error(`${at('barcode')} must be 4-32 letters, digits, dots, dashes, @ or underscores.`);
   }
+  const rawItemNo = row.itemNo;
+  let itemNo: number | undefined;
+  if (rawItemNo !== undefined && rawItemNo !== null && rawItemNo !== '') {
+    if (typeof rawItemNo !== 'number' || !Number.isInteger(rawItemNo) || rawItemNo <= 0 || rawItemNo > 2_147_483_647) {
+      throw new Error(`${at('item no')} must be a positive whole number.`);
+    }
+    itemNo = rawItemNo;
+  }
+  const gtin = text(row.gtin, at('gtin'), 32) || undefined;
   const barcodes = extraBarcodes(row.barcodes, barcode, at);
   const nameEn = text(row.nameEn, at('English name'), 150, true);
   const nameAr = text(row.nameAr, at('Arabic name'), 150);
@@ -150,6 +177,9 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   return {
     preferredId,
     barcode,
+    autoBarcode,
+    itemNo,
+    gtin,
     barcodes,
     nameEn,
     nameAr,
@@ -189,7 +219,8 @@ export function validateItemImportBody(body: unknown): { items: ItemImportInput[
   const items = rows.map(validateRow);
   const seen = new Set<string>();
   for (const item of items) {
-    for (const code of [item.barcode, ...(item.barcodes ?? [])]) {
+    // Blank barcodes are placeholder values; the server assigns the real code in SQL preflight.
+    for (const code of [item.barcode, ...(item.barcodes ?? [])].filter(Boolean)) {
       const key = code.toLowerCase();
       if (seen.has(key)) {
         throw new Error(`Barcode ${code} appears more than once in this import (as a main or extra code).`);

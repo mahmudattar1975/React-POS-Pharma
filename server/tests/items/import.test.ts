@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateItemImportBody } from '../../src/items/import.js';
+import { autoBarcodeFor, validateItemImportBody } from '../../src/items/import.js';
 
 const row = (overrides: Record<string, unknown> = {}) => ({
   barcode: '6281007320999',
@@ -25,6 +25,35 @@ describe('item import server validation', () => {
 
   it('rejects a malformed barcode before any write', () => {
     expect(() => validateItemImportBody({ items: [row({ barcode: 'bad code' })] })).toThrow(/barcode/i);
+  });
+
+  it('accepts a blank barcode only when the caller asks for server-assigned identity', () => {
+    const result = validateItemImportBody({
+      items: [row({ barcode: '', autoBarcode: true, itemNo: 4242, gtin: undefined })],
+    });
+    expect(result.items[0]).toMatchObject({ barcode: '', autoBarcode: true, itemNo: 4242 });
+    expect(() => validateItemImportBody({ items: [row({ barcode: '' })] }))
+      .toThrow(/barcode is required/i);
+    // Placeholder barcodes are not duplicates: SQL assigns a real code to each row later.
+    expect(() => validateItemImportBody({
+      items: [
+        row({ barcode: '', autoBarcode: true }),
+        row({ barcode: '', autoBarcode: true, nameEn: 'Another item' }),
+      ],
+    })).not.toThrow();
+  });
+
+  it('builds a cosmetic code consistent with the client preview format', () => {
+    expect(autoBarcodeFor(4242)).toBe('ITEM-004242');
+  });
+
+  it('validates an optional Item No and GTIN before any write', () => {
+    expect(() => validateItemImportBody({ items: [row({ itemNo: 12.5 })] }))
+      .toThrow(/item no/i);
+    expect(() => validateItemImportBody({ items: [row({ itemNo: 0 })] }))
+      .toThrow(/item no/i);
+    expect(() => validateItemImportBody({ items: [row({ gtin: 'x'.repeat(33) })] }))
+      .toThrow(/gtin/i);
   });
 
   it('accepts legacy supplier codes containing @', () => {

@@ -4,7 +4,9 @@ import { Router } from 'express';
 import { requireAdmin } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
 import { dotnetPos } from '../db/dotnetPosPrisma.js';
-import { barcodeKey, validateItemImportBody, type ItemImportInput } from '../items/import.js';
+import { barcodeKey, ITEM_IMPORT_NONE, validateItemImportBody, type ItemImportInput } from '../items/import.js';
+import { assignAutoImportCodes, AutoCodeConflict } from '../items/autoCodes.js';
+import { resolveImportMasters, rollbackImportMasters, type ImportMasterSnapshot } from '../items/masters.js';
 
 // Excel → item master. The browser owns file parsing and the review screen, but this endpoint is the
 // only writer: it validates again, then upserts by barcode into BOTH catalogues -
@@ -18,6 +20,8 @@ export const itemsRouter = Router();
 interface AppRow {
   id: string;
   barcode: string;
+  itemNo: number | null;
+  gtin: string | null;
   nameAr: string;
   nameEn: string;
   unit: string;
@@ -151,7 +155,7 @@ itemsRouter.get('/', async (_req, res) => {
     const rows = await prisma.item.findMany({
       orderBy: { nameEn: 'asc' },
       select: {
-        id: true, barcode: true, nameAr: true, nameEn: true, unit: true, category: true,
+        id: true, barcode: true, itemNo: true, gtin: true, nameAr: true, nameEn: true, unit: true, category: true,
         categoryId: true, brandId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
         requiresBatchTracking: true, requiresExpiryDate: true, reorderLevel: true,
         requiresPrescription: true, isControlledDrug: true, isTaxable: true,
@@ -166,6 +170,8 @@ itemsRouter.get('/', async (_req, res) => {
       items: rows.map((row) => ({
         id: row.id,
         barcode: row.barcode,
+        itemNo: row.itemNo,
+        gtin: row.gtin,
         barcodes: aliases.get(row.id) ?? [],
         nameAr: row.nameAr,
         nameEn: row.nameEn,
@@ -233,14 +239,52 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
     }
   }
 
+  const masterSnapshots: ImportMasterSnapshot[] = [];
+  let mastersCreated = { vendors: 0, manufacturers: 0 };
+  // Master rows are created before the item writes so their stable keys can be stored on every row.
+  // If anything later fails, they are removed too; a failed import must leave no new master behind.
+  const rollBackMasters = async (): Promise<string[]> => {
+    if (masterSnapshots.length === 0) return [];
+    const errors = await rollbackImportMasters(prisma, masterSnapshots);
+    masterSnapshots.length = 0;
+    return errors;
+  };
+
   try {
+    // Blank text cells migrate as "None" rather than staying NULL; a missing Vendor/Manufactured
+    // value becomes a real master row so the Item Master form never shows "not in master".
+    // Numeric cells stay 0 and blank switches keep the SQL default/existing value. A generated
+    // barcode's GTIN is filled by assignAutoImportCodes below, so leave that one undefined here.
+    for (const input of inputs) {
+      if (!input.nameAr) input.nameAr = ITEM_IMPORT_NONE;
+      if (!input.unit) input.unit = ITEM_IMPORT_NONE;
+      if (!input.category) input.category = ITEM_IMPORT_NONE;
+      if (!input.autoBarcode && !input.gtin) input.gtin = ITEM_IMPORT_NONE;
+      if (!input.vendorNo) input.vendorNo = ITEM_IMPORT_NONE;
+      if (!input.manufacturerNo) input.manufacturerNo = ITEM_IMPORT_NONE;
+    }
+    const masters = await resolveImportMasters(prisma, inputs);
+    masterSnapshots.push(...masters.snapshots);
+    mastersCreated = { vendors: masters.createdVendors, manufacturers: masters.createdManufacturers };
+    for (const input of inputs) {
+      const vendorKey = (input.vendorNo ?? ITEM_IMPORT_NONE).trim().toLowerCase();
+      const manufacturerKey = (input.manufacturerNo ?? ITEM_IMPORT_NONE).trim().toLowerCase();
+      input.vendorNo = masters.vendors.get(vendorKey) ?? input.vendorNo;
+      input.manufacturerNo = masters.manufacturers.get(manufacturerKey) ?? input.manufacturerNo;
+    }
+
+    // Only SQL can pick a free Item No / cosmetic barcode; the browser preview stays blank instead
+    // of inventing a code another branch might already own.
+    await assignAutoImportCodes(prisma, dotnetPos, inputs);
+
     const codes = inputs.map((item) => item.barcode);
     const [appRowsRaw, legacyRowsRaw] = await Promise.all([
       inChunks(codes, (chunk) =>
         prisma.item.findMany({
           where: { barcode: { in: chunk } },
           select: {
-            id: true, barcode: true, nameAr: true, nameEn: true, unit: true, category: true,
+            id: true, barcode: true, itemNo: true, gtin: true,
+            nameAr: true, nameEn: true, unit: true, category: true,
             categoryId: true, basePrice: true, vatRate: true, controlledStatus: true,
             requiresBatchTracking: true, requiresExpiryDate: true, requiresSerialNumber: true,
             requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
@@ -335,6 +379,10 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           category,
           // A blank cell keeps an existing link; a supplied id replaces it. Creates leave it null.
           ...(row.categoryId !== undefined ? { categoryId: row.categoryId } : {}),
+          // Generated codes arrive with an Item No and GTIN. A direct POST without them leaves an
+          // existing identity untouched; a new row simply stores SQL NULL in those columns.
+          ...(row.itemNo !== undefined ? { itemNo: row.itemNo } : {}),
+          ...(row.gtin !== undefined ? { gtin: row.gtin } : {}),
           basePrice: row.basePrice,
           vatRate: row.vatRate,
           // A blank controlled-status cell means "not supplied", not "clear a restriction that was
@@ -433,7 +481,8 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
             await prisma.item.update({
               where: { id: snapshot.id },
               data: {
-                barcode: b.barcode, nameAr: b.nameAr, nameEn: b.nameEn, unit: b.unit,
+                barcode: b.barcode, itemNo: b.itemNo, gtin: b.gtin,
+                nameAr: b.nameAr, nameEn: b.nameEn, unit: b.unit,
                 category: b.category, categoryId: b.categoryId, basePrice: b.basePrice, vatRate: b.vatRate,
                 controlledStatus: b.controlledStatus ?? undefined, requiresBatchTracking: b.requiresBatchTracking,
                 requiresExpiryDate: b.requiresExpiryDate, requiresSerialNumber: b.requiresSerialNumber,
@@ -449,6 +498,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           rollbackErrors.push(`App item ${snapshot.id}: ${String(rollbackErr)}`);
         }
       }
+      rollbackErrors.push(...await rollBackMasters());
       res.status(502).json({
         error: err instanceof Error ? err.message : String(err),
         rollbackErrors,
@@ -461,9 +511,13 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       updated: appUpdated,
       app: { created: appCreated, updated: appUpdated },
       legacy: { created: legacyCreated, updated: legacyUpdated },
+      // Counts are informative: a master created here is already reflected in each item's stable key.
+      mastersCreated,
       items: prepared.map((row) => ({
         id: row.id,
         barcode: row.barcode,
+        itemNo: row.itemNo ?? null,
+        gtin: row.gtin ?? null,
         nameAr: row.nameAr,
         nameEn: row.nameEn,
         unit: row.unit,
@@ -491,9 +545,13 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       })),
     });
   } catch (err) {
-    // A code owned by a different item is the owner's data to fix; everything else (SQL/network
-    // failure during a write) is an infrastructure error and keeps the 502 contract.
-    res.status(err instanceof ImportConflict ? 400 : 502)
-      .json({ error: err instanceof Error ? err.message : String(err) });
+    // A code owned by a different item or an unavailable Item No is the owner's data to fix;
+    // everything else (SQL/network failure) is an infrastructure error and keeps the 502 contract.
+    const rollbackErrors = await rollBackMasters();
+    res.status(err instanceof ImportConflict || err instanceof AutoCodeConflict ? 400 : 502)
+      .json({
+        error: err instanceof Error ? err.message : String(err),
+        ...(rollbackErrors.length > 0 ? { rollbackErrors } : {}),
+      });
   }
 });
