@@ -3,6 +3,7 @@
 // prescription filled 10 + 20 stays one auditable record instead of three unrelated invoices.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { tenantJSONStorage } from '../utils/tenantStorage';
 import type {
   DispenseEvent, Prescription, PrescriptionInput, PrescriptionStatus,
 } from '../types/prescriptions';
@@ -106,6 +107,7 @@ export const usePrescriptionStore = create<PrescriptionState>()(
     }),
     {
       name: 'pharmacy-prescriptions',
+      storage: tenantJSONStorage(),
       // Persisted records can be days old, so their stored 'active' status must not outlive the
       // validity window. Statuses the pharmacy set explicitly (cancelled/blocked) are never touched.
       onRehydrateStorage: () => (state) => {

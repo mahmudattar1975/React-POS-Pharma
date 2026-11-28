@@ -12,7 +12,9 @@
 //
 // Sending happens INSIDE the ledger's serialised section. That is deliberate: it guarantees two
 // concurrent attempts for the same unit cannot both see "no sale yet" and send twice.
-import { credentialsEnvNames, getRsdConfig, hasRsdCredentials } from './config.js';
+import type { TenantContext } from '../tenant.js';
+import { resolveTenant, tagTenantRecord } from '../store/tenantFile.js';
+import { credentialsEnvNames, type RsdConfig } from './config.js';
 import { conflict, unavailable } from './errors.js';
 import { mockAcceptUnit, mockInventorySize, mockReset, mockSendCancel, mockSendSale } from './mock.js';
 import {
@@ -24,6 +26,7 @@ import {
   type NormalizedCancel,
   type NormalizedSale,
 } from './normalize.js';
+import { resolveRsdConfig } from './settings.js';
 import { postSoap, probeWsdl, type WsdlProbeResult } from './soapClient.js';
 import {
   findCancelRecord,
@@ -96,14 +99,17 @@ function cap(xml: string | undefined): string | undefined {
 
 // Live mode must never quietly degrade to "pretend it worked". Missing configuration is a 503 the
 // POS turns into a queued retry, exactly like a network failure.
-function assertLiveReady(): void {
-  const config = getRsdConfig();
+function hasCredentials(config: RsdConfig): boolean {
+  return Boolean(config.gln && config.username && config.password);
+}
+
+function assertLiveReady(config: RsdConfig): void {
   if (config.mode !== 'live') return;
-  if (!hasRsdCredentials(config.environment)) {
+  if (!hasCredentials(config)) {
     throw unavailable(
       `RSD is set to live (${config.environment}) but credentials are missing. Fill ${credentialsEnvNames(
         config.environment,
-      ).join(', ')} in server/.env.`,
+      ).join(', ')} in server/.env or Settings > RSD.`,
       'rsd_not_configured',
     );
   }
@@ -201,8 +207,7 @@ function classify(result: SendResult): Verdict {
   };
 }
 
-function applyResult(record: RsdRecord, result: SendResult): RsdReportResult {
-  const config = getRsdConfig();
+function applyResult(record: RsdRecord, result: SendResult, config: RsdConfig): RsdReportResult {
   const verdict = classify(result);
   const now = new Date().toISOString();
 
@@ -246,10 +251,13 @@ function soapResult(
   };
 }
 
-async function sendSale(input: NormalizedSale): Promise<SendResult> {
-  const config = getRsdConfig();
+async function sendSale(
+  input: NormalizedSale,
+  config: RsdConfig,
+  tenant?: TenantContext,
+): Promise<SendResult> {
   if (config.mode === 'mock') {
-    const mock = await mockSendSale(input);
+    const mock = await mockSendSale(input, tenant);
     return {
       httpStatus: mock.httpStatus,
       durationMs: 1,
@@ -273,10 +281,11 @@ async function sendSale(input: NormalizedSale): Promise<SendResult> {
 async function sendCancel(
   input: NormalizedCancel,
   sale: Pick<NormalizedSale, 'toGln' | 'prescriptionId'>,
+  config: RsdConfig,
+  tenant?: TenantContext,
 ): Promise<SendResult> {
-  const config = getRsdConfig();
   if (config.mode === 'mock') {
-    const mock = await mockSendCancel(input);
+    const mock = await mockSendCancel(input, tenant);
     return {
       httpStatus: mock.httpStatus,
       durationMs: 1,
@@ -339,12 +348,14 @@ function assignCancel(record: RsdRecord, input: NormalizedCancel): void {
   record.reason = input.reason;
 }
 
-export async function reportSale(raw: RsdSaleInput): Promise<RsdReportResult> {
-  assertLiveReady();
-  const input = normalizeSaleInput(raw);
+export async function reportSale(raw: RsdSaleInput, tenant?: TenantContext): Promise<RsdReportResult> {
+  const scope = resolveTenant(tenant);
+  const config = await resolveRsdConfig(tenant);
+  assertLiveReady(config);
+  const input = normalizeSaleInput(raw, config);
 
   return mutateLedger(async (state) => {
-    const existing = findSaleRecord(state, input.gtin, input.serialNo);
+    const existing = findSaleRecord(state, input.gtin, input.serialNo, tenant);
     if (existing) {
       if (existing.status === 'sent') {
         // The only correct answer to a retry of an accepted sale: the SAME record, no new send.
@@ -361,12 +372,12 @@ export async function reportSale(raw: RsdSaleInput): Promise<RsdReportResult> {
       // Retryable failure, or a corrected payload after a rejection: keep the record and append
       // an attempt, never create a second sale row for the same unit.
       assignSale(existing, input);
-      return applyResult(existing, await sendSale(input));
+      return applyResult(existing, await sendSale(input, config, tenant), config);
     }
 
     const now = new Date().toISOString();
     const record: RsdRecord = {
-      id: nextRecordId(state),
+      id: nextRecordId(state, tenant),
       kind: 'sale',
       gtin: input.gtin,
       serialNo: input.serialNo,
@@ -386,19 +397,24 @@ export async function reportSale(raw: RsdSaleInput): Promise<RsdReportResult> {
       retryable: true,
       attempts: [],
     };
-    state.records.push(record);
-    return applyResult(record, await sendSale(input));
-  });
+    // A tagged row is required for shared override files to stay isolated. Legacy no-argument
+    // callers keep the historical untagged shape so existing local ledgers/tests are unchanged.
+    const stored = scope.scoped ? tagTenantRecord(record, scope.tenant) : record;
+    state.records.push(stored);
+    return applyResult(stored, await sendSale(input, config, tenant), config);
+  }, tenant);
 }
 
-export async function reportCancel(raw: RsdCancelInput): Promise<RsdReportResult> {
-  assertLiveReady();
+export async function reportCancel(raw: RsdCancelInput, tenant?: TenantContext): Promise<RsdReportResult> {
+  const scope = resolveTenant(tenant);
+  const config = await resolveRsdConfig(tenant);
+  assertLiveReady(config);
   const input = normalizeCancelInput(raw);
 
   return mutateLedger(async (state) => {
     // A full return is the cancellation, and it only makes sense after the sale was accepted.
     // Refusing here is what guarantees a cancel can never reach SFDA before its sale.
-    const sale = findSaleRecord(state, input.gtin, input.serialNo);
+    const sale = findSaleRecord(state, input.gtin, input.serialNo, tenant);
     if (!sale) {
       throw conflict(
         `Unit ${input.gtin}/${input.serialNo} has no sale record; nothing to cancel.`,
@@ -415,11 +431,11 @@ export async function reportCancel(raw: RsdCancelInput): Promise<RsdReportResult
 
     const context = {
       toGln: sale.toGln,
-      prescriptionId: sale.prescriptionId ?? getRsdConfig().directPrescriptionId,
+      prescriptionId: sale.prescriptionId ?? config.directPrescriptionId,
       prescriptionDate: sale.prescriptionDate ?? sale.createdAt.slice(0, 10),
     };
 
-    const existing = findCancelRecord(state, input.gtin, input.serialNo);
+    const existing = findCancelRecord(state, input.gtin, input.serialNo, tenant);
     if (existing) {
       if (existing.status === 'sent') {
         return { record: existing, outcome: 'already_cancelled' as const };
@@ -433,12 +449,12 @@ export async function reportCancel(raw: RsdCancelInput): Promise<RsdReportResult
         };
       }
       assignCancel(existing, input);
-      return applyResult(existing, await sendCancel(input, context));
+      return applyResult(existing, await sendCancel(input, context, config, tenant), config);
     }
 
     const now = new Date().toISOString();
     const record: RsdRecord = {
-      id: nextRecordId(state),
+      id: nextRecordId(state, tenant),
       kind: 'cancel',
       gtin: input.gtin,
       serialNo: input.serialNo,
@@ -457,9 +473,10 @@ export async function reportCancel(raw: RsdCancelInput): Promise<RsdReportResult
       retryable: true,
       attempts: [],
     };
-    state.records.push(record);
-    return applyResult(record, await sendCancel(input, context));
-  });
+    const stored = scope.scoped ? tagTenantRecord(record, scope.tenant) : record;
+    state.records.push(stored);
+    return applyResult(stored, await sendCancel(input, context, config, tenant), config);
+  }, tenant);
 }
 
 // Operator action for a rejection that was caused by the account/environment rather than the unit
@@ -470,20 +487,21 @@ export async function reopenRejected(
   kind: 'sale' | 'cancel',
   gtin: string,
   serialNo: string,
+  tenant?: TenantContext,
 ): Promise<RsdRecord | undefined> {
   const normalizedGtin = normalizeGtin(gtin);
   const normalizedSerial = normalizeSerialNo(serialNo);
   return mutateLedger(async (state) => {
     const record =
       kind === 'sale'
-        ? findSaleRecord(state, normalizedGtin, normalizedSerial)
-        : findCancelRecord(state, normalizedGtin, normalizedSerial);
+        ? findSaleRecord(state, normalizedGtin, normalizedSerial, tenant)
+        : findCancelRecord(state, normalizedGtin, normalizedSerial, tenant);
     if (!record || record.status !== 'rejected') return record;
     record.status = 'failed';
     record.retryable = true;
     record.updatedAt = new Date().toISOString();
     return record;
-  });
+  }, tenant);
 }
 
 export interface ListRecordFilter {
@@ -494,11 +512,11 @@ export interface ListRecordFilter {
   limit?: number;
 }
 
-export async function listRecords(filter: ListRecordFilter = {}): Promise<{
+export async function listRecords(filter: ListRecordFilter = {}, tenant?: TenantContext): Promise<{
   records: RsdRecord[];
   total: number;
 }> {
-  const state = await readLedger();
+  const state = await readLedger(tenant);
   const matching = state.records
     .filter((r) => !filter.kind || r.kind === filter.kind)
     .filter((r) => !filter.status || r.status === filter.status)
@@ -510,28 +528,32 @@ export async function listRecords(filter: ListRecordFilter = {}): Promise<{
   return { records: matching.slice(0, limit), total: matching.length };
 }
 
-export async function unitStatus(gtin: string, serialNo: string): Promise<RsdUnitStatus> {
+export async function unitStatus(
+  gtin: string,
+  serialNo: string,
+  tenant?: TenantContext,
+): Promise<RsdUnitStatus> {
   const normalizedGtin = normalizeGtin(gtin);
   const normalizedSerial = normalizeSerialNo(serialNo);
-  const state = await readLedger();
+  const state = await readLedger(tenant);
   return {
     gtin: normalizedGtin,
     serialNo: normalizedSerial,
-    sale: findSaleRecord(state, normalizedGtin, normalizedSerial),
-    cancel: findCancelRecord(state, normalizedGtin, normalizedSerial),
+    sale: findSaleRecord(state, normalizedGtin, normalizedSerial, tenant),
+    cancel: findCancelRecord(state, normalizedGtin, normalizedSerial, tenant),
   };
 }
 
-export async function getStatus(): Promise<RsdStatus> {
-  const config = getRsdConfig();
-  const state = await readLedger();
+export async function getStatus(tenant?: TenantContext): Promise<RsdStatus> {
+  const config = await resolveRsdConfig(tenant);
+  const state = await readLedger(tenant);
   const sales = state.records.filter((r) => r.kind === 'sale');
   const cancels = state.records.filter((r) => r.kind === 'cancel');
   return {
     mode: config.mode,
     environment: config.environment,
     gln: config.gln || null,
-    credentialsConfigured: hasRsdCredentials(config.environment),
+    credentialsConfigured: hasCredentials(config),
     saleUrl: config.saleUrl,
     cancelUrl: config.cancelUrl,
     directToGln: config.directToGln,
@@ -542,7 +564,7 @@ export async function getStatus(): Promise<RsdStatus> {
       cancelsSent: cancels.filter((r) => r.status === 'sent').length,
       pendingOrFailed: state.records.filter((r) => r.status !== 'sent').length,
     },
-    mockInventoryUnits: config.mode === 'mock' ? await mockInventorySize() : undefined,
+    mockInventoryUnits: config.mode === 'mock' ? await mockInventorySize(tenant) : undefined,
   };
 }
 
@@ -566,8 +588,8 @@ function describeProbe(name: 'sale' | 'cancel', probe: WsdlProbeResult): RsdConn
 // Read-only connectivity check for Settings > RSD. It NEVER submits a dummy sale or cancel: even a
 // fake unit would become a real movement that then has to be reversed. In mock mode the local
 // state machine is the check, because there is nothing remote to reach.
-export async function testConnection(): Promise<RsdConnectionTest> {
-  const config = getRsdConfig();
+export async function testConnection(tenant?: TenantContext): Promise<RsdConnectionTest> {
+  const config = await resolveRsdConfig(tenant);
   const checkedAt = new Date().toISOString();
   if (config.mode === 'mock') {
     return {
@@ -585,7 +607,7 @@ export async function testConnection(): Promise<RsdConnectionTest> {
     };
   }
 
-  assertLiveReady();
+  assertLiveReady(config);
   const creds = { gln: config.gln, username: config.username, password: config.password };
   const [sale, cancel] = await Promise.all([
     probeWsdl(config.saleUrl, creds, config.timeoutMs),
@@ -603,18 +625,22 @@ export async function testConnection(): Promise<RsdConnectionTest> {
 
 // Mock-only helpers. They stand in for Accept, which is outside this app's RSD scope but is what
 // puts a unit into the pharmacy's RSD inventory. Calling them in live mode is a bug, not a no-op.
-function assertMockMode(feature: string): void {
-  if (getRsdConfig().mode === 'mock') return;
+async function assertMockMode(feature: string, tenant?: TenantContext): Promise<void> {
+  const config = await resolveRsdConfig(tenant);
+  if (config.mode === 'mock') return;
   throw conflict(`${feature} is only available when RSD_MODE=mock.`, 'not_mock');
 }
 
-export async function acceptMockUnit(raw: RsdUnit): Promise<{ accepted: boolean; unit: RsdUnit }> {
-  assertMockMode('Mock inventory seed');
+export async function acceptMockUnit(
+  raw: RsdUnit,
+  tenant?: TenantContext,
+): Promise<{ accepted: boolean; unit: RsdUnit }> {
+  await assertMockMode('Mock inventory seed', tenant);
   const unit = normalizeUnit(raw);
-  return { accepted: await mockAcceptUnit(unit), unit };
+  return { accepted: await mockAcceptUnit(unit, tenant), unit };
 }
 
-export async function resetMock(): Promise<void> {
-  assertMockMode('Mock reset');
-  await mockReset();
+export async function resetMock(tenant?: TenantContext): Promise<void> {
+  await assertMockMode('Mock reset', tenant);
+  await mockReset(tenant);
 }

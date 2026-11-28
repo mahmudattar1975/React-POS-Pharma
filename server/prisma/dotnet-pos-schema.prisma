@@ -12,12 +12,16 @@ datasource db {
 }
 
 model Cashier {
-  id       Int     @id @map("Id")
-  username String  @map("Username")
-  fullName String? @map("FullName")
-  isActive Boolean @map("IsActive")
-  isAdmin  Boolean @map("IsAdmin")
+  id        Int     @id @map("Id")
+  companyId String  @map("CompanyId")
+  // Optional until the live .NET branch master is confirmed; identity is scoped by company first.
+  branchId  String? @map("BranchId")
+  username  String  @map("Username")
+  fullName  String? @map("FullName")
+  isActive  Boolean @map("IsActive")
+  isAdmin   Boolean @map("IsAdmin")
 
+  @@index([companyId, username])
   @@map("cashier")
 }
 
@@ -39,6 +43,7 @@ model Item {
 
 model CommissionItem {
   id             Int      @id @default(autoincrement()) @map("Id")
+  companyId      String   @map("CompanyId")
   itemId         Int      @map("ItemId")
   commissionType Int      @map("CommissionType")
   commissionValue Decimal @map("CommissionValue") @db.Decimal(10, 4)
@@ -47,11 +52,14 @@ model CommissionItem {
   isActive       Boolean  @map("IsActive")
   item           Item     @relation(fields: [itemId], references: [id])
 
+  @@index([companyId, itemId])
   @@map("commission_item")
 }
 
 model Pos {
   id            Int       @id @default(autoincrement()) @map("Id")
+  companyId     String    @map("CompanyId")
+  branchId      String    @map("BranchId")
   invoiceNo     String    @map("InvoiceNo")
   saleDate      DateTime  @map("SaleDate")
   cashierId     Int       @map("CashierId")
@@ -67,11 +75,15 @@ model Pos {
   shiftId       Int       @map("ShiftId")
   items         PosItem[]
 
+  @@index([companyId, branchId, invoiceNo])
+  @@index([companyId, branchId, saleDate])
   @@map("pos")
 }
 
 model PosItem {
   id              Int     @id @default(autoincrement()) @map("Id")
+  companyId       String  @map("CompanyId")
+  branchId        String  @map("BranchId")
   posId           Int     @map("PosId")
   pos             Pos     @relation(fields: [posId], references: [id], onDelete: Cascade)
   itemId          Int     @map("ItemId")
@@ -84,5 +96,7 @@ model PosItem {
   returnedQty     Decimal @map("ReturnedQty") @db.Decimal(18, 3)
   commissionAmount Decimal @map("CommissionAmount") @db.Decimal(18, 4)
 
+  @@index([companyId, posId, itemId])
+  @@index([companyId, itemId])
   @@map("pos_item")
 }

@@ -1,6 +1,7 @@
 // Read/write model for Settings > ZATCA > Company & Device. Kept separate from the routes so the
 // shape the frontend consumes is one explicit interface, and from store/identity.ts so the stored
 // fields and the derived/read-only presentation can evolve independently.
+import type { TenantContext } from '../tenant.js';
 import { loadState, type ZatcaEnv } from '../store/secureStore.js';
 import {
   deriveIdentity,
@@ -37,11 +38,11 @@ export interface ZatcaSettingsUpdate extends ZatcaSettings {
   csidsCleared: boolean;
 }
 
-export async function getZatcaSettings(): Promise<ZatcaSettings> {
+export async function getZatcaSettings(tenant?: TenantContext): Promise<ZatcaSettings> {
   // Sequential, not Promise.all: `loadIdentity` may CREATE the stored identity (first run), and the
   // state file is written non-atomically - a concurrent read could catch a half-written file.
-  const { identity, source } = await loadIdentity();
-  const state = await loadState();
+  const { identity, source } = await loadIdentity(tenant);
+  const state = await loadState(tenant);
   const missing = missingConfiguredFields(identity);
   return {
     seller: identity.seller,
@@ -58,9 +59,12 @@ export async function getZatcaSettings(): Promise<ZatcaSettings> {
   };
 }
 
-export async function updateZatcaSettings(body: unknown): Promise<ZatcaSettingsUpdate> {
-  const current = await loadIdentity();
+export async function updateZatcaSettings(
+  body: unknown,
+  tenant?: TenantContext,
+): Promise<ZatcaSettingsUpdate> {
+  const current = await loadIdentity(tenant);
   const next = normalizeIdentityInput(body, current.identity);
-  const saved = await saveIdentity(next);
-  return { ...(await getZatcaSettings()), csidsCleared: saved.csidsCleared };
+  const saved = await saveIdentity(next, tenant);
+  return { ...(await getZatcaSettings(tenant)), csidsCleared: saved.csidsCleared };
 }

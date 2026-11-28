@@ -11,6 +11,7 @@
 // already_reported/already_cancelled and the row is marked sent.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { tenantJSONStorage } from '../utils/tenantStorage';
 import { reopenRsdRecord, reportRsdCancel, reportRsdSale, RsdReportError } from '../api/rsdApi';
 import type { SaleHeader } from '../types/sales';
 import {
@@ -313,6 +314,7 @@ export const useRsdOutboxStore = create<RsdOutboxState>()(
     }),
     {
       name: 'pharmacy-rsd-outbox',
+      storage: tenantJSONStorage(),
       // Never persist the in-flight flag: a crash mid-flush must not leave the queue permanently
       // "busy" after the next reload.
       partialize: (state) => ({ queue: state.queue }),

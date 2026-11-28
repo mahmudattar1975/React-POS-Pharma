@@ -24,6 +24,8 @@ import {
 } from '../rsd/service.js';
 import { getRsdSettingsView, updateRsdSettings, type RsdSettingsUpdate } from '../rsd/settings.js';
 import type { RsdCancelInput, RsdRecordStatus, RsdSaleInput, RsdUnit } from '../rsd/types.js';
+import { tenantOf } from '../tenant.js';
+import { withTenant } from '../store/tenantFile.js';
 
 export const rsdRouter = Router();
 
@@ -37,7 +39,8 @@ export const RSD_CONFIRMATIONS = {
 
 function movementDetail(kind: string) {
   // Never log GTIN/serial/prescription: those can identify a patient. Mode + environment are enough
-  // to prove which national endpoint was addressed.
+  // to prove which national endpoint was addressed. The deployment seed is used here only as audit
+  // metadata; the actual send resolves the tenant's stored settings inside the service.
   return { kind, mode: getRsdMode(), environment: getRsdEnvironment() };
 }
 
@@ -55,9 +58,10 @@ function query(req: Request, key: string): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
-rsdRouter.get('/status', async (_req, res) => {
+rsdRouter.get('/status', async (req, res) => {
   try {
-    res.json(await getStatus());
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => getStatus(tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -67,9 +71,11 @@ rsdRouter.get('/status', async (_req, res) => {
 // record instead of a second sale.
 rsdRouter.post('/sales', async (req, res) => {
   try {
+    const tenant = tenantOf(req);
     // Cashier reporting stays authenticated-only so the till cannot be blocked, but every movement
     // is written to the append-only audit trail with the verified JWT identity.
-    res.json(await audited(req, 'rsd.sale.report', movementDetail('sale'), () => reportSale(req.body as RsdSaleInput)));
+    await withTenant(tenant, () => audited(req, 'rsd.sale.report', movementDetail('sale'),
+      () => reportSale(req.body as RsdSaleInput, tenant)).then((value) => res.json(value)));
   } catch (err) {
     fail(res, err);
   }
@@ -78,7 +84,9 @@ rsdRouter.post('/sales', async (req, res) => {
 // Report the cancellation of one pack (a full return). Refused unless the sale was accepted.
 rsdRouter.post('/sales/cancel', requireAdmin, async (req, res) => {
   try {
-    res.json(await audited(req, 'rsd.sale.cancel', movementDetail('cancel'), () => reportCancel(req.body as RsdCancelInput)));
+    const tenant = tenantOf(req);
+    await withTenant(tenant, () => audited(req, 'rsd.sale.cancel', movementDetail('cancel'),
+      () => reportCancel(req.body as RsdCancelInput, tenant)).then((value) => res.json(value)));
   } catch (err) {
     fail(res, err);
   }
@@ -86,15 +94,15 @@ rsdRouter.post('/sales/cancel', requireAdmin, async (req, res) => {
 
 async function reports(req: Request, res: Response): Promise<void> {
   try {
-    res.json(
-      await listRecords({
-        kind: query(req, 'kind') === 'cancel' ? 'cancel' : query(req, 'kind') === 'sale' ? 'sale' : undefined,
-        status: query(req, 'status') as RsdRecordStatus | undefined,
-        invoiceId: query(req, 'invoiceId'),
-        invoiceNo: query(req, 'invoiceNo'),
-        limit: query(req, 'limit') ? Number(query(req, 'limit')) : undefined,
-      }),
-    );
+    const tenant = tenantOf(req);
+    const result = await withTenant(tenant, () => listRecords({
+      kind: query(req, 'kind') === 'cancel' ? 'cancel' : query(req, 'kind') === 'sale' ? 'sale' : undefined,
+      status: query(req, 'status') as RsdRecordStatus | undefined,
+      invoiceId: query(req, 'invoiceId'),
+      invoiceNo: query(req, 'invoiceNo'),
+      limit: query(req, 'limit') ? Number(query(req, 'limit')) : undefined,
+    }, tenant));
+    res.json(result);
   } catch (err) {
     fail(res, err);
   }
@@ -105,7 +113,8 @@ rsdRouter.get('/records', reports);
 
 rsdRouter.get('/units/:gtin/:serialNo', async (req, res) => {
   try {
-    res.json(await unitStatus(req.params.gtin, req.params.serialNo));
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => unitStatus(req.params.gtin, req.params.serialNo, tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -122,9 +131,10 @@ rsdRouter.post('/reopen', requireAdmin, async (req, res) => {
       res.status(400).json({ error: 'kind must be "sale" or "cancel".', code: 'invalid_kind' });
       return;
     }
+    const tenant = tenantOf(req);
     const kind = body.kind;
-    const record = await audited(req, 'rsd.reopen', movementDetail(kind), () =>
-      reopenRejected(kind, body.gtin ?? '', body.serialNo ?? ''));
+    const record = await withTenant(tenant, () => audited(req, 'rsd.reopen', movementDetail(kind),
+      () => reopenRejected(kind, body.gtin ?? '', body.serialNo ?? '', tenant)));
     res.json({ record: record ?? null });
   } catch (err) {
     fail(res, err);
@@ -133,9 +143,10 @@ rsdRouter.post('/reopen', requireAdmin, async (req, res) => {
 
 // Settings > RSD. The GET view never contains the password; PUT accepts a blank password to mean
 // "keep the stored one", because the UI cannot echo a value it never received.
-rsdRouter.get('/settings', async (_req, res) => {
+rsdRouter.get('/settings', async (req, res) => {
   try {
-    res.json(await getRsdSettingsView());
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => getRsdSettingsView(tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -143,8 +154,9 @@ rsdRouter.get('/settings', async (_req, res) => {
 
 rsdRouter.put('/settings', requireAdmin, async (req, res) => {
   try {
+    const tenant = tenantOf(req);
     const raw = (req.body ?? {}) as RsdSettingsUpdate;
-    const current = await getRsdSettingsView();
+    const current = await withTenant(tenant, () => getRsdSettingsView(tenant));
     const nextMode = raw.mode === 'live' || raw.mode === 'mock' ? raw.mode : current.mode;
     const nextEnvironment =
       raw.environment === 'production' || raw.environment === 'test' ? raw.environment : current.environment;
@@ -155,12 +167,12 @@ rsdRouter.put('/settings', requireAdmin, async (req, res) => {
       res.status(400).json({ error: 'confirmation_required', confirmation: RSD_CONFIRMATIONS.liveSettings });
       return;
     }
-    const view = await audited(req, 'rsd.settings.update', {
+    const view = await withTenant(tenant, () => audited(req, 'rsd.settings.update', {
       fromMode: current.mode,
       fromEnvironment: current.environment,
       toMode: nextMode,
       toEnvironment: nextEnvironment,
-    }, () => updateRsdSettings(raw));
+    }, () => updateRsdSettings(raw, tenant)));
     res.json(view);
   } catch (err) {
     fail(res, err);
@@ -169,9 +181,11 @@ rsdRouter.put('/settings', requireAdmin, async (req, res) => {
 
 // Read-only connectivity probe: WSDL + Basic auth in live mode, local simulator in mock mode.
 // It never sends a sale/cancel, so pressing "Test connection" cannot create a movement.
-rsdRouter.post('/test', requireAdmin, async (_req, res) => {
+rsdRouter.post('/test', requireAdmin, async (req, res) => {
   try {
-    res.json(await audited(_req, 'rsd.connection.test', movementDetail('probe'), () => testConnection()));
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => audited(req, 'rsd.connection.test', movementDetail('probe'),
+      () => testConnection(tenant))));
   } catch (err) {
     fail(res, err);
   }
@@ -184,7 +198,10 @@ rsdRouter.post(
   requireConfirmation(RSD_CONFIRMATIONS.mockControl, 'rsd.mock.accept'),
   async (req, res) => {
     try {
-      res.json(await audited(req, 'rsd.mock.accept', movementDetail('accept'), () => acceptMockUnit(req.body as RsdUnit)));
+      const tenant = tenantOf(req);
+      const value = await withTenant(tenant, () => audited(req, 'rsd.mock.accept', movementDetail('accept'),
+        () => acceptMockUnit(req.body as RsdUnit, tenant)));
+      res.json(value);
     } catch (err) {
       fail(res, err);
     }
@@ -197,7 +214,9 @@ rsdRouter.post(
   requireConfirmation(RSD_CONFIRMATIONS.mockControl, 'rsd.mock.reset'),
   async (req, res) => {
     try {
-      await audited(req, 'rsd.mock.reset', movementDetail('reset'), () => resetMock());
+      const tenant = tenantOf(req);
+      await withTenant(tenant, () => audited(req, 'rsd.mock.reset', movementDetail('reset'),
+        () => resetMock(tenant)));
       res.json({ ok: true });
     } catch (err) {
       fail(res, err);

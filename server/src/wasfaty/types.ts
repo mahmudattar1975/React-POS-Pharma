@@ -14,6 +14,7 @@
 // Field-for-field mirror of src/types/wasfaty.ts plus the server-only provider interfaces. The two
 // files are kept in step by hand because the server tsconfig has its own rootDir; tests in
 // src/utils/wasfaty.test.ts pin the shared behaviour.
+import type { TenantTags } from '../store/tenantFile.js';
 
 export type WasfatyProvider = 'manual' | 'mock' | 'direct' | 'hub';
 
@@ -96,7 +97,7 @@ export interface WasfatyManualDispenseInput {
   currency: string;
 }
 
-export interface WasfatyDispenseRecord {
+export interface WasfatyDispenseRecord extends TenantTags {
   id: string;
   provider: WasfatyProvider;
   status: WasfatyDispenseStatus;
@@ -123,7 +124,7 @@ export interface WasfatyDispenseRecord {
   updatedAt: string;
 }
 
-export interface WasfatyClaim {
+export interface WasfatyClaim extends TenantTags {
   id: string;
   dispenseId: string;
   invoiceNo?: string;

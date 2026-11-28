@@ -16,6 +16,7 @@
 // serial number.
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
+import type { TenantContext } from '../tenant.js';
 import {
   loadState,
   saveState,
@@ -230,8 +231,10 @@ export function requireIdentityConfigured(identity: ZatcaIdentity): void {
 // `source` says whether the identity was already stored or is being reported straight from `.env`
 // (first run). The Settings panel uses it to nudge the user to review/save instead of assuming the
 // sample values from `.env.example` are their real registration.
-export async function loadIdentity(): Promise<{ identity: ZatcaIdentity; source: 'stored' | 'env' }> {
-  const state = await loadState();
+export async function loadIdentity(
+  tenant?: TenantContext,
+): Promise<{ identity: ZatcaIdentity; source: 'stored' | 'env' }> {
+  const state = await loadState(tenant);
   if (state.identity) {
     const fallback = defaultIdentity();
     return { identity: normalizeIdentityInput(state.identity, fallback), source: 'stored' };
@@ -239,7 +242,7 @@ export async function loadIdentity(): Promise<{ identity: ZatcaIdentity; source:
 
   const identity = defaultIdentity();
   state.identity = identity;
-  await saveState(state);
+  await saveState(state, tenant);
   return { identity, source: 'env' };
 }
 
@@ -276,11 +279,14 @@ export interface SaveIdentityResult {
   csidsCleared: boolean;
 }
 
-export async function saveIdentity(identity: ZatcaIdentity): Promise<SaveIdentityResult> {
+export async function saveIdentity(
+  identity: ZatcaIdentity,
+  tenant?: TenantContext,
+): Promise<SaveIdentityResult> {
   const errors = validateIdentity(identity);
   if (errors.length > 0) throw new IdentityValidationError(errors);
 
-  const state: ZatcaState = await loadState();
+  const state: ZatcaState = await loadState(tenant);
   let csidsCleared = false;
 
   if (
@@ -296,7 +302,7 @@ export async function saveIdentity(identity: ZatcaIdentity): Promise<SaveIdentit
   }
 
   state.identity = identity;
-  await saveState(state);
+  await saveState(state, tenant);
   return { identity, csidsCleared };
 }
 

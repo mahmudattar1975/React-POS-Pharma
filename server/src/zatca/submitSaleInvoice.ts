@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { TenantContext } from '../tenant.js';
 import { loadState, recordInvoice } from '../store/secureStore.js';
 import { loadIdentity, toUblSupplier } from '../store/identity.js';
 import { archiveInvoice, findFailedSubmissionByInvoiceNo } from '../store/invoiceArchive.js';
@@ -109,12 +110,15 @@ export function validateSubmissionRequest(body: unknown): { ok: true; value: Sub
   return { ok: true, value: { ...value, documentType: docType } as SubmitSaleInvoiceRequest };
 }
 
-export async function submitSaleInvoice(req: SubmitSaleInvoiceRequest): Promise<SubmitSaleInvoiceResult> {
+export async function submitSaleInvoice(
+  req: SubmitSaleInvoiceRequest,
+  tenant?: TenantContext,
+): Promise<SubmitSaleInvoiceResult> {
   // ICV/PIH form a chain: signing and recording cannot be interleaved with another submission or
-  // two invoices would carry the same counter. The lock is process-local, which is correct for this
-  // single-process dev server; a multi-instance deployment must move it into the database.
-  return withInvoiceChainLock(async () => {
-    const state = await loadState();
+  // two invoices would carry the same counter. The lock is keyed by tenant device; a multi-instance
+  // deployment must move it into the database.
+  return withInvoiceChainLock(tenant, async () => {
+    const state = await loadState(tenant);
     if (!state.production) {
       throw new Error('No Production CSID on file - complete ZATCA onboarding (Settings > ZATCA) before submitting real invoices.');
     }
@@ -122,12 +126,14 @@ export async function submitSaleInvoice(req: SubmitSaleInvoiceRequest): Promise<
     // The seller block comes from the same stored identity the CSID's CSR was built from - see
     // store/identity.ts. Falling back to `.env` here would let the signed document describe a
     // different VAT registration than the certificate.
-    const { identity } = await loadIdentity();
+    const { identity } = await loadIdentity(tenant);
 
     // A failed attempt is archived but does not advance the chain. If it is still the last attempt
     // for this document, reusing its UUID keeps the retry the SAME ZATCA document; the ICV comes
     // from current state, so it is identical only when no later invoice has used that counter.
-    const previousFailed = await findFailedSubmissionByInvoiceNo(req.invoiceNo);
+    // The lookup is scoped to companyId + branchId + invoiceNo, so a different tenant's failed
+    // document can never lend us its UUID.
+    const previousFailed = await findFailedSubmissionByInvoiceNo(req.invoiceNo, tenant);
     const icv = state.icv + 1;
     const input: UblInvoiceInput = {
       kind: req.invoiceType,
@@ -181,10 +187,10 @@ export async function submitSaleInvoice(req: SubmitSaleInvoiceRequest): Promise<
       response,
       submittedAt: new Date().toISOString(),
       environment: state.environment,
-    });
+    }, tenant);
 
     if (outcome.accepted) {
-      await recordInvoice(icv, signed.invoiceHashBase64);
+      await recordInvoice(icv, signed.invoiceHashBase64, tenant);
     }
 
     return {

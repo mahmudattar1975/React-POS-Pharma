@@ -5,6 +5,7 @@
 // sequential PUR numbers, the vendor-invoice dedup guard, and the posted-invoice history.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { tenantJSONStorage } from '../utils/tenantStorage';
 import type { PurchaseInvoice, Vendor } from '../types/purchasing';
 import { PARTY_TYPE_FLAG } from '../types/party';
 import { seedVendors } from '../utils/seedData';
@@ -476,6 +477,7 @@ export const usePurchasingStore = create<PurchasingState>()(
     }),
     {
       name: 'pharmacy-purchasing',
+      storage: tenantJSONStorage(),
       // Same merge philosophy as catalogStore's comment: keep persisted vendors/invoices, but
       // append any NEW seed vendor so an existing browser session (localStorage already saved)
       // still sees freshly added seed entries.

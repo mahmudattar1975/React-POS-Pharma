@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { tenantJSONStorage } from '../utils/tenantStorage';
 import { backupSale, backupReturn, type ReturnBackupPayload } from '../api/salesApi';
 import { backupReceiving, type ReceivingBackupPayload } from '../api/receivingApi';
 import { createWasfatyDispense } from '../api/wasfatyApi';
@@ -95,6 +96,6 @@ export const usePendingSyncStore = create<PendingSyncState>()(
         }
       },
     }),
-    { name: 'pharmacy-pending-sync' }
+    { name: 'pharmacy-pending-sync', storage: tenantJSONStorage() }
   )
 );

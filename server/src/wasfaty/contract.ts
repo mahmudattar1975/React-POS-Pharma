@@ -5,12 +5,16 @@
 // refuses to act (rather than guessing a path) until every operation is present. The same file
 // carries the field mapping needed if NUPCO's response envelope differs from our neutral shape.
 //
-// File location: WASFATY_CONTRACT_FILE, else server/data/wasfaty-contract.json. The file is optional
-// for `manual`/`mock`. Tokens should be referenced through `auth.tokenEnv`; a literal `token` exists
-// only for a local harness and is called out in the docs.
+// File location: WASFATY_CONTRACT_FILE (an explicit deployment override), else
+// server/data/<companyId>/wasfaty-contract.json. A legacy no-argument caller with no override keeps
+// the historical server/data/wasfaty-contract.json path. The file is optional for `manual`/`mock`.
+// Tokens should be referenced through `auth.tokenEnv`; a literal `token` exists only for a local
+// harness and is called out in the docs.
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { TenantContext } from '../tenant.js';
+import { resolveTenant, resolveTenantFile } from '../store/tenantFile.js';
 import type {
   WasfatyContractFile,
   WasfatyContractInfo,
@@ -41,19 +45,25 @@ export const REQUIRED_LIVE_OPERATIONS: WasfatyOperationName[] = [
   'reconcileClaim',
 ];
 
-let cached: { file: WasfatyContractFile; info: WasfatyContractInfo; mtimeMs: number } | null = null;
+const cache = new Map<string, { file: WasfatyContractFile; info: WasfatyContractInfo; mtimeMs: number }>();
 
-function contractPath(): string {
-  return (process.env.WASFATY_CONTRACT_FILE ?? '').trim() || DEFAULT_CONTRACT_PATH;
+function contractPath(tenant?: TenantContext): string {
+  const scope = resolveTenant(tenant);
+  const override = (process.env.WASFATY_CONTRACT_FILE ?? '').trim();
+  if (override || scope.scoped) {
+    return resolveTenantFile(scope.tenant, 'wasfaty-contract.json', 'WASFATY_CONTRACT_FILE').file;
+  }
+  return DEFAULT_CONTRACT_PATH;
 }
 
-export async function loadContract(): Promise<{
+export async function loadContract(tenant?: TenantContext): Promise<{
   file?: WasfatyContractFile;
   info: WasfatyContractInfo;
 }> {
-  const filePath = contractPath();
+  const filePath = contractPath(tenant);
   try {
     const info = await stat(filePath);
+    const cached = cache.get(filePath);
     if (cached && cached.mtimeMs === info.mtimeMs) {
       return { file: cached.file, info: cached.info };
     }
@@ -69,7 +79,7 @@ export async function loadContract(): Promise<{
       environment: parsed.environment ?? configuredEnvironment(),
       missingOperations,
     };
-    cached = { file: parsed, info: contractInfo, mtimeMs: info.mtimeMs };
+    cache.set(filePath, { file: parsed, info: contractInfo, mtimeMs: info.mtimeMs });
     return { file: parsed, info: contractInfo };
   } catch {
     // Missing file is normal for Phase 0. Do not cache the miss, so dropping the contract in later

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { CashierSession } from '../types/auth';
+import { tenantClaimsFromSession } from '../utils/tenantStorage';
 
 // SEC-11: the JWT stays in sessionStorage (per browser tab, gone when the tab closes) while the
 // non-secret cashier identity stays in localStorage so RequireAuth can restore the UX on reload.
@@ -107,7 +108,9 @@ export const useAuthStore = create<AuthState>()((set) => ({
     // Do not persist an unusable session: a missing token would let RequireAuth render screens whose
     // API calls all fail with 401.
     if (!session.token) return;
+    const previousCompanyId = tenantClaimsFromSession().companyId;
     safeStorage('session')?.setItem(TOKEN_KEY, session.token);
+    const nextCompanyId = tenantClaimsFromSession().companyId;
     writePublicSession(safeStorage('local'), {
       cashierId: session.cashierId,
       username: session.username,
@@ -115,6 +118,11 @@ export const useAuthStore = create<AuthState>()((set) => ({
       isAdmin: session.isAdmin,
     });
     set({ session });
+    // Persisted stores resolve their namespace from the current token. A company switch must
+    // rehydrate every store before any screen can read the previous tenant's in-memory rows.
+    if (previousCompanyId !== nextCompanyId && typeof window !== 'undefined') {
+      window.location.reload();
+    }
   },
 
   logout: () => {

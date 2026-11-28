@@ -282,6 +282,8 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
     // of inventing a code another branch might already own.
     await assignAutoImportCodes(prisma, dotnetPos, inputs);
 
+    // SEC-07: dbo.item is a globally shared barcode catalogue by owner decision. The duplicate-code
+    // guard below is intentionally global; tenant-owned commission rules live in commission_item.
     const codes = inputs.map((item) => item.barcode);
     const [appRowsRaw, legacyRowsRaw] = await Promise.all([
       inChunks(codes, (chunk) =>

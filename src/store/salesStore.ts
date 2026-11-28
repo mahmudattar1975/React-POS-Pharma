@@ -14,6 +14,7 @@ import {
   currentBranchId,
   stampBranch,
 } from '../utils/branchScope';
+import { tenantJSONStorage } from '../utils/tenantStorage';
 
 // Only these fields may be changed by a ZATCA submission/retry. The rest of a sale is a frozen
 // legal record; a retry must never be able to touch prices, lines, the customer or the tender.
@@ -231,6 +232,7 @@ export const useSalesStore = create<SalesState>()(
     }),
     {
       name: 'pharmacy-sales',
+      storage: tenantJSONStorage(),
       version: 4,
       // Sales saved before Phase 2 existed have no `zatcaStatus`. Without this back-fill the
       // invoices ledger dereferences `ZATCA_STATUS_LABEL[undefined]` and crashes the whole tab on

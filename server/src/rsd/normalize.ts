@@ -4,8 +4,12 @@
 // 2-20 characters, an invalid xs:date), so these checks run before any SOAP call and throw a
 // 400 with the exact field instead of spending an SFDA round-trip on it.
 import { badRequest } from './errors.js';
-import { getRsdConfig } from './config.js';
+import { getRsdConfig, type RsdConfig } from './config.js';
 import type { RsdCancelInput, RsdSaleInput, RsdUnit } from './types.js';
+
+// The tenant's resolved settings supply these two placeholders. Tests and CLI helpers keep using
+// the .env-seeded synchronous defaults, so their signatures stay backwards compatible.
+export type RsdNormalizeConfig = Pick<RsdConfig, 'directToGln' | 'directPrescriptionId'>;
 
 export interface NormalizedSale extends RsdUnit {
   toGln: string;
@@ -97,9 +101,9 @@ export function normalizePrescriptionDate(value: unknown): string {
   return normalizeExpiry(raw);
 }
 
-export function normalizeToGln(value: unknown): string {
+export function normalizeToGln(value: unknown, config: RsdNormalizeConfig = getRsdConfig()): string {
   const raw = optionalText(value);
-  if (!raw || raw.toLowerCase() === 'direct') return getRsdConfig().directToGln;
+  if (!raw || raw.toLowerCase() === 'direct') return config.directToGln;
   const digits = raw.replace(/\D/g, '');
   if (digits.length !== 13) {
     throw badRequest('To-GLN must be 13 digits, or "direct" for a patient sale.', 'invalid_to_gln');
@@ -117,17 +121,19 @@ export function normalizeUnit(input: Partial<RsdUnit> | undefined): RsdUnit {
   };
 }
 
-export function normalizeSaleInput(input: RsdSaleInput | undefined): NormalizedSale {
+export function normalizeSaleInput(
+  input: RsdSaleInput | undefined,
+  config: RsdNormalizeConfig = getRsdConfig(),
+): NormalizedSale {
   if (!input || typeof input !== 'object') throw badRequest('A sale payload is required.');
   const unit = normalizeUnit(input);
-  const prescriptionId =
-    optionalText(input.prescriptionId) ?? getRsdConfig().directPrescriptionId;
+  const prescriptionId = optionalText(input.prescriptionId) ?? config.directPrescriptionId;
   if (prescriptionId.length > 50) {
     throw badRequest('Prescription id must be 50 characters or fewer.', 'invalid_prescription');
   }
   return {
     ...unit,
-    toGln: normalizeToGln(input.toGln),
+    toGln: normalizeToGln(input.toGln, config),
     prescriptionId,
     prescriptionDate: normalizePrescriptionDate(input.prescriptionDate),
     doctorId: optionalText(input.doctorId),

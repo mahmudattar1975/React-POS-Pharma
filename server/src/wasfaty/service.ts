@@ -9,6 +9,8 @@
 //
 // No price or claim is ever recomputed from a catalogue: the invoice is the source of truth, so a
 // later NUPCO price change cannot rewrite a filed claim.
+import type { TenantContext } from '../tenant.js';
+import { resolveTenant, tagTenantRecord } from '../store/tenantFile.js';
 import {
   claimForDispense,
   findClaim,
@@ -124,22 +126,24 @@ function validateDispenseInput(input: WasfatyManualDispenseInput) {
 
 export async function createDispense(
   raw: WasfatyManualDispenseInput,
+  tenant?: TenantContext,
 ): Promise<{ dispense: WasfatyDispenseRecord; claim: WasfatyClaim }> {
   const input = validateDispenseInput(raw);
-  const { provider } = await resolveProvider();
+  const scope = resolveTenant(tenant);
+  const { provider } = await resolveProvider(scope.tenant);
 
   return mutateState(async (state) => {
     // Retry-safe: the POS can re-POST the same sale after a timeout without creating a second
     // dispense or a second claim.
-    const existing = findDispenseBySale(state, input.saleId);
+    const existing = findDispenseBySale(state, input.saleId, scope.tenant);
     if (existing) {
-      const claim = claimForDispense(state, existing.id);
+      const claim = claimForDispense(state, existing.id, scope.tenant);
       if (!claim) throw new Error(`Dispense ${existing.id} exists without a claim row.`);
       return { dispense: existing, claim };
     }
 
     const now = new Date().toISOString();
-    const record: WasfatyDispenseRecord = {
+    const record = tagTenantRecord<WasfatyDispenseRecord>({
       id: nextDispenseId(state),
       provider: provider.id,
       status: 'authorization_pending',
@@ -156,7 +160,7 @@ export async function createDispense(
       lines: input.lines,
       createdAt: now,
       updatedAt: now,
-    };
+    }, scope.tenant);
 
     // On a provider failure nothing is committed: the POS keeps the sale and queues a retry, and
     // the retry re-enters this function with the same sale id. Committing a half-record here would
@@ -175,7 +179,7 @@ export async function createDispense(
     record.updatedAt = now;
     state.dispenses.push(record);
 
-    const claim: WasfatyClaim = {
+    const claim = tagTenantRecord<WasfatyClaim>({
       id: nextClaimId(state),
       dispenseId: record.id,
       invoiceNo: record.invoiceNo,
@@ -186,14 +190,14 @@ export async function createDispense(
       varianceReason: result.rejectionReason,
       createdAt: now,
       updatedAt: now,
-    };
+    }, scope.tenant);
     state.claims.push(claim);
 
     record.claimId = claim.id;
     record.claimStatus = claim.status;
     record.claimMonth = claim.month;
     return { dispense: record, claim };
-  });
+  }, scope.tenant);
 }
 
 export interface ListDispenseFilter {
@@ -202,11 +206,11 @@ export interface ListDispenseFilter {
   invoiceNo?: string;
 }
 
-export async function listDispenses(filter: ListDispenseFilter = {}): Promise<{
+export async function listDispenses(filter: ListDispenseFilter = {}, tenant?: TenantContext): Promise<{
   dispenses: WasfatyDispenseRecord[];
   total: number;
 }> {
-  const state = await readOnlyState();
+  const state = await readOnlyState(tenant);
   const dispenses = state.dispenses
     .filter((d) => !filter.status || d.status === filter.status)
     .filter((d) => !filter.invoiceNo || d.invoiceNo === filter.invoiceNo)
@@ -216,21 +220,25 @@ export async function listDispenses(filter: ListDispenseFilter = {}): Promise<{
   return { dispenses, total: dispenses.length };
 }
 
-export async function getDispense(id: string): Promise<{ dispense: WasfatyDispenseRecord; claim?: WasfatyClaim }> {
-  const state = await readOnlyState();
-  const dispense = findDispense(state, id);
+export async function getDispense(
+  id: string,
+  tenant?: TenantContext,
+): Promise<{ dispense: WasfatyDispenseRecord; claim?: WasfatyClaim }> {
+  const state = await readOnlyState(tenant);
+  const dispense = findDispense(state, id, tenant);
   if (!dispense) throw notFound(`No Wasfaty dispense "${id}".`);
-  return { dispense, claim: claimForDispense(state, dispense.id) };
+  return { dispense, claim: claimForDispense(state, dispense.id, tenant) };
 }
 
 export async function cancelDispense(
   id: string,
   reason: string,
+  tenant?: TenantContext,
 ): Promise<{ dispense: WasfatyDispenseRecord }> {
   const why = requireText(reason, 'Cancellation reason');
-  const { provider } = await resolveProvider();
+  const { provider } = await resolveProvider(tenant);
   return mutateState(async (state) => {
-    const dispense = findDispense(state, id);
+    const dispense = findDispense(state, id, tenant);
     if (!dispense) throw notFound(`No Wasfaty dispense "${id}".`);
     if (dispense.status === 'cancelled') return { dispense };
 
@@ -240,7 +248,7 @@ export async function cancelDispense(
     dispense.rejectionReason = why;
     dispense.updatedAt = now;
 
-    const claim = claimForDispense(state, dispense.id);
+    const claim = claimForDispense(state, dispense.id, tenant);
     if (claim && claim.status === 'pending') {
       claim.status = 'cancelled';
       claim.varianceReason = why;
@@ -248,7 +256,7 @@ export async function cancelDispense(
       dispense.claimStatus = 'cancelled';
     }
     return { dispense };
-  });
+  }, tenant);
 }
 
 export interface ListClaimFilter {
@@ -256,11 +264,11 @@ export interface ListClaimFilter {
   status?: string;
 }
 
-export async function listClaims(filter: ListClaimFilter = {}): Promise<{
+export async function listClaims(filter: ListClaimFilter = {}, tenant?: TenantContext): Promise<{
   claims: WasfatyClaim[];
   total: number;
 }> {
-  const state = await readOnlyState();
+  const state = await readOnlyState(tenant);
   const claims = state.claims
     .filter((claim) => !filter.status || claim.status === filter.status)
     .filter((claim) => !filter.month || claim.month === filter.month)
@@ -272,10 +280,10 @@ export async function listClaims(filter: ListClaimFilter = {}): Promise<{
 // Claim submission is provider work. Manual mode refuses (there is no NUPCO connection to submit
 // through); mock reports it; a live adapter calls the contracted operation. A claim already past
 // `pending` is returned unchanged so a double click cannot submit it twice.
-export async function submitClaim(id: string): Promise<{ claim: WasfatyClaim }> {
-  const { provider } = await resolveProvider();
+export async function submitClaim(id: string, tenant?: TenantContext): Promise<{ claim: WasfatyClaim }> {
+  const { provider } = await resolveProvider(tenant);
   return mutateState(async (state) => {
-    const claim = findClaim(state, id);
+    const claim = findClaim(state, id, tenant);
     if (!claim) throw notFound(`No Wasfaty claim "${id}".`);
     if (claim.status !== 'pending') return { claim };
 
@@ -293,16 +301,17 @@ export async function submitClaim(id: string): Promise<{ claim: WasfatyClaim }> 
       dispense.updatedAt = now;
     }
     return { claim };
-  });
+  }, tenant);
 }
 
 export async function reconcileClaim(
   id: string,
   input: { reportedAmount?: number; paidAmount?: number; varianceReason?: string },
+  tenant?: TenantContext,
 ): Promise<{ claim: WasfatyClaim }> {
-  const { provider } = await resolveProvider();
+  const { provider } = await resolveProvider(tenant);
   return mutateState(async (state) => {
-    const claim = findClaim(state, id);
+    const claim = findClaim(state, id, tenant);
     if (!claim) throw notFound(`No Wasfaty claim "${id}".`);
     if (claim.status === 'cancelled') throw badRequest('A cancelled claim cannot be reconciled.');
 
@@ -332,18 +341,21 @@ export async function reconcileClaim(
       dispense.updatedAt = now;
     }
     return { claim };
-  });
+  }, tenant);
 }
 
-export async function lookupPrescription(input: {
-  prescriptionNo: string;
-  patientNationalId?: string;
-}): Promise<WasfatyPrescription> {
+export async function lookupPrescription(
+  input: {
+    prescriptionNo: string;
+    patientNationalId?: string;
+  },
+  tenant?: TenantContext,
+): Promise<WasfatyPrescription> {
   const prescriptionNo = requireText(input.prescriptionNo, 'Prescription number');
   if (input.patientNationalId !== undefined && !/^\d{10}$/.test(input.patientNationalId.replace(/\D/g, ''))) {
     throw badRequest('Patient national ID / Iqama must be exactly 10 digits.');
   }
-  const { provider } = await resolveProvider();
+  const { provider } = await resolveProvider(tenant);
   if (!provider.capabilities.lookupPrescription) {
     throw unavailable(
       `Provider "${provider.id}" does not support prescription lookup. Read the Wasfaty message and record the dispense manually.`,
@@ -352,11 +364,14 @@ export async function lookupPrescription(input: {
   return provider.lookupPrescription({ prescriptionNo, patientNationalId: input.patientNationalId });
 }
 
-export async function requestAuthorization(input: {
-  prescriptionNo: string;
-  patientNationalId: string;
-  lines: WasfatyManualDispenseInput['lines'];
-}): Promise<WasfatyAuthorizationResult> {
+export async function requestAuthorization(
+  input: {
+    prescriptionNo: string;
+    patientNationalId: string;
+    lines: WasfatyManualDispenseInput['lines'];
+  },
+  tenant?: TenantContext,
+): Promise<WasfatyAuthorizationResult> {
   requireText(input.prescriptionNo, 'Prescription number');
   if (!/^\d{10}$/.test(String(input.patientNationalId ?? '').replace(/\D/g, ''))) {
     throw badRequest('Patient national ID / Iqama must be exactly 10 digits.');
@@ -372,7 +387,7 @@ export async function requestAuthorization(input: {
       throw badRequest(`Line ${index + 1} quantity must be greater than zero.`);
     }
   }
-  const { provider } = await resolveProvider();
+  const { provider } = await resolveProvider(tenant);
   if (!provider.capabilities.requestAuthorization) {
     throw unavailable(
       `Provider "${provider.id}" does not support authorization requests. Enter the portal answer manually, if any.`,
@@ -381,8 +396,8 @@ export async function requestAuthorization(input: {
   return provider.requestAuthorization(input);
 }
 
-export async function health(): Promise<WasfatyHealth> {
-  const described = await describeProvider();
+export async function health(tenant?: TenantContext): Promise<WasfatyHealth> {
+  const described = await describeProvider(tenant);
   return {
     ok: true,
     provider: described.id,

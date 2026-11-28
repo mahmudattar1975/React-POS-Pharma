@@ -4,6 +4,8 @@
 // adapter is active, which is what lets the POS move from `manual` to `mock` to a live NUPCO
 // connection without a frontend change. See Wasfaty-API.md and GET /api/wasfaty/openapi.json.
 import { Router, type Request, type Response } from 'express';
+import { tenantOf } from '../tenant.js';
+import { withTenant } from '../store/tenantFile.js';
 import { WasfatyApiError } from '../wasfaty/errors.js';
 import { wasfatyOpenApi } from '../wasfaty/openapi.js';
 import {
@@ -36,9 +38,10 @@ function query(req: Request, key: string): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
-wasfatyRouter.get('/health', async (_req, res) => {
+wasfatyRouter.get('/health', async (req, res) => {
   try {
-    res.json(await health());
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => health(tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -50,12 +53,11 @@ wasfatyRouter.get('/openapi.json', (_req, res) => {
 
 wasfatyRouter.post('/prescriptions/lookup', async (req, res) => {
   try {
-    res.json(
-      await lookupPrescription({
-        prescriptionNo: String(req.body?.prescriptionNo ?? ''),
-        patientNationalId: req.body?.patientNationalId ? String(req.body.patientNationalId) : undefined,
-      }),
-    );
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => lookupPrescription({
+      prescriptionNo: String(req.body?.prescriptionNo ?? ''),
+      patientNationalId: req.body?.patientNationalId ? String(req.body.patientNationalId) : undefined,
+    }, tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -63,13 +65,12 @@ wasfatyRouter.post('/prescriptions/lookup', async (req, res) => {
 
 wasfatyRouter.post('/authorizations', async (req, res) => {
   try {
-    res.json(
-      await requestAuthorization({
-        prescriptionNo: String(req.body?.prescriptionNo ?? ''),
-        patientNationalId: String(req.body?.patientNationalId ?? ''),
-        lines: Array.isArray(req.body?.lines) ? req.body.lines : [],
-      }),
-    );
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => requestAuthorization({
+      prescriptionNo: String(req.body?.prescriptionNo ?? ''),
+      patientNationalId: String(req.body?.patientNationalId ?? ''),
+      lines: Array.isArray(req.body?.lines) ? req.body.lines : [],
+    }, tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -77,7 +78,9 @@ wasfatyRouter.post('/authorizations', async (req, res) => {
 
 wasfatyRouter.post('/dispenses', async (req, res) => {
   try {
-    const result = await createDispense(req.body as WasfatyManualDispenseInput);
+    const tenant = tenantOf(req);
+    const result = await withTenant(tenant, () =>
+      createDispense(req.body as WasfatyManualDispenseInput, tenant));
     res.status(201).json(result);
   } catch (err) {
     fail(res, err);
@@ -86,13 +89,12 @@ wasfatyRouter.post('/dispenses', async (req, res) => {
 
 wasfatyRouter.get('/dispenses', async (req, res) => {
   try {
-    res.json(
-      await listDispenses({
-        month: query(req, 'month'),
-        status: query(req, 'status'),
-        invoiceNo: query(req, 'invoiceNo'),
-      }),
-    );
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => listDispenses({
+      month: query(req, 'month'),
+      status: query(req, 'status'),
+      invoiceNo: query(req, 'invoiceNo'),
+    }, tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -100,7 +102,8 @@ wasfatyRouter.get('/dispenses', async (req, res) => {
 
 wasfatyRouter.get('/dispenses/:id', async (req, res) => {
   try {
-    res.json(await getDispense(req.params.id));
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => getDispense(req.params.id, tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -108,7 +111,9 @@ wasfatyRouter.get('/dispenses/:id', async (req, res) => {
 
 wasfatyRouter.post('/dispenses/:id/cancel', async (req, res) => {
   try {
-    res.json(await cancelDispense(req.params.id, String(req.body?.reason ?? '')));
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () =>
+      cancelDispense(req.params.id, String(req.body?.reason ?? ''), tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -116,12 +121,11 @@ wasfatyRouter.post('/dispenses/:id/cancel', async (req, res) => {
 
 wasfatyRouter.get('/claims', async (req, res) => {
   try {
-    res.json(
-      await listClaims({
-        month: query(req, 'month'),
-        status: query(req, 'status'),
-      }),
-    );
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => listClaims({
+      month: query(req, 'month'),
+      status: query(req, 'status'),
+    }, tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -129,7 +133,8 @@ wasfatyRouter.get('/claims', async (req, res) => {
 
 wasfatyRouter.post('/claims/:id/submit', async (req, res) => {
   try {
-    res.json(await submitClaim(req.params.id));
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => submitClaim(req.params.id, tenant)));
   } catch (err) {
     fail(res, err);
   }
@@ -137,13 +142,12 @@ wasfatyRouter.post('/claims/:id/submit', async (req, res) => {
 
 wasfatyRouter.post('/claims/:id/reconcile', async (req, res) => {
   try {
-    res.json(
-      await reconcileClaim(req.params.id, {
-        reportedAmount: req.body?.reportedAmount === undefined ? undefined : Number(req.body.reportedAmount),
-        paidAmount: req.body?.paidAmount === undefined ? undefined : Number(req.body.paidAmount),
-        varianceReason: req.body?.varianceReason ? String(req.body.varianceReason) : undefined,
-      }),
-    );
+    const tenant = tenantOf(req);
+    res.json(await withTenant(tenant, () => reconcileClaim(req.params.id, {
+      reportedAmount: req.body?.reportedAmount === undefined ? undefined : Number(req.body.reportedAmount),
+      paidAmount: req.body?.paidAmount === undefined ? undefined : Number(req.body.paidAmount),
+      varianceReason: req.body?.varianceReason ? String(req.body.varianceReason) : undefined,
+    }, tenant)));
   } catch (err) {
     fail(res, err);
   }

@@ -5,25 +5,37 @@
 //   * the same unit cannot be sold twice;
 //   * only a currently sold unit can be cancelled, and only once.
 //
+// SEC-07: the default file is server/data/<companyId>/rsd-mock.json. Inventory and sale rows carry
+// tenant tags, and reset is scoped to the caller, so two companies can share one mock process.
+//
 // Failure injection (serial prefixes) lets the trial suite exercise SOAP faults, HTTP 500 and
 // network loss without touching SFDA:
 //   FAULT-...   -> SOAP fault FC 98765
 //   HTTP500-... -> HTTP 500
 //   NET-...     -> connection reset
 //   RC-#####-.. -> that return code (e.g. RC-11043-X)
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import type { TenantContext } from '../tenant.js';
+import {
+  DEFAULT_TENANT,
+  plainJsonIO,
+  readTenantObject,
+  resolveTenant,
+  resolveTenantFile,
+  tagLegacyRecord,
+  tagTenantRecord,
+  tenantRecordMatches,
+  withFileWriteLock,
+  type TenantTags,
+} from '../store/tenantFile.js';
 import type { RsdUnit } from './types.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_FILE = path.join(__dirname, '..', '..', 'data', 'rsd-mock.json');
+const FILENAME = 'rsd-mock.json';
 
-interface MockInventoryUnit extends RsdUnit {
+interface MockInventoryUnit extends RsdUnit, TenantTags {
   acceptedAt: string;
 }
 
-interface MockSale {
+interface MockSale extends TenantTags {
   gtin: string;
   serialNo: string;
   notificationId: string;
@@ -32,7 +44,7 @@ interface MockSale {
   cancelNotificationId?: string;
 }
 
-interface MockState {
+interface MockState extends TenantTags {
   inventory: MockInventoryUnit[];
   sales: MockSale[];
   counters: { sale: number; cancel: number };
@@ -48,46 +60,75 @@ export interface MockResponse {
   networkError?: string;
 }
 
-function dataFile(): string {
-  return (process.env.RSD_MOCK_FILE ?? '').trim() || DEFAULT_FILE;
+const io = plainJsonIO<MockState>();
+
+async function readState(tenant?: TenantContext): Promise<MockState> {
+  const scope = resolveTenant(tenant);
+  const { file, override } = resolveTenantFile(scope.tenant, FILENAME, 'RSD_MOCK_FILE');
+  const raw = override
+    ? await io.read(file)
+    : await readTenantObject<MockState>(scope.tenant, FILENAME, {
+        envName: 'RSD_MOCK_FILE',
+        io,
+        tag: scope.scoped,
+      });
+
+  const allowLegacy = !override && scope.tenant.companyId === DEFAULT_TENANT.companyId;
+  const visibleTenant = scope.scoped ? scope.tenant : undefined;
+  const tagRow = <T extends { companyId?: string }>(row: T): T =>
+    allowLegacy ? tagLegacyRecord(row, scope.tenant) : tagTenantRecord(row, scope.tenant);
+  const inventory = (Array.isArray(raw?.inventory) ? raw.inventory : [])
+    .filter((row) => tenantRecordMatches(row, visibleTenant, allowLegacy))
+    .map((row) => (scope.scoped && !row.companyId ? tagRow(row) : row));
+  const sales = (Array.isArray(raw?.sales) ? raw.sales : [])
+    .filter((row) => tenantRecordMatches(row, visibleTenant, allowLegacy))
+    .map((row) => (scope.scoped && !row.companyId ? tagRow(row) : row));
+  const maxCounter = (prefix: string): number =>
+    sales.reduce((max, row) => {
+      const match = new RegExp(`^${prefix}-(\\d+)$`).exec(row.notificationId ?? '');
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+  return {
+    ...raw,
+    ...(scope.scoped ? tagTenantRecord({}, scope.tenant) : {}),
+    inventory,
+    sales,
+    counters: {
+      sale: maxCounter('MOCK-SALE'),
+      cancel: maxCounter('MOCK-CANCEL'),
+    },
+  };
 }
 
-let writeChain: Promise<unknown> = Promise.resolve();
-
-async function readState(): Promise<MockState> {
-  try {
-    const text = await readFile(dataFile(), 'utf8');
-    const parsed = JSON.parse(text) as Partial<MockState>;
-    return {
-      inventory: Array.isArray(parsed.inventory) ? parsed.inventory : [],
-      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
-      counters: {
-        sale: Number(parsed.counters?.sale ?? 0) || 0,
-        cancel: Number(parsed.counters?.cancel ?? 0) || 0,
-      },
-    };
-  } catch {
-    return { inventory: [], sales: [], counters: { sale: 0, cancel: 0 } };
-  }
+async function writeState(state: MockState, tenant?: TenantContext): Promise<void> {
+  const scope = resolveTenant(tenant);
+  const { file, override } = resolveTenantFile(scope.tenant, FILENAME, 'RSD_MOCK_FILE');
+  const previous = override ? await io.read(file) : null;
+  const otherInventory = (previous?.inventory ?? []).filter((row) => !tenantRecordMatches(row, scope.tenant));
+  const otherSales = (previous?.sales ?? []).filter((row) => !tenantRecordMatches(row, scope.tenant));
+  await io.write(file, {
+    ...state,
+    ...(scope.scoped ? tagTenantRecord({}, scope.tenant) : {}),
+    inventory: [
+      ...otherInventory,
+      ...state.inventory.map((row) => (row.companyId ? row : tagTenantRecord(row, scope.tenant))),
+    ],
+    sales: [
+      ...otherSales,
+      ...state.sales.map((row) => (row.companyId ? row : tagTenantRecord(row, scope.tenant))),
+    ],
+  });
 }
 
-async function writeState(state: MockState): Promise<void> {
-  const file = dataFile();
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  await writeFile(tmp, JSON.stringify(state, null, 2), 'utf8');
-  await rename(tmp, file);
-}
-
-function mutate<T>(fn: (state: MockState) => T): Promise<T> {
-  const run = writeChain.then(async () => {
-    const state = await readState();
-    const result = fn(state);
-    await writeState(state);
+function mutate<T>(fn: (state: MockState) => T | Promise<T>, tenant?: TenantContext): Promise<T> {
+  const scope = resolveTenant(tenant);
+  const { file } = resolveTenantFile(scope.tenant, FILENAME, 'RSD_MOCK_FILE');
+  return withFileWriteLock(file, async () => {
+    const state = await readState(scope.tenant);
+    const result = await fn(state);
+    await writeState(state, scope.tenant);
     return result;
   });
-  writeChain = run.catch(() => undefined);
-  return run;
 }
 
 function injection(unit: RsdUnit): MockResponse | undefined {
@@ -107,7 +148,7 @@ function injection(unit: RsdUnit): MockResponse | undefined {
 
 // Mirrors Accept, which is outside this app's RSD scope but is what puts a unit into the
 // pharmacy's RSD inventory. In mock mode it is how the trial suite prepares a sellable unit.
-export function mockAcceptUnit(unit: RsdUnit): Promise<boolean> {
+export function mockAcceptUnit(unit: RsdUnit, tenant?: TenantContext): Promise<boolean> {
   return mutate((state) => {
     const exists = state.inventory.some(
       (u) => u.gtin === unit.gtin && u.serialNo === unit.serialNo,
@@ -115,22 +156,23 @@ export function mockAcceptUnit(unit: RsdUnit): Promise<boolean> {
     if (exists) return false;
     state.inventory.push({ ...unit, acceptedAt: new Date().toISOString() });
     return true;
-  });
+  }, tenant);
 }
 
-export function mockReset(): Promise<void> {
+// Reset only the caller's tenant. Other companies' inventory and sales survive untouched.
+export function mockReset(tenant?: TenantContext): Promise<void> {
   return mutate((state) => {
     state.inventory = [];
     state.sales = [];
     state.counters = { sale: 0, cancel: 0 };
-  });
+  }, tenant);
 }
 
-export function mockInventorySize(): Promise<number> {
-  return readState().then((state) => state.inventory.length);
+export function mockInventorySize(tenant?: TenantContext): Promise<number> {
+  return readState(tenant).then((state) => state.inventory.length);
 }
 
-export function mockSendSale(unit: RsdUnit): Promise<MockResponse> {
+export function mockSendSale(unit: RsdUnit, tenant?: TenantContext): Promise<MockResponse> {
   const injected = injection(unit);
   if (injected) return Promise.resolve(injected);
 
@@ -166,10 +208,10 @@ export function mockSendSale(unit: RsdUnit): Promise<MockResponse> {
       soldAt: new Date().toISOString(),
     });
     return { httpStatus: 200, rc: '00000', notificationId } satisfies MockResponse;
-  });
+  }, tenant);
 }
 
-export function mockSendCancel(unit: RsdUnit): Promise<MockResponse> {
+export function mockSendCancel(unit: RsdUnit, tenant?: TenantContext): Promise<MockResponse> {
   const injected = injection(unit);
   if (injected) return Promise.resolve(injected);
 
@@ -189,5 +231,5 @@ export function mockSendCancel(unit: RsdUnit): Promise<MockResponse> {
     active.cancelledAt = new Date().toISOString();
     active.cancelNotificationId = notificationId;
     return { httpStatus: 200, rc: '00000', notificationId } satisfies MockResponse;
-  });
+  }, tenant);
 }

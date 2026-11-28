@@ -8,6 +8,7 @@
 // the running balance and Batch.qtyOnHand start from the same number and stay comparable.
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { tenantJSONStorage } from '../utils/tenantStorage';
 import type {
   ControlledMovementInput,
   ControlledRegisterDirection,
@@ -125,6 +126,7 @@ export const useControlledRegisterStore = create<ControlledRegisterState>()(
     }),
     {
       name: 'pharmacy-controlled-register',
+      storage: tenantJSONStorage(),
       // Migrate existing local registers in place: the raw ID is replaced by the same masked value
       // the UI and CSV already exported, so historical rows keep their display without the PHI copy.
       onRehydrateStorage: () => (state) => {

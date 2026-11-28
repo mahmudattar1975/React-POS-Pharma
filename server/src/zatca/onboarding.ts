@@ -1,6 +1,7 @@
 import { generateCsr, csrPemToBase64 } from '../crypto/csr.js';
 import { csrFieldsFromIdentity } from '../crypto/csrTemplate.js';
-import { config } from '../config.js';
+import type { TenantContext } from '../tenant.js';
+import { config, getZatcaRuntime } from '../config.js';
 import type { ZatcaMode } from '../config.js';
 import { MOCK_CERT_PEM, MOCK_KEY_PEM, MOCK_CERT_BASE64 } from './mock.js';
 import { loadState, saveState, type StoredCsid, type ZatcaEnv } from '../store/secureStore.js';
@@ -18,8 +19,9 @@ export interface OnboardingStatus {
   production?: { issuedAt: string };
 }
 
-export async function getOnboardingStatus(): Promise<OnboardingStatus> {
-  const state = await loadState();
+export async function getOnboardingStatus(tenant?: TenantContext): Promise<OnboardingStatus> {
+  const state = await loadState(tenant);
+  const runtime = await getZatcaRuntime(tenant);
   const compliance = state.compliance ? { issuedAt: state.compliance.issuedAt } : undefined;
   const complianceCheck = state.complianceCheck
     ? { passed: state.complianceCheck.passed, passedAt: state.complianceCheck.passedAt }
@@ -30,7 +32,7 @@ export async function getOnboardingStatus(): Promise<OnboardingStatus> {
     return {
       step: 'production_issued',
       environment: state.environment,
-      mode: config.zatcaMode,
+      mode: runtime.mode,
       ...(compliance ? { compliance } : {}),
       ...(complianceCheck ? { complianceCheck } : {}),
       production: { issuedAt: state.production.issuedAt },
@@ -40,35 +42,45 @@ export async function getOnboardingStatus(): Promise<OnboardingStatus> {
     return {
       step: complianceCheck?.passed ? 'compliance_checked' : 'compliance_issued',
       environment: state.environment,
-      mode: config.zatcaMode,
+      mode: runtime.mode,
       compliance,
       ...(complianceCheck ? { complianceCheck } : {}),
     };
   }
-  return { step: 'not_started', environment: state.environment, mode: config.zatcaMode };
+  return { step: 'not_started', environment: state.environment, mode: runtime.mode };
 }
 
-export async function setZatcaEnvironment(env: ZatcaEnv): Promise<OnboardingStatus> {
-  await config.setZatcaEnv(env);
-  return getOnboardingStatus();
+export async function setZatcaEnvironment(
+  env: ZatcaEnv,
+  tenant?: TenantContext,
+): Promise<OnboardingStatus> {
+  await config.setZatcaEnv(env, tenant);
+  return getOnboardingStatus(tenant);
 }
 
-export async function setZatcaMode(mode: ZatcaMode): Promise<OnboardingStatus> {
-  await config.setZatcaMode(mode);
-  return getOnboardingStatus();
+export async function setZatcaMode(
+  mode: ZatcaMode,
+  tenant?: TenantContext,
+): Promise<OnboardingStatus> {
+  await config.setZatcaMode(mode, tenant);
+  return getOnboardingStatus(tenant);
 }
 
 // Step 1: generate a fresh key + CSR, exchange it (with the OTP from the taxpayer's Fatoora
 // portal) for a Compliance CSID. This CSID can only submit to the compliance-checking endpoint,
 // not real invoices.
-export async function requestComplianceCsid(otp: string): Promise<StoredCsid> {
-  const { identity } = await loadIdentity();
+export async function requestComplianceCsid(
+  otp: string,
+  tenant?: TenantContext,
+): Promise<StoredCsid> {
+  const { identity } = await loadIdentity(tenant);
   requireIdentityConfigured(identity);
+  const runtime = await getZatcaRuntime(tenant);
 
   let privateKeyPem: string;
   let response: { requestID: string; binarySecurityToken: string; secret: string };
 
-  if (config.zatcaMode === 'mock') {
+  if (runtime.mode === 'mock') {
     // Offline: no CSR generation (no openssl needed) and no network call. Reuse the embedded mock
     // key/cert so signing still works end-to-end for testing.
     privateKeyPem = MOCK_KEY_PEM;
@@ -79,7 +91,7 @@ export async function requestComplianceCsid(otp: string): Promise<StoredCsid> {
     };
   } else {
     const fields = csrFieldsFromIdentity(identity);
-    const generated = await generateCsr(fields, config.zatcaEnv);
+    const generated = await generateCsr(fields, runtime.environment);
     privateKeyPem = generated.privateKeyPem;
     const csrBase64 = csrPemToBase64(generated.csrPem);
     response = await zatca.requestComplianceCsid(csrBase64, otp);
@@ -96,13 +108,13 @@ export async function requestComplianceCsid(otp: string): Promise<StoredCsid> {
     issuedAt: new Date().toISOString(),
   };
 
-  const state = await loadState();
+  const state = await loadState(tenant);
   state.compliance = stored;
   // A new Compliance CSID means a new certificate and request id, so any earlier check result no
   // longer describes this device. Force step 2 to run again.
   state.complianceCheck = undefined;
   state.production = undefined;
-  await saveState(state);
+  await saveState(state, tenant);
   return stored;
 }
 
@@ -117,11 +129,13 @@ export class OnboardingStepError extends Error {
 // Step 2: ZATCA requires proving the integration can produce valid invoices of every type before
 // issuing a Production CSID - submit a fixed set of sample invoices (standard/simplified x
 // invoice/credit note/debit note) through the compliance-invoices endpoint.
-export async function runComplianceChecks(): Promise<{ passed: boolean; results: Array<{ name: string; status: string }> }> {
-  const state = await loadState();
+export async function runComplianceChecks(
+  tenant?: TenantContext,
+): Promise<{ passed: boolean; results: Array<{ name: string; status: string }> }> {
+  const state = await loadState(tenant);
   if (!state.compliance) throw new OnboardingStepError('No compliance CSID on file - call requestComplianceCsid first');
 
-  const { identity } = await loadIdentity();
+  const { identity } = await loadIdentity(tenant);
   const samples = buildSampleInvoices(toUblSupplier(identity.seller));
   const results: Array<{ name: string; status: string }> = [];
   let transportError: unknown;
@@ -145,13 +159,13 @@ export async function runComplianceChecks(): Promise<{ passed: boolean; results:
   }
 
   const passed = !transportError && results.length === samples.length && results.every((r) => r.status === 'PASS');
-  const latest = await loadState();
+  const latest = await loadState(tenant);
   latest.complianceCheck = {
     passed,
     ...(passed ? { passedAt: new Date().toISOString() } : {}),
     results,
   };
-  await saveState(latest);
+  await saveState(latest, tenant);
 
   if (transportError) throw transportError;
   return { passed, results };
@@ -159,8 +173,8 @@ export async function runComplianceChecks(): Promise<{ passed: boolean; results:
 
 // Step 3: exchange the (now-validated) compliance CSID for a Production CSID - this is the one
 // actually used to sign and submit real invoices going forward.
-export async function requestProductionCsid(): Promise<StoredCsid> {
-  const state = await loadState();
+export async function requestProductionCsid(tenant?: TenantContext): Promise<StoredCsid> {
+  const state = await loadState(tenant);
   if (!state.compliance) throw new OnboardingStepError('No compliance CSID on file');
   if (!state.complianceCheck?.passed) {
     throw new OnboardingStepError('Compliance checks have not passed - run them before requesting a Production CSID');
@@ -179,6 +193,6 @@ export async function requestProductionCsid(): Promise<StoredCsid> {
   };
 
   state.production = stored;
-  await saveState(state);
+  await saveState(state, tenant);
   return stored;
 }

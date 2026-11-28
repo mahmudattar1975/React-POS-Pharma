@@ -11,6 +11,7 @@
 //
 // Safe defaults: mock + test. Live production is only ever reached when both switches are set
 // explicitly, because a Pharmacy Sale in production is a real national track-and-trace movement.
+import { getDefaultRsdModeForLegacy } from '../config.js';
 import type { RsdEnvironment, RsdMode } from './types.js';
 
 const DEFAULT_PROD_SALE_URL =
@@ -42,6 +43,10 @@ function env(name: string): string {
 }
 
 export function getRsdMode(): RsdMode {
+  // A saved default-tenant mode is applied once at boot by initRsdSettings(). It is the only legacy
+  // value allowed out of the tenant store; per-request code calls resolveRsdConfig() instead.
+  const bootMode = getDefaultRsdModeForLegacy();
+  if (bootMode) return bootMode;
   return env('RSD_MODE').toLowerCase() === 'live' ? 'live' : 'mock';
 }
 

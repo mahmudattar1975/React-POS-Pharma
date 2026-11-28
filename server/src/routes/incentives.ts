@@ -13,7 +13,7 @@ import {
 } from '../../node_modules/.prisma/dotnet-pos-client/index.js';
 import { dotnetPos } from '../db/dotnetPosPrisma.js';
 import { prisma } from '../db/prisma.js';
-import { tenantOf } from '../tenant.js';
+import { tenantOf, type TenantContext } from '../tenant.js';
 import { RequestError, badRequest } from '../validation/common.js';
 
 export const incentivesRouter = Router();
@@ -107,9 +107,10 @@ function mapCommissionItem(r: CommissionItemWithItem) {
 
 incentivesRouter.get('/items', async (req, res) => {
   try {
+    const tenant = tenantOf(req);
     const active = q(req, 'active');
     const itemId = q(req, 'itemId');
-    const where: Prisma.CommissionItemWhereInput = {};
+    const where: Prisma.CommissionItemWhereInput = { companyId: tenant.companyId };
     if (active === 'true') where.isActive = true;
     if (active === 'false') where.isActive = false;
     if (itemId) {
@@ -139,8 +140,14 @@ incentivesRouter.get('/active', async (req, res) => {
       res.status(400).json({ error: 'date must be an ISO date (YYYY-MM-DD).' });
       return;
     }
+    const tenant = tenantOf(req);
     const rows = await dotnetPos.commissionItem.findMany({
-      where: { isActive: true, activeFrom: { lte: d }, activeTo: { gte: d } },
+      where: {
+        companyId: tenant.companyId,
+        isActive: true,
+        activeFrom: { lte: d },
+        activeTo: { gte: d },
+      },
       include: { item: true },
       orderBy: { id: 'desc' },
     });
@@ -152,6 +159,7 @@ incentivesRouter.get('/active', async (req, res) => {
 
 incentivesRouter.post('/items', requireAdmin, async (req, res) => {
   try {
+    const tenant = tenantOf(req);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const itemKey = String(b.itemId ?? '').trim();
     const incentiveType = String(b.incentiveType ?? '').trim();
@@ -173,7 +181,9 @@ incentivesRouter.post('/items', requireAdmin, async (req, res) => {
     }
     // One rule per item. Editing the existing row is the supported way to change or disable it;
     // without this guard a second Add (or a direct API call) would silently double-pay commission.
-    const duplicate = await dotnetPos.commissionItem.findFirst({ where: { itemId: item.id } });
+    const duplicate = await dotnetPos.commissionItem.findFirst({
+      where: { companyId: tenant.companyId, itemId: item.id },
+    });
     if (duplicate) {
       res.status(409).json({
         error: 'This item already has an incentive rule. Edit the existing rule instead.',
@@ -183,6 +193,7 @@ incentivesRouter.post('/items', requireAdmin, async (req, res) => {
     }
     const row = await dotnetPos.commissionItem.create({
       data: {
+        companyId: tenant.companyId,
         itemId: item.id,
         commissionType: commissionTypeOf(incentiveType),
         commissionValue: rate,
@@ -205,12 +216,8 @@ incentivesRouter.put('/items/:id', requireAdmin, async (req, res) => {
       res.status(400).json({ error: 'Invalid incentive item id.' });
       return;
     }
+    const tenant = tenantOf(req);
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const existing = await dotnetPos.commissionItem.findUnique({ where: { id } });
-    if (!existing) {
-      res.status(404).json({ error: 'Incentive item not found.' });
-      return;
-    }
     const data: Prisma.CommissionItemUpdateInput = {};
     if (b.itemId !== undefined) {
       const item = await findDotnetItem(String(b.itemId).trim());
@@ -239,12 +246,24 @@ incentivesRouter.put('/items/:id', requireAdmin, async (req, res) => {
     if (b.activeFrom !== undefined) data.activeFrom = new Date(`${String(b.activeFrom).slice(0, 10)}T00:00:00Z`);
     if (b.activeTo !== undefined) data.activeTo = new Date(`${String(b.activeTo).slice(0, 10)}T23:59:59Z`);
     if (b.active !== undefined) data.isActive = Boolean(b.active);
-    const row = await dotnetPos.commissionItem.update({
-      where: { id },
+    // Write through a tenant-scoped predicate: an id from another company must not be reachable.
+    const updated = await dotnetPos.commissionItem.updateMany({
+      where: { id, companyId: tenant.companyId },
       data,
+    });
+    if (updated.count === 0) {
+      res.status(404).json({ error: 'Incentive item not found.' });
+      return;
+    }
+    const row = await dotnetPos.commissionItem.findFirst({
+      where: { id, companyId: tenant.companyId },
       include: { item: true },
     });
-    res.json(mapCommissionItem(row));
+    if (!row) {
+      res.status(404).json({ error: 'Incentive item not found.' });
+      return;
+    }
+    res.json(mapCommissionItem(row as CommissionItemWithItem));
   } catch (err) {
     fail(res, err);
   }
@@ -257,7 +276,14 @@ incentivesRouter.delete('/items/:id', requireAdmin, async (req, res) => {
       res.status(400).json({ error: 'Invalid incentive item id.' });
       return;
     }
-    await dotnetPos.commissionItem.delete({ where: { id } });
+    const tenant = tenantOf(req);
+    const deleted = await dotnetPos.commissionItem.deleteMany({
+      where: { id, companyId: tenant.companyId },
+    });
+    if (deleted.count === 0) {
+      res.status(404).json({ error: 'Incentive item not found.' });
+      return;
+    }
     res.json({ ok: true });
   } catch (err) {
     fail(res, err);
@@ -280,6 +306,7 @@ interface RecordLine {
 }
 
 async function findOrCreatePos(
+  tenant: TenantContext,
   invoiceNo: string,
   invoiceDate: Date,
   cashierName: string,
@@ -290,22 +317,38 @@ async function findOrCreatePos(
   // SEC-08: a client-supplied posSaleId is only a hint. Resolve it back to the verified invoice
   // number before using it, so a return cannot land its clawback on an unrelated sale's ledger.
   if (posSaleId !== undefined) {
-    const original = await dotnetPos.pos.findUnique({ where: { id: posSaleId } });
+    const original = await dotnetPos.pos.findFirst({
+      where: {
+        id: posSaleId,
+        companyId: tenant.companyId,
+        branchId: tenant.branchId,
+      },
+    });
     if (!original) throw badRequest('Unknown posSaleId.');
     if (original.invoiceNo !== expectedInvoiceNo) {
       throw badRequest('posSaleId does not belong to this invoice.');
     }
     return original;
   }
-  const existing = await dotnetPos.pos.findFirst({ where: { invoiceNo }, orderBy: { id: 'desc' } });
+  const existing = await dotnetPos.pos.findFirst({
+    where: { invoiceNo, companyId: tenant.companyId, branchId: tenant.branchId },
+    orderBy: { id: 'desc' },
+  });
   if (existing) return existing;
   const cashier = cashierName
-    ? await dotnetPos.cashier.findFirst({ where: { OR: [{ fullName: cashierName }, { username: cashierName }] } })
+    ? await dotnetPos.cashier.findFirst({
+        where: {
+          companyId: tenant.companyId,
+          OR: [{ fullName: cashierName }, { username: cashierName }],
+        },
+      })
     : null;
   // The dotnet-pos mirror normally creates this row first. This fallback keeps an incentive from
   // being lost when that mirror failed but the local sale still completed.
   return dotnetPos.pos.create({
     data: {
+      companyId: tenant.companyId,
+      branchId: tenant.branchId,
       invoiceNo,
       saleDate: invoiceDate,
       cashierId: cashier?.id ?? 0,
@@ -322,7 +365,13 @@ async function findOrCreatePos(
   });
 }
 
-async function applyCommission(client: typeof dotnetPos, pos: Pos, item: Item | null, line: RecordLine): Promise<void> {
+async function applyCommission(
+  client: typeof dotnetPos,
+  tenant: TenantContext,
+  pos: Pos,
+  item: Item | null,
+  line: RecordLine,
+): Promise<void> {
   const amount = toNum(line.incentiveAmount);
   const qty = toNum(line.qty);
   const saleAmount = toNum(line.saleAmount);
@@ -333,26 +382,46 @@ async function applyCommission(client: typeof dotnetPos, pos: Pos, item: Item | 
   let posItem = null;
   if (specifiedId !== null) {
     posItem = await client.posItem.findFirst({
-      where: { id: specifiedId, posId: pos.id, ...(item ? { itemId: item.id } : {}) },
+      where: {
+        id: specifiedId,
+        posId: pos.id,
+        companyId: tenant.companyId,
+        branchId: tenant.branchId,
+        ...(item ? { itemId: item.id } : {}),
+      },
     });
     if (!posItem) throw badRequest('posItemId does not belong to this invoice/item.');
   }
   if (!posItem && item) {
-    posItem = await client.posItem.findFirst({ where: { posId: pos.id, itemId: item.id } });
+    posItem = await client.posItem.findFirst({
+      where: {
+        posId: pos.id,
+        itemId: item.id,
+        companyId: tenant.companyId,
+        branchId: tenant.branchId,
+      },
+    });
   }
 
   if (posItem) {
-    await client.posItem.update({
-      where: { id: posItem.id },
+    const updated = await client.posItem.updateMany({
+      where: {
+        id: posItem.id,
+        companyId: tenant.companyId,
+        branchId: tenant.branchId,
+      },
       // Positive is a fresh grant (set, so replays don't double-count); negative is a return
       // clawback, which must accumulate against the original grant.
       data: { commissionAmount: amount >= 0 ? amount : { increment: amount } },
     });
+    if (updated.count === 0) throw badRequest('posItemId does not belong to this company/branch.');
     return;
   }
   if (!item) return; // no way to create a pos_item without a valid ItemId
   await client.posItem.create({
     data: {
+      companyId: tenant.companyId,
+      branchId: tenant.branchId,
       posId: pos.id,
       itemId: item.id,
       itemName: String(line.itemNameEn ?? item.name),
@@ -427,11 +496,11 @@ incentivesRouter.post('/records', requireAdmin, async (req, res) => {
     }
     const total = applicable.reduce((s, l) => s + Math.abs(toNum(l.saleAmount)), 0);
     const posSaleId = parsePositiveId(String(b.posSaleId ?? ''));
-    const pos = await findOrCreatePos(invoiceNo, invoiceDate, cashierName, total, posSaleId ?? undefined, expectedInvoiceNo);
+    const pos = await findOrCreatePos(tenant, invoiceNo, invoiceDate, cashierName, total, posSaleId ?? undefined, expectedInvoiceNo);
     await dotnetPos.$transaction(async (tx) => {
       for (const line of applicable) {
         const item = await findDotnetItem(String(line.barcode ?? line.itemId ?? '').trim());
-        await applyCommission(tx as unknown as typeof dotnetPos, pos, item, line);
+        await applyCommission(tx as unknown as typeof dotnetPos, tenant, pos, item, line);
       }
     });
     res.status(201).json({ ok: true, count: applicable.length });
@@ -443,12 +512,16 @@ incentivesRouter.post('/records', requireAdmin, async (req, res) => {
 // ---- Report (dotnet_pos.pos_item.CommissionAmount) ---------------------------------
 
 async function queryRecords(req: Request): Promise<IncentiveRecordView[]> {
+  const tenant = tenantOf(req);
   const from = q(req, 'from');
   const to = q(req, 'to');
   const cashier = q(req, 'cashier');
   const itemId = q(req, 'itemId');
 
-  const posFilter: Prisma.PosWhereInput = {};
+  const posFilter: Prisma.PosWhereInput = {
+    companyId: tenant.companyId,
+    branchId: tenant.branchId,
+  };
   if (from || to) {
     const saleDate: Prisma.DateTimeFilter = {};
     if (from) saleDate.gte = new Date(`${from}T00:00:00Z`);
@@ -461,8 +534,12 @@ async function queryRecords(req: Request): Promise<IncentiveRecordView[]> {
   }
   if (cashier) posFilter.cashierName = cashier;
 
-  const where: Prisma.PosItemWhereInput = { commissionAmount: { not: 0 } };
-  if (Object.keys(posFilter).length > 0) where.pos = posFilter;
+  const where: Prisma.PosItemWhereInput = {
+    companyId: tenant.companyId,
+    branchId: tenant.branchId,
+    commissionAmount: { not: 0 },
+    pos: posFilter,
+  };
   if (itemId) {
     const item = await findDotnetItem(itemId);
     where.itemId = item?.id ?? -1;
@@ -473,7 +550,9 @@ async function queryRecords(req: Request): Promise<IncentiveRecordView[]> {
 
   const itemIds = [...new Set(rows.map((r) => r.itemId))];
   const rules = itemIds.length
-    ? await dotnetPos.commissionItem.findMany({ where: { itemId: { in: itemIds } } })
+    ? await dotnetPos.commissionItem.findMany({
+        where: { companyId: tenant.companyId, itemId: { in: itemIds } },
+      })
     : [];
   const ruleByItemId = new Map<number, (typeof rules)[number]>();
   for (const r of rules) if (!ruleByItemId.has(r.itemId)) ruleByItemId.set(r.itemId, r);

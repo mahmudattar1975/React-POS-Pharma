@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { tenantJSONStorage } from '../utils/tenantStorage';
 import type { Customer } from '../types/customer';
 import { seedCustomers } from '../utils/seedData';
 
@@ -62,6 +63,6 @@ export const useCustomerStore = create<CustomerState>()(
         }));
       },
     }),
-    { name: 'pharmacy-customers' }
+    { name: 'pharmacy-customers', storage: tenantJSONStorage() }
   )
 );

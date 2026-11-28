@@ -12,6 +12,7 @@
 //
 // Nothing in this file hardcodes a NUPCO hostname, path or payload. The contract file is the only
 // source of those, which is what keeps the app honest about an unknown external contract.
+import type { TenantContext } from '../tenant.js';
 import { configuredProvider, isLiveContractUsable, loadContract } from './contract.js';
 import { unavailable, WasfatyApiError } from './errors.js';
 import type {
@@ -360,9 +361,9 @@ export interface ResolvedProvider {
 
 // Resolves the active adapter on every request so a contract file dropped in later is picked up and
 // a misconfigured live provider reports as unavailable instead of silently falling back to mock.
-export async function resolveProvider(): Promise<ResolvedProvider> {
+export async function resolveProvider(tenant?: TenantContext): Promise<ResolvedProvider> {
   const id = configuredProvider();
-  const { file, info } = await loadContract();
+  const { file, info } = await loadContract(tenant);
 
   if (id === 'manual') return { provider: manualProvider, configured: true, contract: info };
   if (id === 'mock') return { provider: mockProvider, configured: true, contract: info };
@@ -379,14 +380,14 @@ export async function resolveProvider(): Promise<ResolvedProvider> {
 
 // Used by /health, which must answer even when the live adapter is unusable so Settings can explain
 // exactly what is missing. Never throws.
-export async function describeProvider(): Promise<{
+export async function describeProvider(tenant?: TenantContext): Promise<{
   id: WasfatyProvider;
   configured: boolean;
   capabilities: WasfatyProviderAdapter['capabilities'];
   contract: Awaited<ReturnType<typeof loadContract>>['info'];
 }> {
   const id = configuredProvider();
-  const { file, info } = await loadContract();
+  const { file, info } = await loadContract(tenant);
   if (id === 'manual') {
     return { id, configured: true, capabilities: manualProvider.capabilities, contract: info };
   }

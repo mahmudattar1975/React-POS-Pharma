@@ -7,6 +7,8 @@
 //
 // The field names here are the app's own (camelCase); wire.ts maps them to the uppercase
 // SOAP element names SFDA expects.
+import type { TenantTags } from '../store/tenantFile.js';
+
 export type RsdMode = 'mock' | 'live';
 export type RsdEnvironment = 'test' | 'production';
 
@@ -63,7 +65,7 @@ export interface RsdAttempt {
   responseXml?: string;
 }
 
-export interface RsdRecord {
+export interface RsdRecord extends TenantTags {
   id: string;
   kind: RsdRecordKind;
   gtin: string;

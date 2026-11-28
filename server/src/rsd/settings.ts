@@ -1,30 +1,35 @@
 // Runtime-editable RSD settings for Settings > RSD.
 //
 // `server/.env` stays the seed: it is what a fresh installation uses. Once the panel saves, the
-// values live in `server/data/rsd-settings.json` and are pushed into `process.env`, because
-// config.ts reads the environment on every call. That makes a saved change take effect without a
-// restart, while keeping every credential on the server - the browser only ever receives booleans
-// such as `hasPassword` / `credentialsConfigured`.
+// values live in server/data/<companyId>/rsd-settings.json. They are resolved per request from that
+// tenant-scoped store and are NEVER pushed into process.env, so one company cannot change another
+// company's credentials, environment or mode. The browser only receives booleans such as
+// `hasPassword` / `credentialsConfigured`; the password is never returned.
 //
-// SEC-09: with SECURE_STORE_KEY configured (required in production) the whole file is an
-// AES-256-GCM envelope, so the username/password pair is never plaintext on disk. Without a key
-// outside production, the original plaintext workflow is preserved for local development. See
+// SEC-09: with SECURE_STORE_KEY configured (required in production) the whole file is an AES-256-GCM
+// envelope, so the username/password pair is never plaintext on disk. Without a key outside
+// production, the original plaintext workflow is preserved for local development. See
 // store/secretFile.ts for the migration and failure rules.
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import type { TenantContext } from '../tenant.js';
+import {
+  DEFAULT_TENANT,
+  readTenantObject,
+  resolveTenant,
+  writeTenantObject,
+} from '../store/tenantFile.js';
+import { readSecretJson, writeSecretJson } from '../store/secretFile.js';
+import { setDefaultRsdModeForLegacy } from '../config.js';
 import {
   getRsdConfig,
   getRsdEnvironment,
   getRsdMode,
   getRsdUrls,
-  hasRsdCredentials,
+  type RsdConfig,
 } from './config.js';
 import { badRequest } from './errors.js';
-import { readSecretJson, writeSecretJson } from '../store/secretFile.js';
 import type { RsdEnvironment, RsdMode } from './types.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_FILE = path.join(__dirname, '..', '..', 'data', 'rsd-settings.json');
+const FILENAME = 'rsd-settings.json';
 
 export interface RsdEnvSettings {
   gln: string;
@@ -76,17 +81,13 @@ export interface RsdSettingsUpdate {
 
 const ENVIRONMENTS: RsdEnvironment[] = ['test', 'production'];
 
-function settingsFile(): string {
-  return (process.env.RSD_SETTINGS_FILE ?? '').trim() || DEFAULT_FILE;
-}
+const io = {
+  read: (file: string) => readSecretJson<Partial<RsdStoredSettings>>(file),
+  write: (file: string, value: Partial<RsdStoredSettings>) => writeSecretJson(file, value),
+};
 
 function envPrefix(environment: RsdEnvironment): string {
   return environment === 'production' ? 'RSD_PROD' : 'RSD_TEST';
-}
-
-function setEnv(name: string, value: string): void {
-  if (value === '') delete process.env[name];
-  else process.env[name] = value;
 }
 
 function currentEnvSettings(environment: RsdEnvironment): RsdEnvSettings {
@@ -101,21 +102,32 @@ function currentEnvSettings(environment: RsdEnvironment): RsdEnvSettings {
   };
 }
 
-export async function loadStoredSettings(): Promise<RsdStoredSettings | null> {
-  // A missing file means "no saved overrides yet" and falls back to the .env seed. A wrong key,
-  // tampered envelope or unreadable file must throw: silently falling back could point the adapter
-  // at a different credential/environment than the one the operator saved.
-  const parsed = await readSecretJson<Partial<RsdStoredSettings>>(settingsFile());
-  if (!parsed || typeof parsed !== 'object') return null;
-  const base = {
+function seedSettings(): RsdStoredSettings {
+  const config = getRsdConfig();
+  return {
     mode: getRsdMode(),
     environment: getRsdEnvironment(),
     test: currentEnvSettings('test'),
     production: currentEnvSettings('production'),
-    directToGln: getRsdConfig().directToGln,
-    directPrescriptionId: getRsdConfig().directPrescriptionId,
+    directToGln: config.directToGln,
+    directPrescriptionId: config.directPrescriptionId,
     updatedAt: new Date(0).toISOString(),
   };
+}
+
+export async function loadStoredSettings(tenant?: TenantContext): Promise<RsdStoredSettings | null> {
+  // A missing file means "no saved overrides yet" and falls back to the .env seed. A wrong key,
+  // tampered envelope or foreign tenant tag must throw: silently falling back could point the
+  // adapter at a different credential/environment than the one the operator saved.
+  const scope = resolveTenant(tenant);
+  const parsed = await readTenantObject<Partial<RsdStoredSettings>>(scope.tenant, FILENAME, {
+    envName: 'RSD_SETTINGS_FILE',
+    io,
+    tag: scope.scoped,
+  });
+  if (!parsed || typeof parsed !== 'object') return null;
+
+  const base = seedSettings();
   for (const environment of ENVIRONMENTS) {
     const block = parsed[environment];
     if (block && typeof block === 'object') {
@@ -140,41 +152,50 @@ export async function loadStoredSettings(): Promise<RsdStoredSettings | null> {
   };
 }
 
-// Push a saved configuration into the process environment so the per-call config reader sees it.
-export function applyStoredSettings(stored: RsdStoredSettings): void {
-  setEnv('RSD_MODE', stored.mode);
-  setEnv('RSD_ENV', stored.environment);
-  setEnv('RSD_DIRECT_TO_GLN', stored.directToGln);
-  setEnv('RSD_DIRECT_PRESCRIPTION_ID', stored.directPrescriptionId);
-  for (const environment of ENVIRONMENTS) {
-    const prefix = envPrefix(environment);
-    const block = stored[environment];
-    setEnv(`${prefix}_GLN`, block.gln);
-    setEnv(`${prefix}_USERNAME`, block.username);
-    setEnv(`${prefix}_PASSWORD`, block.password);
-    setEnv(`${prefix}_SALE_URL`, block.saleUrl);
-    setEnv(`${prefix}_CANCEL_URL`, block.cancelUrl);
-  }
+// Build the adapter's config from the effective settings instead of reading global process.env.
+export function configFromStored(stored: RsdStoredSettings | null): RsdConfig {
+  const config = getRsdConfig();
+  if (!stored) return config;
+  const active = stored[stored.environment];
+  return {
+    mode: stored.mode,
+    environment: stored.environment,
+    gln: active.gln,
+    username: active.username,
+    password: active.password,
+    saleUrl: active.saleUrl,
+    cancelUrl: active.cancelUrl,
+    timeoutMs: config.timeoutMs,
+    directToGln: stored.directToGln,
+    directPrescriptionId: stored.directPrescriptionId,
+  };
+}
+
+export async function resolveRsdConfig(tenant?: TenantContext): Promise<RsdConfig> {
+  return configFromStored(await loadStoredSettings(tenant));
 }
 
 // Called once at server start, before routes are mounted. A missing file leaves the .env seed in
-// place; an unreadable/undecryptable file fails closed instead of silently switching RSD to a
-// different credential or environment.
-export async function initRsdSettings(): Promise<void> {
-  const stored = await loadStoredSettings();
-  if (stored) applyStoredSettings(stored);
+// place. Only the legacy single-tenant boot path publishes the saved MODE to synchronous helpers;
+// no credential, URL or environment is written back into process.env.
+export async function initRsdSettings(tenant?: TenantContext): Promise<void> {
+  const scope = resolveTenant(tenant);
+  const stored = await loadStoredSettings(tenant);
+  if (stored && scope.tenant.companyId === DEFAULT_TENANT.companyId) {
+    setDefaultRsdModeForLegacy(stored.mode);
+  }
 }
 
-export async function getRsdSettingsView(): Promise<RsdSettingsView> {
-  const stored = await loadStoredSettings();
-  const config = getRsdConfig();
+export async function getRsdSettingsView(tenant?: TenantContext): Promise<RsdSettingsView> {
+  const stored = await loadStoredSettings(tenant);
+  const config = configFromStored(stored);
   return {
     mode: config.mode,
     environment: config.environment,
     gln: config.gln,
     username: config.username,
     hasPassword: Boolean(config.password),
-    credentialsConfigured: hasRsdCredentials(config.environment),
+    credentialsConfigured: Boolean(config.gln && config.username && config.password),
     saleUrl: config.saleUrl,
     cancelUrl: config.cancelUrl,
     directToGln: config.directToGln,
@@ -187,19 +208,20 @@ function clean(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value.trim() : fallback;
 }
 
-export async function updateRsdSettings(raw: RsdSettingsUpdate): Promise<RsdSettingsView> {
-  const existing = await loadStoredSettings();
-  const current = getRsdConfig();
-  const base: RsdStoredSettings =
-    existing ?? {
-      mode: getRsdMode(),
-      environment: getRsdEnvironment(),
-      test: currentEnvSettings('test'),
-      production: currentEnvSettings('production'),
-      directToGln: current.directToGln,
-      directPrescriptionId: current.directPrescriptionId,
-      updatedAt: new Date(0).toISOString(),
-    };
+export async function updateRsdSettings(
+  raw: RsdSettingsUpdate,
+  tenant?: TenantContext,
+): Promise<RsdSettingsView> {
+  const scope = resolveTenant(tenant);
+  const existing = await loadStoredSettings(tenant);
+  const current = configFromStored(existing);
+  const base: RsdStoredSettings = existing ?? {
+    ...seedSettings(),
+    test: currentEnvSettings('test'),
+    production: currentEnvSettings('production'),
+    directToGln: current.directToGln,
+    directPrescriptionId: current.directPrescriptionId,
+  };
 
   const mode: RsdMode = raw.mode === 'live' ? 'live' : raw.mode === 'mock' ? 'mock' : base.mode;
   const environment: RsdEnvironment =
@@ -243,7 +265,10 @@ export async function updateRsdSettings(raw: RsdSettingsUpdate): Promise<RsdSett
     updatedAt: new Date().toISOString(),
   };
 
-  await writeSecretJson(settingsFile(), next);
-  applyStoredSettings(next);
-  return getRsdSettingsView();
+  await writeTenantObject(scope.tenant, FILENAME, next, {
+    envName: 'RSD_SETTINGS_FILE',
+    io,
+    tag: scope.scoped,
+  });
+  return getRsdSettingsView(tenant);
 }

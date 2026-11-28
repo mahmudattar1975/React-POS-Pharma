@@ -967,8 +967,9 @@ column exists yet (SEC-07), so a same-company-only filter is explicitly *not* cl
 
 Owner decisions implemented here: **one company (`cc-co-001`), four branches**; JWT claim names must
 be **environment-configurable and explicit in production**; scope **PharmaDB, the Express SQL mirrors
-and cross-branch stock**. The external dotnet-pos ledger and process-local JSON stores are recorded
-below as residual risk, not silently claimed as isolated.
+and cross-branch stock**. The external dotnet-pos ledger, server JSON/file stores and frontend
+persisted stores now have local code and regression tests, but their live schema/files are neither
+migrated nor staging-verified; they remain deployment blockers, not claimed as production-isolated.
 
 ### 19.1 Implemented
 
@@ -986,20 +987,23 @@ below as residual risk, not silently claimed as isolated.
 
 ### 19.2 Verification evidence
 
-- `npx prisma validate` and `npx prisma generate`: pass. Migration SQL parsed against the configured
-  SQL Server with `SET PARSEONLY ON`: **exit 0**. No migration was applied and no business row was
-  read or written by this check.
+- `npx prisma validate --schema prisma/schema.prisma` and
+  `npx prisma validate --schema prisma/dotnet-pos-schema.prisma`: pass. Both staged SQL files were
+  parsed with `SET PARSEONLY ON`: **exit 0**. No migration was applied and no business row was read
+  or written by these checks.
 - Server `npm run build` (`tsc -b`) and root `npm run build` (`tsc -b && vite build`): pass; no
   chunk-size warning. `npm run lint`: pass with only pre-existing warnings; no new warning in the
   changed SEC-07 files.
-- `npm test`: **643 passed / 56 files** (up from 633/55 after SEC-06; 10 new SEC-07 assertions).
+- `npm test`: **666 passed / 62 files** (up from 643/56 after the residual ledger, JSON/file-store and
+  frontend-storage regressions). Server suite: **134 passed / 18 files**; targeted JSON/file-store
+  suite: **58 passed / 9 files**; targeted frontend storage suite: **31 passed**.
 - `npm run test:e2e`: **46 passed / 1 failed** — `purchasing.spec.ts:123` (“receives an item with
   no expiry date…”) hit the 30 s timeout. It fails in isolation on this tree **and** on the
   unmodified parent `b69dfbf` in a temporary worktree (there it reaches the later expiry-rendering
   assertion), so it is a pre-existing/flaky frontend purchasing E2E issue, not a SEC-07 server
   regression; no `:4300` backend was involved. An earlier full run in this pass was also 46/47,
   with a Wasfaty lazy-route timeout that passed on isolated rerun. Both failures are recorded
-  honestly instead of being counted as green. SEC-07 behaviour is covered by the 643 passing unit
+  honestly instead of being counted as green. SEC-07 behaviour is covered by the 666 passing unit
   tests and the HTTP-level tenant suite.
 - Synthetic benchmark, 5,000 iterations after 200 warm-ups, HS256 tokens, local machine:
   empty-async baseline **0.001062 ms/call**; `requireAuth` with legacy token **0.471329 ms/call**;
@@ -1017,15 +1021,24 @@ below as residual risk, not silently claimed as isolated.
 - **Migration approval required.** Code and schema expect `companyId` columns; the staged migration
   must be applied before this build is deployed against the live database. Do not deploy schema and
   code out of step.
-- The external dotnet-pos ledger (`cashier`, `item`, `commission_item`, `pos`, `pos_item`) has no
-  company column in the inspected schema and is **not** isolated by this app.
-- ZATCA/Wasfaty/RSD settings, claim/callback ledgers and invoice archives remain process-local or
-  global JSON files with no tenant field. They are residual risk and need a separate storage/tenancy
-  decision.
+- The external dotnet-pos ledger (`cashier`, `commission_item`, `pos`, `pos_item`) now has a staged
+  Prisma schema, unapplied DDL and tenant-scoped `/api/incentives` code with 8 passing regression
+  tests. The columns are **not live**, so the ledger must not be considered isolated until the DDL is
+  applied and staging-verified. `dbo.item` remains a deliberately global catalogue by owner decision.
+  Local read-only preflight found duplicate `pos.InvoiceNo` and `pos_item (PosId, ItemId)` groups, so
+  UNIQUE constraints are deferred; see `.mdfile/SEC07-Residual-Isolation-Design.md`.
+- ZATCA/Wasfaty/RSD settings, claim/callback ledgers, invoice archives and frontend business stores
+  now have local tenant-scoped implementations: default `server/data/<companyId>/...` paths with
+  tagged records, one-time `cc-co-001` legacy adoption, composite idempotency, per-tenant ZATCA
+  state/RSD settings and tenant-scoped routes. Frontend business keys are namespaced by the JWT
+  company claim. Evidence: 58 targeted server tests, 31 targeted frontend tests and the full
+  666-test suite. These controls are **not live/staging-verified**; deployment-level explicit-path
+  overrides, in-process-only locks, RSD audit metadata seeded from global env and the per-process
+  Wasfaty contract cache remain residual risks.
 - Real staging validation still needs the exact dotnet-pos claim names and values, issuer/audience/key
   or JWKS, `AUTH_REQUIRE_TENANT_CLAIMS=true`, and authorised admin/cashier accounts. Until then,
   two-tenant protection is proven only by synthetic signed-token regressions.
 - `security-audit.jsonl` is append-only local evidence, not WORM or centrally shipped; rate limiting,
   key rotation and continuous monitoring are still absent. No system can be declared 100% secure.
-- The production readiness decision in §11 remains **DO NOT DEPLOY** until migration, staging
-  verification and the residual stores above are resolved.
+- The production readiness decision in §11 remains **DO NOT DEPLOY** until the staged migrations are
+  applied and staging-verified and the live-store gaps above are closed.
