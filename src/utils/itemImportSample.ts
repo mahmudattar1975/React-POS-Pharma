@@ -12,6 +12,7 @@ export const ITEM_IMPORT_SAMPLE_HEADERS: string[] = [
   'Unit',
   'Reorder Level',
   'Controlled Status',
+  'REGISTRATION_NO',
 ];
 
 // Two lines with the same English name demonstrate the real sheets: the importer creates ONE item
@@ -28,6 +29,7 @@ export const ITEM_IMPORT_SAMPLE_ROW: Record<string, string | number> = {
   Unit: 'Box',
   'Reorder Level': 10,
   'Controlled Status': 'Prescription',
+  REGISTRATION_NO: 'REG-123456',
 };
 
 export const ITEM_IMPORT_SAMPLE_ROWS: Record<string, string | number>[] = [
@@ -55,6 +57,7 @@ const GUIDE_ROWS: (string | number)[][] = [
   ['Unit', 'No', 'Box', 'Free-text unit of measure (Box, Strip, Bottle, ...).'],
   ['Reorder Level', 'No', '10', 'Whole number of 0 or more.'],
   ['Controlled Status', 'No', 'Prescription', 'Prescription or schedule_a … schedule_e. Blank leaves an existing restriction alone.'],
+  ['REGISTRATION_NO', 'No', 'REG-123456', 'SFDA / drug registration number; written to dbo.items.sfdaRegistrationNo. Text, max 40 characters. Blank becomes "None".'],
   ['Derived values', 'Automatic', 'Active / taxable', 'No switch columns are needed. Every imported item is Active. Taxable is true only when VAT % is 15% (stored as 0.15); every other VAT rate, including blank, is non-taxable.'],
   ['', '', '', ''],
   ['TIP', '', '', 'Delete both sample rows before importing your own items. Rows 1 and 2 have the same name on purpose: they become one item with two scannable barcodes. A blank Barcode becomes an Item No-based cosmetic code copied to GTIN; blank text fields become "None"; blank numbers become 0. An older sheet may still carry Yes/No, 1/0 or true/false switch columns; a value such as "Yess" blocks the file rather than being silently treated as blank.'],
@@ -100,6 +103,10 @@ export const ITEM_IMPORT_FIELD_MAPPING_ROWS: string[][] = [
   [
     'Controlled Status', 'Controlled status', 'controlledStatus', 'No', 'Prescription or schedule_a … schedule_e',
     'Detailed control class; a blank cell leaves an existing restriction alone.',
+  ],
+  [
+    'REGISTRATION_NO', 'Registration No (registrationNo)', 'sfdaRegistrationNo', 'No', 'Text, max 40 characters',
+    'SFDA / drug registration number. Blank becomes "None"; the Item Master form uses the same 40-character limit.',
   ],
   [
     'Vendor (optional)', 'Preferred vendor', 'vendorNo + dbo.CustVendor', 'No', 'Text, max 50 characters',

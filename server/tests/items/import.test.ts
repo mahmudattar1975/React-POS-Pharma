@@ -68,6 +68,13 @@ describe('item import server validation', () => {
     expect(result.items[0]).toMatchObject({ vendorNo: 'VENDOR-001', manufacturerNo: 'BEESLINE' });
   });
 
+  it('accepts a registration number and enforces the Item Master 40-character limit', () => {
+    const result = validateItemImportBody({ items: [row({ registrationNo: 'REG-123456' })] });
+    expect(result.items[0].registrationNo).toBe('REG-123456');
+    expect(() => validateItemImportBody({ items: [row({ registrationNo: 'R'.repeat(41) })] }))
+      .toThrow(/registration number.*40/i);
+  });
+
   it('accepts and validates the six optional switches and derives taxable from VAT', () => {
     const result = validateItemImportBody({
       items: [row({

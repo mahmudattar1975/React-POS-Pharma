@@ -30,6 +30,7 @@ export type ItemImportField =
   | 'isControlledDrug'
   | 'isNarcotic'
   | 'isTemperatureSensitive'
+  | 'registrationNo'
   | 'vendorNo'
   | 'manufacturerNo';
 
@@ -54,6 +55,7 @@ export const ITEM_IMPORT_FIELDS: readonly ItemImportField[] = [
   'isControlledDrug',
   'isNarcotic',
   'isTemperatureSensitive',
+  'registrationNo',
   'vendorNo',
   'manufacturerNo',
 ];
@@ -153,6 +155,13 @@ export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
   isTemperatureSensitive: [
     'istemperaturesensitive', 'temperature sensitive', 'حساس لدرجة الحرارة',
   ],
+  // The owner's sheet uses REGISTRATION_NO. normaliseItemHeader turns it into "registration no",
+  // so that exact spelling is the first alias; friendlier ERP exports are accepted too.
+  registrationNo: [
+    'registration no', 'registration number', 'reg no', 'reg number',
+    'sfda registration no', 'sfda registration number',
+    'رقم التسجيل', 'رقم تسجيل الدواء', 'رقم تسجيل هيئة الغذاء والدواء',
+  ],
   vendorNo: [
     'vendor', 'vendor optional', 'vendor no', 'vendor name', 'preferred vendor', 'المورد', 'اسم المورد',
   ],
@@ -204,7 +213,9 @@ export interface ItemImportPayloadRow {
   controlledStatus?: ControlledStatus | null;
   isTaxable: boolean;
   isActive: boolean;
-  // Optional item-master metadata from the owner's sheet. Blank cells keep an existing value.
+  // Optional item-master metadata from the owner's sheet. Blank text cells migrate as "None" so
+  // every terminal shows the same value; numeric fields keep their zero defaults.
+  registrationNo?: string;
   vendorNo?: string;
   manufacturerNo?: string;
 }
@@ -523,8 +534,15 @@ export function planItemImport(
       return;
     }
 
+    const registrationNo = cell(sheetRow, columns.registrationNo);
     const vendorNo = cell(sheetRow, columns.vendorNo);
     const manufacturerNo = cell(sheetRow, columns.manufacturerNo);
+    // sfdaRegistrationNo is NVARCHAR(50), but the Item Master form stops at 40; blocking a longer
+    // value here keeps an imported row editable on the form instead of failing validation later.
+    if (registrationNo.length > 40) {
+      rows.push(rowError(row, 'Registration number is longer than 40 characters.', barcode));
+      return;
+    }
     if (vendorNo.length > 50 || manufacturerNo.length > 50) {
       rows.push(rowError(row, 'Vendor or Manufactured is longer than 50 characters.', barcode));
       return;
@@ -658,6 +676,7 @@ export function planItemImport(
       isTaxable: isTaxableFromVatRate(vatRate),
       isActive: true,
       // Blank text fields migrate as the literal "None" so every terminal sees the same value.
+      registrationNo: registrationNo || ITEM_IMPORT_NONE,
       vendorNo: vendorNo || ITEM_IMPORT_NONE,
       manufacturerNo: manufacturerNo || ITEM_IMPORT_NONE,
       note: appendNote(priceNote, autoNote),
@@ -672,7 +691,7 @@ export function planItemImport(
       preferredId, barcode, autoBarcode, itemNo, gtin, barcodes, nameEn, nameAr, unit, category,
       categoryId, basePrice, vatRate, requiresBatchTracking, hasExpiry, requiresSerialNumber,
       requiresPrescription, isControlledDrug, isNarcotic, isTaxable, isTemperatureSensitive,
-      reorderLevel, controlledStatus, isActive, vendorNo, manufacturerNo,
+      reorderLevel, controlledStatus, isActive, registrationNo, vendorNo, manufacturerNo,
     }) => ({
       preferredId,
       barcode,
@@ -698,6 +717,7 @@ export function planItemImport(
       reorderLevel,
       controlledStatus,
       isActive,
+      registrationNo,
       vendorNo,
       manufacturerNo,
     }));

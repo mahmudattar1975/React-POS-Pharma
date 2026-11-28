@@ -26,7 +26,7 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
   expect(rows).toHaveLength(2);
   expect(Object.keys(rows[0])).toEqual([
     'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
-    'Unit', 'Reorder Level', 'Controlled Status',
+    'Unit', 'Reorder Level', 'Controlled Status', 'REGISTRATION_NO',
   ]);
   expect(rows[0]).toMatchObject({
     Barcode: '5247619187585',
@@ -37,6 +37,7 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
     Unit: 'Box',
     'Reorder Level': 10,
     'Controlled Status': 'Prescription',
+    REGISTRATION_NO: 'REG-123456',
   });
   expect(rows[1]).toMatchObject({
     Barcode: '5281018089071',
@@ -63,6 +64,9 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
   expect(derived).toBeDefined();
   expect(derived?.[5]).toContain('Active=true');
   expect(derived?.[5]).toContain('isTaxable=true');
+  const registration = mapping.find((row) => row[0] === 'REGISTRATION_NO');
+  expect(registration?.[1]).toContain('registrationNo');
+  expect(registration?.[2]).toBe('sfdaRegistrationNo');
   rmSync(saved, { force: true });
 });
 

@@ -45,6 +45,13 @@ describe('itemImport column detection', () => {
       vatRate: 'ضريبة القيمة المضافة',
     });
   });
+
+  it('maps REGISTRATION_NO and its common aliases to the SFDA registration field', () => {
+    expect(detectItemColumns(['REGISTRATION_NO']).registrationNo).toBe('REGISTRATION_NO');
+    for (const header of ['Registration Number', 'SFDA Registration No', 'رقم التسجيل']) {
+      expect(detectItemColumns([header]).registrationNo, header).toBe(header);
+    }
+  });
 });
 
 describe('itemImport planning', () => {
@@ -136,9 +143,10 @@ describe('itemImport planning', () => {
   });
 
   it('writes None into blank text fields while numbers keep their zero defaults', () => {
-    const withOptional = detectItemColumns([...headers, 'GTIN', 'Vendor', 'Manufactured']);
+    const withOptional = detectItemColumns([...headers, 'GTIN', 'REGISTRATION_NO', 'Vendor', 'Manufactured']);
     const plan = planItemImport([row({
       GTIN: '',
+      REGISTRATION_NO: '',
       Vendor: '',
       Manufactured: '',
       'Arabic name': '',
@@ -151,6 +159,7 @@ describe('itemImport planning', () => {
     expect(plan.apply[0]).toMatchObject({
       barcode: '6281007320999',
       gtin: 'None',
+      registrationNo: 'None',
       nameAr: 'None',
       category: 'None',
       unit: 'None',
@@ -159,6 +168,18 @@ describe('itemImport planning', () => {
       basePrice: 0,
       vatRate: 0,
     });
+  });
+
+  it('carries REGISTRATION_NO into the applied row and blocks values over 40 characters', () => {
+    const withRegistration = detectItemColumns([...headers, 'REGISTRATION_NO']);
+    const valid = planItemImport([row({ REGISTRATION_NO: 'REG-123456' })], withRegistration, []);
+    expect(valid.errors).toBe(0);
+    expect(valid.apply[0].registrationNo).toBe('REG-123456');
+
+    const tooLong = planItemImport([row({ REGISTRATION_NO: 'R'.repeat(41) })], withRegistration, []);
+    expect(tooLong.errors).toBe(1);
+    expect(tooLong.rows[0].note).toMatch(/registration number is longer than 40/i);
+    expect(tooLong.apply).toHaveLength(0);
   });
 
   it('keeps several printed codes on one row and parses ; and , separators', () => {
@@ -367,7 +388,7 @@ describe('Excel sample template', () => {
   it('contains only non-Boolean columns and detects every one of them', () => {
     expect(ITEM_IMPORT_SAMPLE_HEADERS).toEqual([
       'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
-      'Unit', 'Reorder Level', 'Controlled Status',
+      'Unit', 'Reorder Level', 'Controlled Status', 'REGISTRATION_NO',
     ]);
     expect(sampleColumns).toMatchObject({
       barcode: 'Barcode',
@@ -379,6 +400,7 @@ describe('Excel sample template', () => {
       unit: 'Unit',
       reorderLevel: 'Reorder Level',
       controlledStatus: 'Controlled Status',
+      registrationNo: 'REGISTRATION_NO',
     });
     for (const header of booleanHeaders) {
       expect(ITEM_IMPORT_SAMPLE_HEADERS, header).not.toContain(header);
@@ -399,6 +421,7 @@ describe('Excel sample template', () => {
       unit: 'Box',
       reorderLevel: 10,
       controlledStatus: 'prescription',
+      registrationNo: 'REG-123456',
       isTaxable: true,
       isActive: true,
     });
@@ -442,6 +465,9 @@ describe('Excel sample template', () => {
     }
     expect(mapping).toContainEqual(expect.arrayContaining([
       'Derived values', 'Active / taxable', 'isActive / isTaxable',
+    ]));
+    expect(mapping).toContainEqual(expect.arrayContaining([
+      'REGISTRATION_NO', 'Registration No (registrationNo)', 'sfdaRegistrationNo',
     ]));
   });
 

@@ -67,7 +67,9 @@ export interface ItemImportInput {
   controlledStatus?: string | null;
   isTaxable: boolean;
   isActive: boolean;
-  // Optional item-master metadata. Blank cells stay undefined so an update keeps the SQL value.
+  // Optional item-master metadata. Blank cells stay undefined here; the route applies the shared
+  // "None" literal before writing, matching the browser planner.
+  registrationNo?: string;
   vendorNo?: string;
   manufacturerNo?: string;
 }
@@ -181,6 +183,9 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   if (preferredId && !/^[A-Za-z0-9._:-]+$/.test(preferredId)) {
     throw new Error(`${at('preferred id')} contains unsupported characters.`);
   }
+  // dbo.items.sfdaRegistrationNo is NVARCHAR(50), but the Item Master form enforces 40 characters;
+  // use the stricter limit so an imported value remains editable on that form.
+  const registrationNo = text(row.registrationNo, at('registration number'), 40) || undefined;
   const vendorNo = text(row.vendorNo, at('vendor'), 50) || undefined;
   const manufacturerNo = text(row.manufacturerNo, at('manufactured'), 50) || undefined;
 
@@ -210,6 +215,7 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     // Derived defaults: a direct POST cannot keep an item inactive or mark a zero-rated item taxable.
     isTaxable: isTaxableFromVatRate(vatRate),
     isActive: true,
+    registrationNo,
     vendorNo,
     manufacturerNo,
   };

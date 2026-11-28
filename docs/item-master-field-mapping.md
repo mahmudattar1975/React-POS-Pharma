@@ -74,9 +74,9 @@ instead of leaving gaps:
   review preview stays blank because only SQL knows which numbers are already used across branches.
   A requested `Item No` that is already taken blocks the file with a 400 instead of silently
   renumbering it.
-- **Blank text cells** migrate as the literal `None`: Arabic Name, Category, Unit, GTIN, Vendor and
-  Manufactured. Numeric cells stay `0`; the optional legacy switch cells keep the existing SQL value
-  on update or the column default on create.
+- **Blank text cells** migrate as the literal `None`: Arabic Name, Category, Unit, GTIN,
+  Registration No (`sfdaRegistrationNo`), Vendor and Manufactured. Numeric cells stay `0`; the
+  optional legacy switch cells keep the existing SQL value on update or the column default on create.
 - **Switch columns are absent from the downloadable example.** On every import the planner and the
   server set `isActive=true` and derive `isTaxable` from the VAT rate: `true` only when `VAT %` is
   `15` (stored as `0.15`), otherwise `false`, including blank VAT. A posted `Active` or `isTaxable`
@@ -177,8 +177,11 @@ The Item Master form now picks Brand, Unit and Location from `dbo.BrandMaster` /
 those flags and `brandId` from `/api/items` so every branch sees the same master values.
 
 The downloadable Excel sample now carries only the non-switch item-master columns (barcode, both
-names, sale price, VAT %, category, unit, reorder level and controlled status). No Boolean column is
-included: the importer always sets Active and derives taxable from VAT as described above. Its third
+names, sale price, VAT %, category, unit, reorder level, controlled status and `REGISTRATION_NO`).
+`REGISTRATION_NO` fills the Item Master **Registration No** field and writes
+`dbo.items.sfdaRegistrationNo`; the importer enforces the form's 40-character limit even though the
+SQL column is `NVARCHAR(50)`. No Boolean column is included: the importer always sets Active and
+derives taxable from VAT as described above. Its third
 sheet, **Field mapping**, shows each Excel column beside the Item Master field, `dbo.items` column,
 required flag, accepted values and notes (including the optional `Extra Barcodes` and `CategoryID`
 columns), plus a derived-values row; the **How to fill** sheet documents the same rule. Older sheets

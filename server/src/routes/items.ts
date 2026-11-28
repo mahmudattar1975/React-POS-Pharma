@@ -39,6 +39,7 @@ interface AppRow {
   isTaxable: boolean;
   isTemperatureSensitive: boolean;
   reorderLevel: number;
+  sfdaRegistrationNo: string | null;
   vendorNo: string | null;
   manufacturerNo: string | null;
 }
@@ -160,7 +161,7 @@ itemsRouter.get('/', async (_req, res) => {
         requiresBatchTracking: true, requiresExpiryDate: true, reorderLevel: true,
         requiresPrescription: true, isControlledDrug: true, isTaxable: true,
         isTemperatureSensitive: true, requiresSerialNumber: true, isNarcotic: true,
-        vendorNo: true, manufacturerNo: true,
+        sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
       },
     });
     // Alternate codes are part of the shared catalogue too: a branch that never imported the file
@@ -193,6 +194,8 @@ itemsRouter.get('/', async (_req, res) => {
         isTemperatureSensitive: row.isTemperatureSensitive,
         requiresSerialNumber: row.requiresSerialNumber,
         isNarcotic: row.isNarcotic,
+        // Item Master alias for dbo.items.sfdaRegistrationNo; every terminal sees the same value.
+        registrationNo: row.sfdaRegistrationNo,
         vendorNo: row.vendorNo,
         manufacturerNo: row.manufacturerNo,
         // isActive is branch-local pharmacy data (the SQL mirror has no column for it), so it is
@@ -261,6 +264,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       if (!input.unit) input.unit = ITEM_IMPORT_NONE;
       if (!input.category) input.category = ITEM_IMPORT_NONE;
       if (!input.autoBarcode && !input.gtin) input.gtin = ITEM_IMPORT_NONE;
+      if (!input.registrationNo) input.registrationNo = ITEM_IMPORT_NONE;
       if (!input.vendorNo) input.vendorNo = ITEM_IMPORT_NONE;
       if (!input.manufacturerNo) input.manufacturerNo = ITEM_IMPORT_NONE;
     }
@@ -289,7 +293,8 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
             categoryId: true, basePrice: true, vatRate: true, controlledStatus: true,
             requiresBatchTracking: true, requiresExpiryDate: true, requiresSerialNumber: true,
             requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
-            isTemperatureSensitive: true, reorderLevel: true, vendorNo: true, manufacturerNo: true,
+            isTemperatureSensitive: true, reorderLevel: true,
+            sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
           },
         }),
       ),
@@ -401,7 +406,10 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           isTaxable: row.isTaxable,
           ...(row.isTemperatureSensitive !== undefined ? { isTemperatureSensitive: row.isTemperatureSensitive } : {}),
           reorderLevel: row.reorderLevel,
-          // Blank Excel cells leave the existing vendor/manufacturer untouched.
+          // REGISTRATION_NO maps to dbo.items.sfdaRegistrationNo; blank cells arrive here as "None".
+          ...(row.registrationNo !== undefined ? { sfdaRegistrationNo: row.registrationNo } : {}),
+          // Blank text cells were normalised to "None" above; vendor/manufacturer keys have also
+          // been resolved to their master rows by resolveImportMasters.
           ...(row.vendorNo !== undefined ? { vendorNo: row.vendorNo } : {}),
           ...(row.manufacturerNo !== undefined ? { manufacturerNo: row.manufacturerNo } : {}),
         };
@@ -492,6 +500,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
                 isNarcotic: b.isNarcotic, isTaxable: b.isTaxable,
                 isTemperatureSensitive: b.isTemperatureSensitive,
                 reorderLevel: b.reorderLevel,
+                sfdaRegistrationNo: b.sfdaRegistrationNo,
                 vendorNo: b.vendorNo, manufacturerNo: b.manufacturerNo,
               },
             });
@@ -541,6 +550,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
         reorderLevel: row.reorderLevel,
         controlledStatus: row.controlledStatus ?? null,
         isActive: row.isActive,
+        registrationNo: row.registrationNo,
         vendorNo: row.vendorNo,
         manufacturerNo: row.manufacturerNo,
         barcodes: row.barcodes ?? [],

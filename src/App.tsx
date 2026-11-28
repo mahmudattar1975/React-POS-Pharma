@@ -119,8 +119,9 @@ export default function App() {
           isTemperatureSensitive: row.isTemperatureSensitive,
           requiresSerialNumber: row.requiresSerialNumber,
           isNarcotic: row.isNarcotic,
-          // Aliases and the optional vendor/manufacturer keys are shared master data.
+          // Aliases and the optional registration/vendor/manufacturer keys are shared master data.
           barcodes: row.barcodes,
+          registrationNo: row.registrationNo ?? undefined,
           vendorNo: row.vendorNo ?? undefined,
           manufacturerNo: row.manufacturerNo ?? undefined,
           // isActive is local to each terminal; upsertImportedItems keeps the existing flag and
