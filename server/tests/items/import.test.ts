@@ -39,6 +39,35 @@ describe('item import server validation', () => {
     expect(result.items[0]).toMatchObject({ vendorNo: 'VENDOR-001', manufacturerNo: 'BEESLINE' });
   });
 
+  it('accepts and validates the seven item-master switches from the Excel sample', () => {
+    const result = validateItemImportBody({
+      items: [row({
+        hasExpiry: false,
+        requiresSerialNumber: true,
+        requiresPrescription: true,
+        isControlledDrug: false,
+        isNarcotic: true,
+        isTaxable: false,
+        isTemperatureSensitive: true,
+      })],
+    });
+    expect(result.items[0]).toMatchObject({
+      hasExpiry: false,
+      requiresSerialNumber: true,
+      requiresPrescription: true,
+      isControlledDrug: false,
+      isNarcotic: true,
+      isTaxable: false,
+      isTemperatureSensitive: true,
+    });
+    // A blank cell arrives as undefined and must stay undefined so the SQL write can keep an
+    // existing value (or use the column default for a new item).
+    const blank = validateItemImportBody({ items: [row({ isTaxable: undefined })] });
+    expect(blank.items[0].isTaxable).toBeUndefined();
+    expect(() => validateItemImportBody({ items: [row({ isNarcotic: 'Yes' })] }))
+      .toThrow(/narcotic must be true or false/i);
+  });
+
   it('accepts extra barcodes as aliases of one item', () => {
     const result = validateItemImportBody({
       items: [row({ barcode: '77777770585', barcodes: ['77777770586', '77777770587'] })],

@@ -147,6 +147,17 @@ The Item Master form now picks Brand, Unit and Location from `dbo.BrandMaster` /
 `dbo.Locations` and exposes all six remaining SQL booleans as independent switches
 (`requiresPrescription`, `isControlledDrug`, `isTaxable`, `isTemperatureSensitive`,
 `requiresSerialNumber`, `isNarcotic`) plus the existing batch/expiry/active toggles. Boot sync reads
-those flags and `brandId` from `/api/items` so every branch sees the same master values. The Excel
-importer still writes free text and does not resolve those masters; editing the other new columns
-from spreadsheets remains a separate change, so they stay `NULL` until set through the form.
+those flags and `brandId` from `/api/items` so every branch sees the same master values.
+
+The downloadable Excel sample now carries the full item-master column list (barcode, both names,
+sale price, VAT %, category, unit, reorder level, controlled status, requires batch tracking,
+requires ExpiryDate, requires Serial Number, requires prescription, isControlledDrug, isNarcotic,
+isTaxable, isTemperatureSensitive and Active). Its third sheet, **Field mapping**, shows each Excel column beside
+the Item Master field, `dbo.items` column, required flag, accepted values and notes (including the
+optional `Extra Barcodes` and `CategoryID` columns). The importer writes the nine switches to `dbo.items`:
+`hasExpiry` is the wire name for `requiresExpiryDate`; blank switch cells keep an existing SQL value
+on update and use the column default on create. A cell that is neither Yes/No nor 1/0 blocks the
+whole file. The .NET `dbo.item` commission master has none of these switch columns, so only
+`dbo.items` is updated with them. The importer still writes free-text `unit`/`category` and the text
+vendor/manufacturer keys; resolving those and the other new columns from spreadsheets remains a
+separate change, so they stay `NULL` until set through the form.

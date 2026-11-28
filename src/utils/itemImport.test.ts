@@ -4,7 +4,8 @@ import {
   detectItemColumns, normaliseBarcodeCell, planItemImport, type ItemColumnMapping,
 } from './itemImport';
 import {
-  buildItemImportSampleWorkbook, ITEM_IMPORT_SAMPLE_HEADERS, ITEM_IMPORT_SAMPLE_ROWS,
+  buildItemImportSampleWorkbook, ITEM_IMPORT_FIELD_MAPPING_ROWS, ITEM_IMPORT_SAMPLE_HEADERS,
+  ITEM_IMPORT_SAMPLE_ROWS,
 } from './itemImportSample';
 
 function item(barcode: string, nameEn: string): Item {
@@ -24,6 +25,11 @@ function item(barcode: string, nameEn: string): Item {
 
 const headers = ['Barcode', 'Item Name', 'Arabic name', 'Sale Price', 'VAT %', 'Category', 'Unit'];
 const columns: ItemColumnMapping = detectItemColumns(headers);
+const flagColumns: ItemColumnMapping = detectItemColumns([
+  ...headers,
+  'requires ExpiryDate', 'requires Serial Number', 'requiresrescription',
+  'isControlledDrug', 'isNarcotic', 'isTaxable', 'isTemperatureSensitive',
+]);
 
 describe('itemImport column detection', () => {
   it('maps common English and Arabic headers without manual setup', () => {
@@ -167,6 +173,54 @@ describe('itemImport planning', () => {
     expect(plan.apply).toHaveLength(0);
   });
 
+  it('parses all seven master switches and leaves blank cells undefined', () => {
+    const plan = planItemImport([
+      row({
+        'requires ExpiryDate': 'No',
+        'requires Serial Number': 'Yes',
+        requiresrescription: 'true',
+        isControlledDrug: '1',
+        isNarcotic: '0',
+        isTaxable: 'false',
+        isTemperatureSensitive: 'Y',
+      }),
+      row({
+        Barcode: '6281007320888',
+        'Item Name': 'Blank switches item',
+        'requires ExpiryDate': '',
+        'requires Serial Number': '',
+        requiresrescription: '',
+        isControlledDrug: '',
+        isNarcotic: '',
+        isTaxable: '',
+        isTemperatureSensitive: '',
+      }),
+    ], flagColumns, []);
+    expect(plan.errors).toBe(0);
+    expect(plan.apply[0]).toMatchObject({
+      hasExpiry: false,
+      requiresSerialNumber: true,
+      requiresPrescription: true,
+      isControlledDrug: true,
+      isNarcotic: false,
+      isTaxable: false,
+      isTemperatureSensitive: true,
+    });
+    for (const flag of [
+      'hasExpiry', 'requiresSerialNumber', 'requiresPrescription', 'isControlledDrug',
+      'isNarcotic', 'isTaxable', 'isTemperatureSensitive',
+    ] as const) {
+      expect(plan.apply[1][flag], flag).toBeUndefined();
+    }
+  });
+
+  it('blocks the whole file when a master switch cannot be read as Yes or No', () => {
+    const plan = planItemImport([row({ isNarcotic: 'Yess' })], flagColumns, []);
+    expect(plan.errors).toBe(1);
+    expect(plan.rows[0].note).toMatch(/isNarcotic must be Yes or No/i);
+    expect(plan.apply).toHaveLength(0);
+  });
+
   it('resolves Item Categories by id, code or bilingual name and syncs the free-text label', () => {
     const categoryColumns = detectItemColumns([...headers, 'CategoryID']);
     const values = ['8', 'CAT-008', 'Vitamins & Supplements', 'الفيتامينات والمكملات الغذائية'];
@@ -218,41 +272,91 @@ describe('itemImport planning', () => {
 describe('Excel sample template', () => {
   const sampleColumns = detectItemColumns(ITEM_IMPORT_SAMPLE_HEADERS);
 
-  it('detects the owner ERP headers automatically and merges the two example rows', () => {
+  it('contains all 18 requested columns and detects every one of them', () => {
+    expect(ITEM_IMPORT_SAMPLE_HEADERS).toEqual([
+      'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
+      'Unit', 'Reorder Level', 'Controlled Status', 'Requires Batch Tracking',
+      'requires ExpiryDate', 'requires Serial Number', 'requiresrescription',
+      'isControlledDrug', 'isNarcotic', 'isTaxable', 'isTemperatureSensitive', 'Active',
+    ]);
     expect(sampleColumns).toMatchObject({
       barcode: 'Barcode',
-      nameEn: 'Name',
-      category: 'Product Category',
-      basePrice: 'Sales Price',
-      vatRate: 'Customer Taxes',
-      vendorNo: 'Vendor',
-      manufacturerNo: 'Manufactured',
+      nameEn: 'Item Name (English)',
+      nameAr: 'Arabic Name',
+      basePrice: 'Sale Price',
+      vatRate: 'VAT %',
+      category: 'Category',
+      unit: 'Unit',
+      reorderLevel: 'Reorder Level',
+      controlledStatus: 'Controlled Status',
+      requiresBatchTracking: 'Requires Batch Tracking',
+      requiresExpiryDate: 'requires ExpiryDate',
+      requiresSerialNumber: 'requires Serial Number',
+      requiresPrescription: 'requiresrescription',
+      isControlledDrug: 'isControlledDrug',
+      isNarcotic: 'isNarcotic',
+      isTaxable: 'isTaxable',
+      isTemperatureSensitive: 'isTemperatureSensitive',
+      isActive: 'Active',
     });
+  });
+
+  it('imports the example rows with every master switch intact', () => {
     const plan = planItemImport(ITEM_IMPORT_SAMPLE_ROWS, sampleColumns, []);
     expect(plan.errors).toBe(0);
     expect(plan.create).toBe(1);
     expect(plan.apply[0]).toMatchObject({
       barcode: '5247619187585',
       barcodes: ['5281018089071'],
-      category: 'All / COSMOTICS',
+      category: 'Medicines',
       basePrice: 99,
       vatRate: 0.15,
-      manufacturerNo: 'BEESLINE',
+      unit: 'Box',
+      reorderLevel: 10,
+      controlledStatus: 'prescription',
       requiresBatchTracking: true,
+      hasExpiry: true,
+      requiresSerialNumber: false,
+      requiresPrescription: true,
+      isControlledDrug: false,
+      isNarcotic: false,
+      isTaxable: true,
+      isTemperatureSensitive: false,
       isActive: true,
     });
   });
 
-  it('builds a workbook whose first sheet is the importable Items sheet', async () => {
+  it('builds a workbook with the importable Items sheet and a field-mapping guide', async () => {
     const workbook = await buildItemImportSampleWorkbook();
-    expect(workbook.SheetNames).toEqual(['Items', 'How to fill']);
+    expect(workbook.SheetNames).toEqual(['Items', 'How to fill', 'Field mapping']);
     const XLSX = await import('xlsx');
     const rows = XLSX.utils.sheet_to_json(workbook.Sheets.Items, { defval: '' });
     expect(rows).toHaveLength(ITEM_IMPORT_SAMPLE_ROWS.length);
     rows.forEach((row, index) => expect(row).toMatchObject(ITEM_IMPORT_SAMPLE_ROWS[index]));
+
+    // The mapping sheet is guidance only; it must cover every Items column and name the real
+    // Item Master field and SQL column the importer writes.
+    const mapping = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets['Field mapping'], { header: 1 });
+    expect(mapping[0]).toEqual([
+      'Excel column', 'Item Master field', 'dbo.items column', 'Required',
+      'Accepted values / format', 'Notes',
+    ]);
+    expect(mapping).toEqual(ITEM_IMPORT_FIELD_MAPPING_ROWS);
+    for (const header of ITEM_IMPORT_SAMPLE_HEADERS) {
+      expect(mapping.some((row) => row[0] === header), header).toBe(true);
+    }
+    expect(mapping).toContainEqual(expect.arrayContaining([
+      'requires ExpiryDate', 'Has expiry (hasExpiry)', 'requiresExpiryDate',
+    ]));
   });
 
-  it('merges the owner sample into four items and keeps @ and 15 Sales codes valid', () => {
+  it('still merges the owner ERP export into four items and keeps @ and 15 Sales codes valid', () => {
+    // Older ERP sheets use these headers; the importer keeps supporting them through aliases even
+    // though the downloadable sample now shows the full item-master column list.
+    const erpColumns = detectItemColumns([
+      'Barcode', 'Name', 'Product Category', 'Brand', 'Vendor', 'Manufactured', 'Cost',
+      'Sales Price', 'Customer Taxes',
+    ]);
     const erpRow = (
       barcode: string,
       name: string,
@@ -281,7 +385,7 @@ describe('Excel sample template', () => {
         .map((code) => erpRow(code, 'Christine Lip Gloss and Plumper', 'All / COSMOTICS', 'CHRISTINE', 0, '0 Sales')),
       ...['746092082240', '746092082226', '746092081618', '746092082233', '746092081601', '746092081625', '746092082257']
         .map((code) => erpRow(code, 'Christine Liquid Concealer', 'All / COSMOTICS', 'CHRISTINE', 0, '0 Sales')),
-    ], sampleColumns, []);
+    ], erpColumns, []);
 
     expect(plan.errors).toBe(0);
     expect(plan.create).toBe(4);

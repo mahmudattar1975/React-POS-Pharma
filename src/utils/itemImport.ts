@@ -22,6 +22,13 @@ export type ItemImportField =
   | 'reorderLevel'
   | 'controlledStatus'
   | 'requiresBatchTracking'
+  | 'requiresExpiryDate'
+  | 'requiresSerialNumber'
+  | 'requiresPrescription'
+  | 'isControlledDrug'
+  | 'isNarcotic'
+  | 'isTaxable'
+  | 'isTemperatureSensitive'
   | 'isActive'
   | 'vendorNo'
   | 'manufacturerNo';
@@ -39,6 +46,13 @@ export const ITEM_IMPORT_FIELDS: readonly ItemImportField[] = [
   'reorderLevel',
   'controlledStatus',
   'requiresBatchTracking',
+  'requiresExpiryDate',
+  'requiresSerialNumber',
+  'requiresPrescription',
+  'isControlledDrug',
+  'isNarcotic',
+  'isTaxable',
+  'isTemperatureSensitive',
   'isActive',
   'vendorNo',
   'manufacturerNo',
@@ -101,6 +115,28 @@ export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
     'batch tracking', 'track batch', 'requires batch', 'requires batch tracking', 'batch tracked',
     'تتبع الدفعات', 'تتبع الدفعة',
   ],
+  // The sample uses the owner's exact spellings (including the missing "p" in requiresrescription
+  // and the camel-case SQL names); friendlier variants are accepted from other sheets too.
+  requiresExpiryDate: [
+    'requires expirydate', 'requires expiry date', 'require expirydate', 'requires expiry',
+    'expiry date required', 'expiry required', 'يتطلب تاريخ الصلاحية', 'تاريخ صلاحية مطلوب',
+  ],
+  requiresSerialNumber: [
+    'requires serial number', 'require serial number', 'requires serial', 'serial number required',
+    'يتطلب رقم تسلسلي', 'رقم تسلسلي مطلوب',
+  ],
+  requiresPrescription: [
+    'requiresrescription', 'requiresprescription', 'requires prescription', 'prescription required',
+    'prescription only', 'is prescription only', 'isprescription', 'يتطلب وصفة طبية', 'يصرف بوصفة طبية',
+  ],
+  isControlledDrug: [
+    'iscontrolleddrug', 'controlled drug', 'is controlled', 'دواء خاضع للرقابة',
+  ],
+  isNarcotic: ['isnarcotic', 'narcotic', 'مخدر'],
+  isTaxable: ['istaxable', 'taxable', 'خاضع للضريبة'],
+  isTemperatureSensitive: [
+    'istemperaturesensitive', 'temperature sensitive', 'حساس لدرجة الحرارة',
+  ],
   isActive: [
     'active', 'is active', 'status', 'item status', 'نشط', 'الحالة', 'حالة الصنف',
   ],
@@ -134,6 +170,16 @@ export interface ItemImportPayloadRow {
   basePrice: number;
   vatRate: number;
   requiresBatchTracking: boolean;
+  // Seven item-master switches from the sample's boolean columns. Optional on purpose: a blank cell
+  // keeps an existing SQL value on update and falls back to the database default on create.
+  // `hasExpiry` is the frontend name for the "requires ExpiryDate" column (SQL requiresExpiryDate).
+  hasExpiry?: boolean;
+  requiresSerialNumber?: boolean;
+  requiresPrescription?: boolean;
+  isControlledDrug?: boolean;
+  isNarcotic?: boolean;
+  isTaxable?: boolean;
+  isTemperatureSensitive?: boolean;
   reorderLevel: number;
   controlledStatus?: ControlledStatus | null;
   isActive: boolean;
@@ -261,6 +307,21 @@ function parseBoolean(value: string, fallback: boolean): boolean {
   if (FALSE_VALUES.has(text)) return false;
   if (TRUE_VALUES.has(text)) return true;
   return fallback;
+}
+
+// Unlike the older batch/active columns (which fall back to their default on an unreadable cell),
+// a typo in one of the seven master switches blocks the file: silently treating "Yess" as blank
+// would overwrite a real prescription/narcotic flag on update.
+function invalidBooleanCell(value: string): boolean {
+  const text = value.trim().toLowerCase();
+  return text !== '' && !TRUE_VALUES.has(text) && !FALSE_VALUES.has(text);
+}
+
+function optionalBoolean(value: string): boolean | undefined {
+  const text = value.trim().toLowerCase();
+  if (TRUE_VALUES.has(text)) return true;
+  if (FALSE_VALUES.has(text)) return false;
+  return undefined;
 }
 
 function parseRate(value: string): number {
@@ -445,6 +506,21 @@ export function planItemImport(
       return;
     }
 
+    const flagCells: Array<[string, string]> = [
+      ['requires ExpiryDate', cell(sheetRow, columns.requiresExpiryDate)],
+      ['requires Serial Number', cell(sheetRow, columns.requiresSerialNumber)],
+      ['requiresrescription', cell(sheetRow, columns.requiresPrescription)],
+      ['isControlledDrug', cell(sheetRow, columns.isControlledDrug)],
+      ['isNarcotic', cell(sheetRow, columns.isNarcotic)],
+      ['isTaxable', cell(sheetRow, columns.isTaxable)],
+      ['isTemperatureSensitive', cell(sheetRow, columns.isTemperatureSensitive)],
+    ];
+    const invalidFlag = flagCells.find(([, value]) => invalidBooleanCell(value));
+    if (invalidFlag) {
+      rows.push(rowError(row, `${invalidFlag[0]} must be Yes or No.`, barcode));
+      return;
+    }
+
     // CategoryID is an explicit lookup column: a value must resolve to one seeded/SQL row, or the
     // whole file is blocked. Known scope flags ("All", "Saleable / PoS") are treated as unlinked.
     // Free-text Category remains usable on its own for legacy sheets.
@@ -517,6 +593,13 @@ export function planItemImport(
       basePrice: Math.round((basePrice + Number.EPSILON) * 1000) / 1000,
       vatRate: Math.round((vatRate + Number.EPSILON) * 10000) / 10000,
       requiresBatchTracking: parseBoolean(cell(sheetRow, columns.requiresBatchTracking), true),
+      hasExpiry: optionalBoolean(cell(sheetRow, columns.requiresExpiryDate)),
+      requiresSerialNumber: optionalBoolean(cell(sheetRow, columns.requiresSerialNumber)),
+      requiresPrescription: optionalBoolean(cell(sheetRow, columns.requiresPrescription)),
+      isControlledDrug: optionalBoolean(cell(sheetRow, columns.isControlledDrug)),
+      isNarcotic: optionalBoolean(cell(sheetRow, columns.isNarcotic)),
+      isTaxable: optionalBoolean(cell(sheetRow, columns.isTaxable)),
+      isTemperatureSensitive: optionalBoolean(cell(sheetRow, columns.isTemperatureSensitive)),
       reorderLevel,
       controlledStatus: parseControlled(cell(sheetRow, columns.controlledStatus)),
       isActive: parseBoolean(cell(sheetRow, columns.isActive), true),
@@ -530,7 +613,12 @@ export function planItemImport(
 
   const apply = rows
     .filter((row): row is ItemImportRow & { status: 'create' | 'update' } => row.status !== 'error')
-    .map(({ preferredId, barcode, barcodes, nameEn, nameAr, unit, category, categoryId, basePrice, vatRate, requiresBatchTracking, reorderLevel, controlledStatus, isActive, vendorNo, manufacturerNo }) => ({
+    .map(({
+      preferredId, barcode, barcodes, nameEn, nameAr, unit, category, categoryId, basePrice,
+      vatRate, requiresBatchTracking, hasExpiry, requiresSerialNumber, requiresPrescription,
+      isControlledDrug, isNarcotic, isTaxable, isTemperatureSensitive, reorderLevel,
+      controlledStatus, isActive, vendorNo, manufacturerNo,
+    }) => ({
       preferredId,
       barcode,
       barcodes,
@@ -542,6 +630,13 @@ export function planItemImport(
       basePrice,
       vatRate,
       requiresBatchTracking,
+      hasExpiry,
+      requiresSerialNumber,
+      requiresPrescription,
+      isControlledDrug,
+      isNarcotic,
+      isTaxable,
+      isTemperatureSensitive,
       reorderLevel,
       controlledStatus,
       isActive,

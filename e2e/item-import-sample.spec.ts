@@ -17,24 +17,52 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
   await download.saveAs(saved);
   expect(existsSync(saved)).toBe(true);
 
-  // The importer reads the first sheet, so the downloaded file must have the exact headers the
-  // dialog auto-detects and two example rows the owner can delete. The rows share an English name
-  // so the sample shows how repeated barcodes become one item with aliases.
+  // The importer reads the first sheet, so the downloaded file must have the exact item-master
+  // headers the dialog auto-detects and two example rows the owner can delete. The rows share an
+  // English name so the sample shows how repeated barcodes become one item with aliases.
   const workbook = XLSX.read(readFileSync(saved), { type: 'buffer' });
-  expect(workbook.SheetNames).toEqual(['Items', 'How to fill']);
+  expect(workbook.SheetNames).toEqual(['Items', 'How to fill', 'Field mapping']);
   const rows = XLSX.utils.sheet_to_json(workbook.Sheets.Items, { defval: '' });
   expect(rows).toHaveLength(2);
+  expect(Object.keys(rows[0])).toEqual([
+    'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
+    'Unit', 'Reorder Level', 'Controlled Status', 'Requires Batch Tracking',
+    'requires ExpiryDate', 'requires Serial Number', 'requiresrescription',
+    'isControlledDrug', 'isNarcotic', 'isTaxable', 'isTemperatureSensitive', 'Active',
+  ]);
   expect(rows[0]).toMatchObject({
     Barcode: '5247619187585',
-    Name: 'Sample Item - replace or delete these rows',
-    'Product Category': 'All / COSMOTICS',
-    'Sales Price': 99,
-    'Customer Taxes': '15 Sales',
+    'Item Name (English)': 'Sample Item - replace or delete these rows',
+    'Sale Price': 99,
+    'VAT %': 15,
+    Category: 'Medicines',
+    Unit: 'Box',
+    'Reorder Level': 10,
+    'Controlled Status': 'Prescription',
+    'Requires Batch Tracking': 'Yes',
+    'requires ExpiryDate': 'Yes',
+    'requires Serial Number': 'No',
+    requiresrescription: 'Yes',
+    isControlledDrug: 'No',
+    isNarcotic: 'No',
+    isTaxable: 'Yes',
+    isTemperatureSensitive: 'No',
+    Active: 'Yes',
   });
   expect(rows[1]).toMatchObject({
     Barcode: '5281018089071',
-    Name: 'Sample Item - replace or delete these rows',
+    'Item Name (English)': 'Sample Item - replace or delete these rows',
   });
+
+  // The third sheet is the requested Excel ↔ Item Master mapping; it is guidance only, so the
+  // importer still reads just the first sheet.
+  const mapping = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets['Field mapping'], { header: 1 });
+  expect(mapping[0]).toEqual([
+    'Excel column', 'Item Master field', 'dbo.items column', 'Required',
+    'Accepted values / format', 'Notes',
+  ]);
+  expect(mapping).toContainEqual(['isNarcotic', 'Narcotic', 'isNarcotic', 'No', 'Yes/No, 1/0, true/false',
+    'Deliberately not derived from a schedule value. Default false.']);
   rmSync(saved, { force: true });
 });
 

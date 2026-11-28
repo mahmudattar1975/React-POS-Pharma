@@ -28,6 +28,16 @@ export interface ItemImportInput {
   basePrice: number;
   vatRate: number;
   requiresBatchTracking: boolean;
+  // Optional item-master switches from the sample. Undefined means the cell was blank: keep an
+  // existing SQL value on update, or use the column default when creating. `hasExpiry` is the
+  // frontend/wire name for the "requires ExpiryDate" column (dbo.items.requiresExpiryDate).
+  hasExpiry?: boolean;
+  requiresSerialNumber?: boolean;
+  requiresPrescription?: boolean;
+  isControlledDrug?: boolean;
+  isNarcotic?: boolean;
+  isTaxable?: boolean;
+  isTemperatureSensitive?: boolean;
   reorderLevel: number;
   controlledStatus?: string | null;
   isActive: boolean;
@@ -56,6 +66,11 @@ function number(value: unknown, label: string): number {
 function boolean(value: unknown, label: string): boolean {
   if (typeof value !== 'boolean') throw new Error(`${label} must be true or false.`);
   return value;
+}
+
+function optionalBoolean(value: unknown, label: string): boolean | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  return boolean(value, label);
 }
 
 function extraBarcodes(value: unknown, barcode: string, at: (label: string) => string): string[] | undefined {
@@ -144,6 +159,13 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     basePrice: Math.round((basePrice + Number.EPSILON) * 1000) / 1000,
     vatRate: Math.round((vatRate + Number.EPSILON) * 10000) / 10000,
     requiresBatchTracking: boolean(row.requiresBatchTracking, at('batch tracking')),
+    hasExpiry: optionalBoolean(row.hasExpiry, at('requires ExpiryDate')),
+    requiresSerialNumber: optionalBoolean(row.requiresSerialNumber, at('requires Serial Number')),
+    requiresPrescription: optionalBoolean(row.requiresPrescription, at('requires prescription')),
+    isControlledDrug: optionalBoolean(row.isControlledDrug, at('controlled drug')),
+    isNarcotic: optionalBoolean(row.isNarcotic, at('narcotic')),
+    isTaxable: optionalBoolean(row.isTaxable, at('taxable')),
+    isTemperatureSensitive: optionalBoolean(row.isTemperatureSensitive, at('temperature sensitive')),
     reorderLevel,
     controlledStatus: controlledRaw ? String(controlledRaw) : null,
     isActive: boolean(row.isActive, at('active status')),

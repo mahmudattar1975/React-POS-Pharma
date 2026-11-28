@@ -51,6 +51,13 @@ const FIELD_LABEL: Record<ItemImportField, string> = {
   reorderLevel: 'Reorder level',
   controlledStatus: 'Controlled status',
   requiresBatchTracking: 'Batch tracking',
+  requiresExpiryDate: 'Requires ExpiryDate',
+  requiresSerialNumber: 'Requires Serial Number',
+  requiresPrescription: 'Requires Prescription',
+  isControlledDrug: 'Controlled drug',
+  isNarcotic: 'Narcotic',
+  isTaxable: 'Taxable',
+  isTemperatureSensitive: 'Temperature sensitive',
   isActive: 'Active',
   vendorNo: 'Vendor',
   manufacturerNo: 'Manufactured',
@@ -81,6 +88,15 @@ function toImportedItem(record: ImportedItemRecord): Item {
     basePrice: record.basePrice,
     vatRate: record.vatRate,
     requiresBatchTracking: record.requiresBatchTracking,
+    // The server is authoritative for these item-master switches; blank cells come back undefined
+    // and the store keeps the existing local default instead of inventing a value.
+    hasExpiry: record.hasExpiry,
+    requiresSerialNumber: record.requiresSerialNumber,
+    requiresPrescription: record.requiresPrescription,
+    isControlledDrug: record.isControlledDrug,
+    isNarcotic: record.isNarcotic,
+    isTaxable: record.isTaxable,
+    isTemperatureSensitive: record.isTemperatureSensitive,
     reorderLevel: record.reorderLevel,
     controlledStatus: record.controlledStatus ?? undefined,
     isActive: record.isActive,
@@ -208,7 +224,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
             </Button>
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            <T>Download the sample to see the exact columns. The first sheet is imported; delete its example row before using your own items.</T>
+            <T>Download the sample to see the exact columns (barcode, names, price, VAT, category, unit, reorder level, controlled status, the seven master switches and Active). The &quot;Field mapping&quot; sheet shows which Item Master field and SQL column each column fills. The first sheet is imported; delete its two example rows before using your own items.</T>
           </Typography>
           {fileError && <Alert severity="error">{fileError}</Alert>}
 
@@ -333,9 +349,12 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
           {!sheet && (
             <Typography variant="caption" color="text.secondary">
               <T>Expected columns (names may be in English or Arabic):</T> Barcode,{' '}
-              <T>English name</T>, <T>Arabic name</T>, <T>Sale price</T>, <T>VAT rate</T>,{' '}
-              <T>CategoryID</T>, <T>Category</T>, <T>Unit</T>.{' '}
-              <T>Only barcode and English name are required.</T>
+              <T>Item Name (English)</T>, <T>Arabic Name</T>, <T>Sale Price</T>, <T>VAT %</T>,{' '}
+              <T>Category</T>, <T>Unit</T>, <T>Reorder Level</T>, <T>Controlled Status</T>,{' '}
+              <T>Requires Batch Tracking</T>, <T>requires ExpiryDate</T>,{' '}
+              <T>requires Serial Number</T>, <T>requiresrescription</T>, <T>isControlledDrug</T>,{' '}
+              <T>isNarcotic</T>, <T>isTaxable</T>, <T>isTemperatureSensitive</T>, <T>Active</T>.{' '}
+              <T>Only barcode and English name are required; blank switch cells keep the existing value.</T>
             </Typography>
           )}
         </Stack>
