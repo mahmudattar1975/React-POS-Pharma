@@ -37,13 +37,13 @@ Target: the Pharmacy-App item master table `[dbo].[items]` (Prisma model `Item` 
 | StorageCondition | ظروف التخزين | `storageCondition` | **new** | Room temperature / Refrigerated / … |
 | RequiresPrescription / IsPrescriptionOnly | يتطلب وصفة طبية / يصرف بوصفة طبية | `requiresPrescription` | **new** | One column for both names (same meaning); backfilled from `controlledStatus IS NOT NULL`. |
 | IsControlledDrug | دواء خاضع للرقابة | `isControlledDrug` | **new** | Backfilled from `controlledStatus LIKE 'schedule_%'`; includes psychotropics. |
-| IsTaxable | خاضع للضريبة | `isTaxable` | **new** | Defaults to `1`; zero-rated drugs still carry a VAT rate of `0`. |
+| IsTaxable | خاضع للضريبة | `isTaxable` | **new** | Form default is `1`; Excel imports set `true` only at 15% VAT and `false` for every other rate, including zero-rated drugs. |
 | VATRate | نسبة الضريبة | `vatRate` | existing | Per item, decimal fraction. |
 | CostPrice | سعر التكلفة | `costPrice` | **new** | Optional item-level master/default cost entered beside `basePrice`; each receipt still writes the authoritative `Batch.costPrice`. |
 | MinimumStock | الحد الأدنى للمخزون | `minimumStock` | **new** | Lower bound; kept separate from the reorder trigger. |
 | MaximumStock | الحد الأقصى للمخزون | `maximumStock` | **new** | Frontend alias: `Item.maxLevel`. |
 | ReorderLevel | نقطة إعادة الطلب | `reorderLevel` | existing | Existing trigger point used by the POS logic. |
-| IsActive | حالة الصنف | `isActive` | **new** | Defaults to `1`, so existing rows keep selling. |
+| IsActive | حالة الصنف | `isActive` | **new** | Defaults to `1`, so existing rows keep selling; Excel imports always set `true`. |
 | DrugClass | التصنيف العلاجي | `drugClass` | **new** | e.g. Antibiotic. |
 | ATCCode | كود التصنيف العلاجي | `atcCode` | **new** | WHO ATC code (`NVARCHAR(20)`; real codes are ≤ 7 chars). |
 | SFDARegistrationNo | رقم تسجيل هيئة الغذاء والدواء | `sfdaRegistrationNo` | **new** | Frontend alias: `Item.registrationNo`. |
@@ -75,8 +75,12 @@ instead of leaving gaps:
   A requested `Item No` that is already taken blocks the file with a 400 instead of silently
   renumbering it.
 - **Blank text cells** migrate as the literal `None`: Arabic Name, Category, Unit, GTIN, Vendor and
-  Manufactured. Numeric cells stay `0`; blank Yes/No switches keep the existing SQL value on update
-  or the column default on create.
+  Manufactured. Numeric cells stay `0`; the optional legacy switch cells keep the existing SQL value
+  on update or the column default on create.
+- **Switch columns are absent from the downloadable example.** On every import the planner and the
+  server set `isActive=true` and derive `isTaxable` from the VAT rate: `true` only when `VAT %` is
+  `15` (stored as `0.15`), otherwise `false`, including blank VAT. A posted `Active` or `isTaxable`
+  value cannot override this rule; other switch columns from older sheets are still accepted.
 - **Unknown Vendor / Manufactured values** are added to `CustVendor` (type 1, both name columns from
   the sheet, empty phone) and `Manufacturers` (new stable `CompanyNo`) before the item write. The
   item stores the returned stable key so the DB trigger can fill `vendorId` / `manufacturerId`.
@@ -172,16 +176,16 @@ The Item Master form now picks Brand, Unit and Location from `dbo.BrandMaster` /
 `requiresSerialNumber`, `isNarcotic`) plus the existing batch/expiry/active toggles. Boot sync reads
 those flags and `brandId` from `/api/items` so every branch sees the same master values.
 
-The downloadable Excel sample now carries the full item-master column list (barcode, both names,
-sale price, VAT %, category, unit, reorder level, controlled status, requires batch tracking,
-requires ExpiryDate, requires Serial Number, requires prescription, isControlledDrug, isNarcotic,
-isTaxable, isTemperatureSensitive and Active). Its third sheet, **Field mapping**, shows each Excel column beside
-the Item Master field, `dbo.items` column, required flag, accepted values and notes (including the
-optional `Extra Barcodes` and `CategoryID` columns). The importer writes the nine switches to `dbo.items`:
-`hasExpiry` is the wire name for `requiresExpiryDate`; blank switch cells keep an existing SQL value
-on update and use the column default on create. A cell that is neither Yes/No nor 1/0 blocks the
-whole file. The .NET `dbo.item` commission master has none of these switch columns, so only
-`dbo.items` is updated with them. `unit`/`category` remain free text; blank cells become `None`.
-Vendor and Manufactured values are resolved (or created) into their master tables as described
-above. Brand, Unit and Location FKs are still chosen in the Item Master form — the importer does not
-auto-create those masters yet.
+The downloadable Excel sample now carries only the non-switch item-master columns (barcode, both
+names, sale price, VAT %, category, unit, reorder level and controlled status). No Boolean column is
+included: the importer always sets Active and derives taxable from VAT as described above. Its third
+sheet, **Field mapping**, shows each Excel column beside the Item Master field, `dbo.items` column,
+required flag, accepted values and notes (including the optional `Extra Barcodes` and `CategoryID`
+columns), plus a derived-values row; the **How to fill** sheet documents the same rule. Older sheets
+may still include the optional switch columns: `hasExpiry` is the wire name for
+`requiresExpiryDate`, a blank cell keeps an existing SQL value on update and uses the column default
+on create, and a cell that is neither Yes/No nor 1/0 blocks the whole file. The .NET `dbo.item`
+commission master has none of these switch columns, so only `dbo.items` is updated with them.
+`unit`/`category` remain free text; blank cells become `None`. Vendor and Manufactured values are
+resolved (or created) into their master tables as described above. Brand, Unit and Location FKs are
+still chosen in the Item Master form — the importer does not auto-create those masters yet.

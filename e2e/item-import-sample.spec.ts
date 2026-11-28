@@ -26,9 +26,7 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
   expect(rows).toHaveLength(2);
   expect(Object.keys(rows[0])).toEqual([
     'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
-    'Unit', 'Reorder Level', 'Controlled Status', 'Requires Batch Tracking',
-    'requires ExpiryDate', 'requires Serial Number', 'requiresrescription',
-    'isControlledDrug', 'isNarcotic', 'isTaxable', 'isTemperatureSensitive', 'Active',
+    'Unit', 'Reorder Level', 'Controlled Status',
   ]);
   expect(rows[0]).toMatchObject({
     Barcode: '5247619187585',
@@ -39,15 +37,6 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
     Unit: 'Box',
     'Reorder Level': 10,
     'Controlled Status': 'Prescription',
-    'Requires Batch Tracking': 'Yes',
-    'requires ExpiryDate': 'Yes',
-    'requires Serial Number': 'No',
-    requiresrescription: 'Yes',
-    isControlledDrug: 'No',
-    isNarcotic: 'No',
-    isTaxable: 'Yes',
-    isTemperatureSensitive: 'No',
-    Active: 'Yes',
   });
   expect(rows[1]).toMatchObject({
     Barcode: '5281018089071',
@@ -61,8 +50,19 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
     'Excel column', 'Item Master field', 'dbo.items column', 'Required',
     'Accepted values / format', 'Notes',
   ]);
-  expect(mapping).toContainEqual(['isNarcotic', 'Narcotic', 'isNarcotic', 'No', 'Yes/No, 1/0, true/false',
-    'Deliberately not derived from a schedule value. Default false.']);
+  const booleanHeaders = [
+    'Requires Batch Tracking', 'requires ExpiryDate', 'requires Serial Number',
+    'requiresrescription', 'isControlledDrug', 'isNarcotic', 'isTaxable',
+    'isTemperatureSensitive', 'Active',
+  ];
+  for (const header of booleanHeaders) {
+    expect(mapping.some((row) => row[0] === header), header).toBe(false);
+    expect(Object.keys(rows[0])).not.toContain(header);
+  }
+  const derived = mapping.find((row) => row[0] === 'Derived values');
+  expect(derived).toBeDefined();
+  expect(derived?.[5]).toContain('Active=true');
+  expect(derived?.[5]).toContain('isTaxable=true');
   rmSync(saved, { force: true });
 });
 

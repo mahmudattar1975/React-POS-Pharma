@@ -29,9 +29,7 @@ export type ItemImportField =
   | 'requiresPrescription'
   | 'isControlledDrug'
   | 'isNarcotic'
-  | 'isTaxable'
   | 'isTemperatureSensitive'
-  | 'isActive'
   | 'vendorNo'
   | 'manufacturerNo';
 
@@ -55,18 +53,24 @@ export const ITEM_IMPORT_FIELDS: readonly ItemImportField[] = [
   'requiresPrescription',
   'isControlledDrug',
   'isNarcotic',
-  'isTaxable',
   'isTemperatureSensitive',
-  'isActive',
   'vendorNo',
   'manufacturerNo',
 ];
 
 export const ITEM_IMPORT_REQUIRED: readonly ItemImportField[] = ['nameEn'];
 
-// Literal used for every blank TEXT field the item master can store. Numeric cells stay 0 and
-// Yes/No switches keep their existing SQL value (or the column default for a new item).
+// Literal used for every blank TEXT field the item master can store. Numeric cells stay 0; the two
+// derived switches are Active=true and taxable from VAT, while the other switch cells keep their
+// existing SQL value (or the column default for a new item).
 export const ITEM_IMPORT_NONE = 'None';
+
+// The standard Saudi VAT rate is the only rate marked taxable by an import. The value is compared
+// after rounding to the SQL Decimal(6,4) fraction, so 15, 15% and 0.15 all resolve to 0.15.
+export const ITEM_IMPORT_TAXABLE_VAT_RATE = 0.15;
+export function isTaxableFromVatRate(vatRate: number): boolean {
+  return Math.abs(vatRate - ITEM_IMPORT_TAXABLE_VAT_RATE) < 1e-9;
+}
 
 export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
   barcode: [
@@ -146,12 +150,8 @@ export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
     'iscontrolleddrug', 'controlled drug', 'is controlled', 'دواء خاضع للرقابة',
   ],
   isNarcotic: ['isnarcotic', 'narcotic', 'مخدر'],
-  isTaxable: ['istaxable', 'taxable', 'خاضع للضريبة'],
   isTemperatureSensitive: [
     'istemperaturesensitive', 'temperature sensitive', 'حساس لدرجة الحرارة',
-  ],
-  isActive: [
-    'active', 'is active', 'status', 'item status', 'نشط', 'الحالة', 'حالة الصنف',
   ],
   vendorNo: [
     'vendor', 'vendor optional', 'vendor no', 'vendor name', 'preferred vendor', 'المورد', 'اسم المورد',
@@ -190,18 +190,19 @@ export interface ItemImportPayloadRow {
   basePrice: number;
   vatRate: number;
   requiresBatchTracking: boolean;
-  // Seven item-master switches from the sample's boolean columns. Optional on purpose: a blank cell
-  // keeps an existing SQL value on update and falls back to the database default on create.
-  // `hasExpiry` is the frontend name for the "requires ExpiryDate" column (SQL requiresExpiryDate).
+  // Six optional item-master switches from legacy sheets. A blank cell keeps an existing SQL value
+  // on update and falls back to the database default on create. `hasExpiry` is the frontend name for
+  // the "requires ExpiryDate" column (SQL requiresExpiryDate). Active and taxable are not columns:
+  // they are derived below and always sent explicitly.
   hasExpiry?: boolean;
   requiresSerialNumber?: boolean;
   requiresPrescription?: boolean;
   isControlledDrug?: boolean;
   isNarcotic?: boolean;
-  isTaxable?: boolean;
   isTemperatureSensitive?: boolean;
   reorderLevel: number;
   controlledStatus?: ControlledStatus | null;
+  isTaxable: boolean;
   isActive: boolean;
   // Optional item-master metadata from the owner's sheet. Blank cells keep an existing value.
   vendorNo?: string;
@@ -340,9 +341,9 @@ function parseBoolean(value: string, fallback: boolean): boolean {
   return fallback;
 }
 
-// Unlike the older batch/active columns (which fall back to their default on an unreadable cell),
-// a typo in one of the seven master switches blocks the file: silently treating "Yess" as blank
-// would overwrite a real prescription/narcotic flag on update.
+// Unlike the older batch column (which falls back to its default on an unreadable cell), a typo in
+// one of the six optional master switches blocks the file: silently treating "Yess" as blank would
+// overwrite a real prescription/narcotic flag on update.
 function invalidBooleanCell(value: string): boolean {
   const text = value.trim().toLowerCase();
   return text !== '' && !TRUE_VALUES.has(text) && !FALSE_VALUES.has(text);
@@ -402,6 +403,7 @@ function rowError(row: number, note: string, barcode: string): ItemImportRow {
     vatRate: 0,
     requiresBatchTracking: true,
     reorderLevel: 0,
+    isTaxable: false,
     isActive: true,
   };
 }
@@ -555,7 +557,6 @@ export function planItemImport(
       ['requiresrescription', cell(sheetRow, columns.requiresPrescription)],
       ['isControlledDrug', cell(sheetRow, columns.isControlledDrug)],
       ['isNarcotic', cell(sheetRow, columns.isNarcotic)],
-      ['isTaxable', cell(sheetRow, columns.isTaxable)],
       ['isTemperatureSensitive', cell(sheetRow, columns.isTemperatureSensitive)],
     ];
     const invalidFlag = flagCells.find(([, value]) => invalidBooleanCell(value));
@@ -649,11 +650,13 @@ export function planItemImport(
       requiresPrescription: optionalBoolean(cell(sheetRow, columns.requiresPrescription)),
       isControlledDrug: optionalBoolean(cell(sheetRow, columns.isControlledDrug)),
       isNarcotic: optionalBoolean(cell(sheetRow, columns.isNarcotic)),
-      isTaxable: optionalBoolean(cell(sheetRow, columns.isTaxable)),
       isTemperatureSensitive: optionalBoolean(cell(sheetRow, columns.isTemperatureSensitive)),
       reorderLevel,
       controlledStatus: parseControlled(cell(sheetRow, columns.controlledStatus)),
-      isActive: parseBoolean(cell(sheetRow, columns.isActive), true),
+      // Derived, never read from a column: the sample omits switch columns and the server enforces
+      // the same rule for direct POSTs.
+      isTaxable: isTaxableFromVatRate(vatRate),
+      isActive: true,
       // Blank text fields migrate as the literal "None" so every terminal sees the same value.
       vendorNo: vendorNo || ITEM_IMPORT_NONE,
       manufacturerNo: manufacturerNo || ITEM_IMPORT_NONE,

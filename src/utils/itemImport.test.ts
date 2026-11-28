@@ -28,7 +28,7 @@ const columns: ItemColumnMapping = detectItemColumns(headers);
 const flagColumns: ItemColumnMapping = detectItemColumns([
   ...headers,
   'requires ExpiryDate', 'requires Serial Number', 'requiresrescription',
-  'isControlledDrug', 'isNarcotic', 'isTaxable', 'isTemperatureSensitive',
+  'isControlledDrug', 'isNarcotic', 'isTemperatureSensitive',
 ]);
 
 describe('itemImport column detection', () => {
@@ -68,9 +68,24 @@ describe('itemImport planning', () => {
       basePrice: 12.5,
       vatRate: 0.15,
       requiresBatchTracking: true,
+      isTaxable: true,
       isActive: true,
       reorderLevel: 0,
     });
+  });
+
+  it('derives Active=true and taxable only for 15% VAT', () => {
+    const rates = ['15', '15%', '0.15', '10', '0', ''];
+    const plans = rates.map((vat) => planItemImport([row({ 'VAT %': vat })], columns, []));
+    expect(plans.map((plan) => plan.errors)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(plans.map((plan) => plan.apply[0].isTaxable)).toEqual([true, true, true, false, false, false]);
+    expect(plans.every((plan) => plan.apply[0].isActive)).toBe(true);
+  });
+
+  it('ignores any posted Boolean overrides for the two derived fields', () => {
+    const plan = planItemImport([row({ isTaxable: 'No', Active: 'No' })], columns, []);
+    expect(plan.errors).toBe(0);
+    expect(plan.apply[0]).toMatchObject({ isTaxable: true, isActive: true });
   });
 
   it('accepts a blank barcode and sends Item No / GTIN / masters for server assignment', () => {
@@ -246,7 +261,7 @@ describe('itemImport planning', () => {
     expect(plan.apply).toHaveLength(0);
   });
 
-  it('parses all seven master switches and leaves blank cells undefined', () => {
+  it('parses six optional master switches and leaves blank cells undefined', () => {
     const plan = planItemImport([
       row({
         'requires ExpiryDate': 'No',
@@ -254,7 +269,6 @@ describe('itemImport planning', () => {
         requiresrescription: 'true',
         isControlledDrug: '1',
         isNarcotic: '0',
-        isTaxable: 'false',
         isTemperatureSensitive: 'Y',
       }),
       row({
@@ -265,7 +279,6 @@ describe('itemImport planning', () => {
         requiresrescription: '',
         isControlledDrug: '',
         isNarcotic: '',
-        isTaxable: '',
         isTemperatureSensitive: '',
       }),
     ], flagColumns, []);
@@ -276,15 +289,16 @@ describe('itemImport planning', () => {
       requiresPrescription: true,
       isControlledDrug: true,
       isNarcotic: false,
-      isTaxable: false,
+      isTaxable: true,
       isTemperatureSensitive: true,
     });
     for (const flag of [
       'hasExpiry', 'requiresSerialNumber', 'requiresPrescription', 'isControlledDrug',
-      'isNarcotic', 'isTaxable', 'isTemperatureSensitive',
+      'isNarcotic', 'isTemperatureSensitive',
     ] as const) {
       expect(plan.apply[1][flag], flag).toBeUndefined();
     }
+    expect(plan.apply[1].isTaxable).toBe(true);
   });
 
   it('blocks the whole file when a master switch cannot be read as Yes or No', () => {
@@ -344,13 +358,16 @@ describe('itemImport planning', () => {
 
 describe('Excel sample template', () => {
   const sampleColumns = detectItemColumns(ITEM_IMPORT_SAMPLE_HEADERS);
+  const booleanHeaders = [
+    'Requires Batch Tracking', 'requires ExpiryDate', 'requires Serial Number',
+    'requiresrescription', 'isControlledDrug', 'isNarcotic', 'isTaxable',
+    'isTemperatureSensitive', 'Active',
+  ];
 
-  it('contains all 18 requested columns and detects every one of them', () => {
+  it('contains only non-Boolean columns and detects every one of them', () => {
     expect(ITEM_IMPORT_SAMPLE_HEADERS).toEqual([
       'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
-      'Unit', 'Reorder Level', 'Controlled Status', 'Requires Batch Tracking',
-      'requires ExpiryDate', 'requires Serial Number', 'requiresrescription',
-      'isControlledDrug', 'isNarcotic', 'isTaxable', 'isTemperatureSensitive', 'Active',
+      'Unit', 'Reorder Level', 'Controlled Status',
     ]);
     expect(sampleColumns).toMatchObject({
       barcode: 'Barcode',
@@ -362,19 +379,14 @@ describe('Excel sample template', () => {
       unit: 'Unit',
       reorderLevel: 'Reorder Level',
       controlledStatus: 'Controlled Status',
-      requiresBatchTracking: 'Requires Batch Tracking',
-      requiresExpiryDate: 'requires ExpiryDate',
-      requiresSerialNumber: 'requires Serial Number',
-      requiresPrescription: 'requiresrescription',
-      isControlledDrug: 'isControlledDrug',
-      isNarcotic: 'isNarcotic',
-      isTaxable: 'isTaxable',
-      isTemperatureSensitive: 'isTemperatureSensitive',
-      isActive: 'Active',
     });
+    for (const header of booleanHeaders) {
+      expect(ITEM_IMPORT_SAMPLE_HEADERS, header).not.toContain(header);
+      expect(Object.values(sampleColumns), header).not.toContain(header);
+    }
   });
 
-  it('imports the example rows with every master switch intact', () => {
+  it('imports the example rows and derives active/taxable values', () => {
     const plan = planItemImport(ITEM_IMPORT_SAMPLE_ROWS, sampleColumns, []);
     expect(plan.errors).toBe(0);
     expect(plan.create).toBe(1);
@@ -387,16 +399,15 @@ describe('Excel sample template', () => {
       unit: 'Box',
       reorderLevel: 10,
       controlledStatus: 'prescription',
-      requiresBatchTracking: true,
-      hasExpiry: true,
-      requiresSerialNumber: false,
-      requiresPrescription: true,
-      isControlledDrug: false,
-      isNarcotic: false,
       isTaxable: true,
-      isTemperatureSensitive: false,
       isActive: true,
     });
+    for (const flag of [
+      'hasExpiry', 'requiresSerialNumber', 'requiresPrescription', 'isControlledDrug',
+      'isNarcotic', 'isTemperatureSensitive',
+    ] as const) {
+      expect(plan.apply[0][flag], flag).toBeUndefined();
+    }
   });
 
   it('builds a workbook with the importable Items sheet and a field-mapping guide', async () => {
@@ -424,8 +435,13 @@ describe('Excel sample template', () => {
     ]) {
       expect(mapping.some((row) => row[0] === optional), optional).toBe(true);
     }
+    const guide = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets['How to fill'], { header: 1 });
+    for (const header of booleanHeaders) {
+      expect(mapping.some((row) => row[0] === header), header).toBe(false);
+      expect(guide.some((row) => row[0] === header), header).toBe(false);
+    }
     expect(mapping).toContainEqual(expect.arrayContaining([
-      'requires ExpiryDate', 'Has expiry (hasExpiry)', 'requiresExpiryDate',
+      'Derived values', 'Active / taxable', 'isActive / isTaxable',
     ]));
   });
 
@@ -481,8 +497,12 @@ describe('Excel sample template', () => {
       ['6974482590257', '6974482590240', '6974482590301', '6974482590295'],
       ['746092082226', '746092081618', '746092082233', '746092081601', '746092081625', '746092082257'],
     ]);
-    expect(plan.apply[0]).toMatchObject({ basePrice: 99, vatRate: 0.15, category: 'All / COSMOTICS' });
-    expect(plan.apply[1]).toMatchObject({ basePrice: 250, vatRate: 0, category: 'All / MEDICAL SUPPLIES' });
+    expect(plan.apply[0]).toMatchObject({
+      basePrice: 99, vatRate: 0.15, category: 'All / COSMOTICS', isTaxable: true,
+    });
+    expect(plan.apply[1]).toMatchObject({
+      basePrice: 250, vatRate: 0, category: 'All / MEDICAL SUPPLIES', isTaxable: false,
+    });
   });
 });
 

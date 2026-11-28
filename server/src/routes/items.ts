@@ -253,8 +253,9 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
   try {
     // Blank text cells migrate as "None" rather than staying NULL; a missing Vendor/Manufactured
     // value becomes a real master row so the Item Master form never shows "not in master".
-    // Numeric cells stay 0 and blank switches keep the SQL default/existing value. A generated
-    // barcode's GTIN is filled by assignAutoImportCodes below, so leave that one undefined here.
+    // Numeric cells stay 0 and optional switches keep the SQL default/existing value. Active is
+    // always true and taxable is derived from VAT by validateItemImportBody. A generated barcode's
+    // GTIN is filled by assignAutoImportCodes below, so leave that one undefined here.
     for (const input of inputs) {
       if (!input.nameAr) input.nameAr = ITEM_IMPORT_NONE;
       if (!input.unit) input.unit = ITEM_IMPORT_NONE;
@@ -396,7 +397,8 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           ...(row.requiresPrescription !== undefined ? { requiresPrescription: row.requiresPrescription } : {}),
           ...(row.isControlledDrug !== undefined ? { isControlledDrug: row.isControlledDrug } : {}),
           ...(row.isNarcotic !== undefined ? { isNarcotic: row.isNarcotic } : {}),
-          ...(row.isTaxable !== undefined ? { isTaxable: row.isTaxable } : {}),
+          // Always written: derived by the validator, never left to the SQL default on an import.
+          isTaxable: row.isTaxable,
           ...(row.isTemperatureSensitive !== undefined ? { isTemperatureSensitive: row.isTemperatureSensitive } : {}),
           reorderLevel: row.reorderLevel,
           // Blank Excel cells leave the existing vendor/manufacturer untouched.

@@ -68,7 +68,7 @@ describe('item import server validation', () => {
     expect(result.items[0]).toMatchObject({ vendorNo: 'VENDOR-001', manufacturerNo: 'BEESLINE' });
   });
 
-  it('accepts and validates the seven item-master switches from the Excel sample', () => {
+  it('accepts and validates the six optional switches and derives taxable from VAT', () => {
     const result = validateItemImportBody({
       items: [row({
         hasExpiry: false,
@@ -76,7 +76,6 @@ describe('item import server validation', () => {
         requiresPrescription: true,
         isControlledDrug: false,
         isNarcotic: true,
-        isTaxable: false,
         isTemperatureSensitive: true,
       })],
     });
@@ -86,15 +85,28 @@ describe('item import server validation', () => {
       requiresPrescription: true,
       isControlledDrug: false,
       isNarcotic: true,
-      isTaxable: false,
+      isTaxable: true,
       isTemperatureSensitive: true,
     });
     // A blank cell arrives as undefined and must stay undefined so the SQL write can keep an
     // existing value (or use the column default for a new item).
-    const blank = validateItemImportBody({ items: [row({ isTaxable: undefined })] });
-    expect(blank.items[0].isTaxable).toBeUndefined();
+    const blank = validateItemImportBody({ items: [row({ hasExpiry: undefined })] });
+    expect(blank.items[0].hasExpiry).toBeUndefined();
     expect(() => validateItemImportBody({ items: [row({ isNarcotic: 'Yes' })] }))
       .toThrow(/narcotic must be true or false/i);
+  });
+
+  it('derives Active=true and taxable only for 15% VAT, ignoring posted flags', () => {
+    const cases: Array<[number, boolean]> = [[0.15, true], [0.1, false], [0, false]];
+    for (const [vatRate, expected] of cases) {
+      const result = validateItemImportBody({
+        items: [row({ vatRate, isTaxable: !expected, isActive: false })],
+      });
+      expect(result.items[0], String(vatRate)).toMatchObject({
+        isTaxable: expected,
+        isActive: true,
+      });
+    }
   });
 
   it('accepts extra barcodes as aliases of one item', () => {

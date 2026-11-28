@@ -13,9 +13,18 @@ const CONTROLLED_STATUSES = new Set([
 ]);
 const MAX_ROWS = 1000;
 
-// Blank TEXT cells migrate as this literal, matching the browser planner. Numbers stay 0 and switch
-// cells keep their SQL default/existing value.
+// Blank TEXT cells migrate as this literal, matching the browser planner. Numbers stay 0; Active is
+// always true and taxable is derived from VAT. The other switch cells keep their SQL default/existing
+// value.
 export const ITEM_IMPORT_NONE = 'None';
+
+const TAXABLE_VAT_RATE = 0.15;
+
+// The importer uses the standard 15% VAT rate as the taxable marker. The browser rounds to the same
+// Decimal(6,4) fraction before sending, so 15, 15% and 0.15 all resolve to 0.15 here too.
+export function isTaxableFromVatRate(vatRate: number): boolean {
+  return Math.abs(vatRate - TAXABLE_VAT_RATE) < 1e-9;
+}
 
 // Blank barcodes are replaced by a clearly cosmetic internal code so an item with no printed GTIN
 // still has one stable scannable key. The same value is copied to gtin when requested.
@@ -44,18 +53,19 @@ export interface ItemImportInput {
   basePrice: number;
   vatRate: number;
   requiresBatchTracking: boolean;
-  // Optional item-master switches from the sample. Undefined means the cell was blank: keep an
-  // existing SQL value on update, or use the column default when creating. `hasExpiry` is the
-  // frontend/wire name for the "requires ExpiryDate" column (dbo.items.requiresExpiryDate).
+  // Optional switches from legacy sheets. Undefined means the cell was blank: keep an existing SQL
+  // value on update, or use the column default when creating. `hasExpiry` is the frontend/wire name
+  // for the "requires ExpiryDate" column (dbo.items.requiresExpiryDate). Active and taxable are
+  // derived here and always sent explicitly, even if a direct POST supplies different values.
   hasExpiry?: boolean;
   requiresSerialNumber?: boolean;
   requiresPrescription?: boolean;
   isControlledDrug?: boolean;
   isNarcotic?: boolean;
-  isTaxable?: boolean;
   isTemperatureSensitive?: boolean;
   reorderLevel: number;
   controlledStatus?: string | null;
+  isTaxable: boolean;
   isActive: boolean;
   // Optional item-master metadata. Blank cells stay undefined so an update keeps the SQL value.
   vendorNo?: string;
@@ -194,11 +204,12 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     requiresPrescription: optionalBoolean(row.requiresPrescription, at('requires prescription')),
     isControlledDrug: optionalBoolean(row.isControlledDrug, at('controlled drug')),
     isNarcotic: optionalBoolean(row.isNarcotic, at('narcotic')),
-    isTaxable: optionalBoolean(row.isTaxable, at('taxable')),
     isTemperatureSensitive: optionalBoolean(row.isTemperatureSensitive, at('temperature sensitive')),
     reorderLevel,
     controlledStatus: controlledRaw ? String(controlledRaw) : null,
-    isActive: boolean(row.isActive, at('active status')),
+    // Derived defaults: a direct POST cannot keep an item inactive or mark a zero-rated item taxable.
+    isTaxable: isTaxableFromVatRate(vatRate),
+    isActive: true,
     vendorNo,
     manufacturerNo,
   };

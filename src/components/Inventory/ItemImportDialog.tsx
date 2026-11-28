@@ -58,9 +58,7 @@ const FIELD_LABEL: Record<ItemImportField, string> = {
   requiresPrescription: 'Requires Prescription',
   isControlledDrug: 'Controlled drug',
   isNarcotic: 'Narcotic',
-  isTaxable: 'Taxable',
   isTemperatureSensitive: 'Temperature sensitive',
-  isActive: 'Active',
   vendorNo: 'Vendor',
   manufacturerNo: 'Manufactured',
 };
@@ -230,7 +228,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
             </Button>
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            <T>Download the sample to see the exact columns (barcode, names, price, VAT, category, unit, reorder level, controlled status, the seven master switches and Active). A blank barcode is replaced by an Item No-based cosmetic code on apply, copied to GTIN; blank text fields become &quot;None&quot;. The &quot;Field mapping&quot; sheet shows which Item Master field and SQL column each column fills. The first sheet is imported; delete its two example rows before using your own items.</T>
+            <T>Download the sample to see the exact columns (barcode, names, price, VAT, category, unit, reorder level and controlled status) — no switch columns are needed. Every imported item is Active; taxable is true only when VAT is 15%, otherwise false. A blank barcode is replaced by an Item No-based cosmetic code on apply, copied to GTIN; blank text fields become &quot;None&quot;. The &quot;Field mapping&quot; sheet shows which Item Master field and SQL column each column fills. The first sheet is imported; delete its two example rows before using your own items.</T>
           </Typography>
           {fileError && <Alert severity="error">{fileError}</Alert>}
 
@@ -357,11 +355,8 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
               <T>Expected columns (names may be in English or Arabic):</T> Barcode{' '}
               <T>(blank gets a generated cosmetic code)</T>, <T>Item No</T>, <T>GTIN</T>,{' '}
               <T>Item Name (English)</T>, <T>Arabic Name</T>, <T>Sale Price</T>, <T>VAT %</T>,{' '}
-              <T>Category</T>, <T>Unit</T>, <T>Reorder Level</T>, <T>Controlled Status</T>,{' '}
-              <T>Requires Batch Tracking</T>, <T>requires ExpiryDate</T>,{' '}
-              <T>requires Serial Number</T>, <T>requiresrescription</T>, <T>isControlledDrug</T>,{' '}
-              <T>isNarcotic</T>, <T>isTaxable</T>, <T>isTemperatureSensitive</T>, <T>Active</T>.{' '}
-              <T>Only English name is required; blank text fields become &quot;None&quot; and blank switch cells keep the existing value.</T>
+              <T>Category</T>, <T>Unit</T>, <T>Reorder Level</T>, <T>Controlled Status</T>.{' '}
+              <T>Only English name is required; blank text fields become &quot;None&quot;. Every imported item is Active and taxable is derived from VAT (15% = taxable, all other rates = non-taxable). Older sheets may still map optional switch columns.</T>
             </Typography>
           )}
         </Stack>
