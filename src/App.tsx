@@ -102,6 +102,7 @@ export default function App() {
           nameAr: row.nameAr,
           nameEn: row.nameEn,
           unit: row.unit,
+          unitId: row.unitId,
           category: row.category,
           categoryId: row.categoryId,
           brandId: row.brandId ?? undefined,

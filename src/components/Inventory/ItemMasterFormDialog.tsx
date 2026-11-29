@@ -43,6 +43,7 @@ import {
   itemMovementTotals, itemNumberOf, itemToForm, validateItemForm, type ItemMasterFormValues,
 } from '../../utils/itemMaster';
 import { activeItemCategories, itemCategoryLabel, itemCategoryOptionLabel } from '../../utils/itemCategories';
+import { matchesUnitText } from '../../utils/units';
 import {
   describePack, formatPackBreakdown, formatUnitPrice, priceForLevel, tabletsPerUnit, PACK_LEVELS,
   PACK_LEVEL_LABEL_PLURAL,
@@ -125,10 +126,10 @@ export default function ItemMasterFormDialog({
     () => brands.filter((brand) => brand.isActive !== false).sort((a, b) => a.brandId - b.brandId),
     [brands]
   );
-  const selectedUnit = unitOptions.find((unit) => {
-    const text = values.unit.trim().toLowerCase();
-    return unit.nameEn.toLowerCase() === text || unit.unitCode.toLowerCase() === text;
-  });
+  // A saved UnitID is authoritative; older rows without one still fall back to text/legacy-code
+  // matching so opening and re-saving them never drops the link silently.
+  const selectedUnit = unitOptions.find((unit) => String(unit.unitId) === values.unitId)
+    ?? unitOptions.find((unit) => matchesUnitText(unit, values.unit));
   const selectedLocation = locationOptions.find((location) => {
     const text = values.location.trim().toLowerCase();
     return location.nameEn.toLowerCase() === text || location.locationCode.toLowerCase() === text;
@@ -136,13 +137,22 @@ export default function ItemMasterFormDialog({
   const selectedBrandId = values.brandId.trim();
   const selectedBrand = brandOptions.find((brand) => String(brand.brandId) === selectedBrandId);
   const brandIsLegacy = !!selectedBrandId && !selectedBrand;
-  const unitSelectValue = selectedUnit?.nameEn ?? values.unit;
+  const unitSelectValue = selectedUnit ? String(selectedUnit.unitId) : values.unit;
   const locationSelectValue = selectedLocation?.nameEn ?? values.location;
   const unitIsLegacy = !selectedUnit && values.unit.trim() !== '';
   const locationIsLegacy = !selectedLocation && values.location.trim() !== '';
 
   function patch<K extends keyof ItemMasterFormValues>(key: K, value: ItemMasterFormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
+  }
+
+  // Selecting a master row stores both the FK and its canonical label; clearing it or picking a
+  // legacy free-text option keeps the text but removes the FK instead of inventing a master row.
+  function selectUnit(value: string) {
+    const unit = unitOptions.find((entry) => String(entry.unitId) === value);
+    setValues((v) => unit
+      ? { ...v, unitId: String(unit.unitId), unit: unit.nameEn }
+      : { ...v, unitId: '', unit: unitIsLegacy && value === v.unit ? v.unit : value });
   }
 
   // Errors appear only after the first save attempt, so a fresh blank form is not covered in red
@@ -516,7 +526,7 @@ export default function ItemMasterFormDialog({
                   labelId="item-unit-master-label"
                   label={tr('Unit')}
                   value={unitSelectValue}
-                  onChange={(e) => patch('unit', String(e.target.value ?? ''))}
+                  onChange={(e) => selectUnit(String(e.target.value ?? ''))}
                 >
                   <MenuItem value=""><em><T>None</T></em></MenuItem>
                   {unitIsLegacy && (
@@ -525,7 +535,9 @@ export default function ItemMasterFormDialog({
                     </MenuItem>
                   )}
                   {unitOptions.map((unit) => (
-                    <MenuItem key={unit.unitId} value={unit.nameEn}>{unit.nameEn}</MenuItem>
+                    <MenuItem key={unit.unitId} value={String(unit.unitId)}>
+                      {unit.nameEn}
+                    </MenuItem>
                   ))}
                 </Select>
                 <FormHelperText>{tr('Linked to dbo.Units')}</FormHelperText>

@@ -53,6 +53,26 @@ describe('item numbering', () => {
   });
 });
 
+describe('item unit link', () => {
+  it('round-trips the dbo.Units id through the Item Master form', () => {
+    const source = item({ unit: 'Bottle (ERP)', unitId: 12 });
+    const values = itemToForm(source);
+    expect(values.unitId).toBe('12');
+    expect(formToItemInput(values)).toMatchObject({ unit: 'Bottle (ERP)', unitId: 12 });
+  });
+
+  it('leaves legacy free text unlinked instead of inventing a master id', () => {
+    const saved = formToItemInput(form({ unit: 'BUTTL', unitId: '' }));
+    expect(saved.unit).toBe('BUTTL');
+    expect(saved.unitId).toBeUndefined();
+  });
+
+  it('drops a stale link when the owner clears the unit select', () => {
+    const saved = formToItemInput(form({ unit: '', unitId: '' }));
+    expect(saved.unitId).toBeUndefined();
+  });
+});
+
 describe('item dosage links', () => {
   it('keeps linked directions and a default that points at one of them', () => {
     const source = item({ dosageIds: ['dos-1', 'dos-2'], defaultDosageId: 'dos-2' });

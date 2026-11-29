@@ -34,6 +34,9 @@ export interface ItemMasterFormValues {
   // resolved from the master on display; only the id is persisted on the item.
   brandId: string;
   unit: string;
+  // Dropdown value as a string so an empty Select is ''. On save it becomes the numeric dbo.Units
+  // link; the free-text label above stays for unlinked/legacy rows.
+  unitId: string;
   basePrice: string;
   costPrice: string; // optional item-level cost, kept as a string for the number input
   vatRate: string; // one of ITEM_VAT_RATES, kept as a string for <Select> value handling
@@ -95,6 +98,7 @@ export const EMPTY_ITEM_FORM: ItemMasterFormValues = {
   categoryId: '',
   brandId: '',
   unit: '',
+  unitId: '',
   basePrice: '',
   costPrice: '',
   vatRate: '0',
@@ -172,6 +176,7 @@ export function itemToForm(item: Item, categories: ItemCategory[] = seedItemCate
     categoryId: linkedCategory ? String(linkedCategory.categoryId) : '',
     brandId: item.brandId ? String(item.brandId) : '',
     unit: item.unit,
+    unitId: item.unitId ? String(item.unitId) : '',
     basePrice: String(item.basePrice),
     costPrice: numberOrBlank(item.costPrice),
     vatRate: String(item.vatRate),
@@ -476,13 +481,16 @@ export function formToItemInput(
   const nupcoCode = normaliseNupcoCode(values.nupcoCode.trim());
   const selectedCategory = categories.find((category) => String(category.categoryId) === values.categoryId);
   const brandId = Number(values.brandId);
+  const unitId = Number(values.unitId);
   return {
     barcode,
     barcodes: barcodes.length > 0 ? barcodes : undefined,
     nameAr: values.nameAr.trim(),
     nameEn: values.nameEn.trim(),
     unit: values.unit.trim(),
-    // The selected master row owns the canonical label; free text remains only for unlinked rows.
+    // The id is the master link; free text stays for unlinked/legacy rows.
+    unitId: Number.isInteger(unitId) && unitId > 0 ? unitId : undefined,
+    // The selected category row owns the canonical label; free text remains only for unlinked rows.
     category: selectedCategory ? itemCategoryLabel(selectedCategory) : values.category.trim(),
     categoryId: selectedCategory?.categoryId,
     brandId: Number.isInteger(brandId) && brandId > 0 ? brandId : undefined,

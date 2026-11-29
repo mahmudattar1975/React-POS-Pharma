@@ -59,23 +59,24 @@ export const seedItemCategories: ItemCategory[] = [
   { categoryId: 47, categoryCode: 'CAT-047', nameAr: 'منتج خدمة البيع بالتجزئة', nameEn: 'Retail Service Product', parentCategoryId: null, isActive: true },
 ];
 
-// Offline fallback for dbo.Units. Ids/codes/names match migration 20261126100000 exactly, so a
-// label chosen while offline is the same one the SQL master will return on the next boot sync.
+// Offline fallback for dbo.Units. Ids, sequential codes and names match the SQL master after
+// migration 20261129120000; legacyCodes mirror dbo.UnitLegacyCodes so an offline till still resolves
+// ERP/free-text labels such as BUTTL to the same row before the boot sync completes.
 export const seedUnits: Unit[] = [
-  { unitId: 1, unitCode: 'BOX', nameAr: 'علبة', nameEn: 'Box', isActive: true },
-  { unitId: 2, unitCode: 'STRIP', nameAr: 'شريط', nameEn: 'Strip', isActive: true },
-  { unitId: 3, unitCode: 'BOTTLE', nameAr: 'زجاجة', nameEn: 'Bottle', isActive: true },
-  { unitId: 4, unitCode: 'VIAL', nameAr: 'أمبولة', nameEn: 'Vial', isActive: true },
-  { unitId: 5, unitCode: 'TIN', nameAr: 'علبة معدنية', nameEn: 'Tin', isActive: true },
-  { unitId: 6, unitCode: 'CARTON', nameAr: 'كرتونة', nameEn: 'Carton', isActive: true },
-  { unitId: 7, unitCode: 'TABLET', nameAr: 'حبة', nameEn: 'Tablet', isActive: true },
-  { unitId: 8, unitCode: 'CAPSULE', nameAr: 'كبسولة', nameEn: 'Capsule', isActive: true },
-  { unitId: 9, unitCode: 'PACK', nameAr: 'عبوة', nameEn: 'Pack', isActive: true },
-  { unitId: 10, unitCode: 'PIECE', nameAr: 'قطعة', nameEn: 'Piece', isActive: true },
-  { unitId: 11, unitCode: 'SACHET', nameAr: 'كيس', nameEn: 'Sachet', isActive: true },
-  { unitId: 12, unitCode: 'BUTTL', nameAr: 'زجاجة (نظام XPH)', nameEn: 'Bottle (ERP)', isActive: true },
-  { unitId: 13, unitCode: 'UNIT', nameAr: 'وحدة', nameEn: 'Unit', isActive: true },
-  { unitId: 14, unitCode: 'ML', nameAr: 'مل', nameEn: 'ml', isActive: true },
+  { unitId: 1, unitCode: 'UNT-001', nameAr: 'علبة', nameEn: 'Box', legacyCodes: ['BOX'], isActive: true },
+  { unitId: 2, unitCode: 'UNT-002', nameAr: 'شريط', nameEn: 'Strip', legacyCodes: ['STRIP'], isActive: true },
+  { unitId: 3, unitCode: 'UNT-003', nameAr: 'زجاجة', nameEn: 'Bottle', legacyCodes: ['BOTTLE'], isActive: true },
+  { unitId: 4, unitCode: 'UNT-004', nameAr: 'أمبولة', nameEn: 'Vial', legacyCodes: ['VIAL'], isActive: true },
+  { unitId: 5, unitCode: 'UNT-005', nameAr: 'علبة معدنية', nameEn: 'Tin', legacyCodes: ['TIN'], isActive: true },
+  { unitId: 6, unitCode: 'UNT-006', nameAr: 'كرتونة', nameEn: 'Carton', legacyCodes: ['CARTON'], isActive: true },
+  { unitId: 7, unitCode: 'UNT-007', nameAr: 'حبة', nameEn: 'Tablet', legacyCodes: ['TABLET'], isActive: true },
+  { unitId: 8, unitCode: 'UNT-008', nameAr: 'كبسولة', nameEn: 'Capsule', legacyCodes: ['CAPSULE'], isActive: true },
+  { unitId: 9, unitCode: 'UNT-009', nameAr: 'عبوة', nameEn: 'Pack', legacyCodes: ['PACK'], isActive: true },
+  { unitId: 10, unitCode: 'UNT-010', nameAr: 'قطعة', nameEn: 'Piece', legacyCodes: ['PIECE'], isActive: true },
+  { unitId: 11, unitCode: 'UNT-011', nameAr: 'كيس', nameEn: 'Sachet', legacyCodes: ['SACHET'], isActive: true },
+  { unitId: 12, unitCode: 'UNT-012', nameAr: 'زجاجة (نظام XPH)', nameEn: 'Bottle (ERP)', legacyCodes: ['BUTTL'], isActive: true },
+  { unitId: 13, unitCode: 'UNT-013', nameAr: 'وحدة', nameEn: 'Unit', legacyCodes: ['UNIT'], isActive: true },
+  { unitId: 14, unitCode: 'UNT-014', nameAr: 'مل', nameEn: 'ml', legacyCodes: ['ML'], isActive: true },
 ];
 
 // Offline fallback for the new dbo.Locations master. Deterministic ids/codes keep every branch on

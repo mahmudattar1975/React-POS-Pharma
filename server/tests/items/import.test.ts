@@ -157,4 +157,13 @@ describe('item import server validation', () => {
   it('rejects a malformed Categories id before any write', () => {
     expect(() => validateItemImportBody({ items: [row({ categoryId: 'CAT-008' })] })).toThrow(/category id/i);
   });
+
+  it('accepts a positive Units id', () => {
+    const result = validateItemImportBody({ items: [row({ unitId: 12, unit: 'BUTTL' })] });
+    expect(result.items[0].unitId).toBe(12);
+  });
+
+  it('rejects a malformed Units id before any write', () => {
+    expect(() => validateItemImportBody({ items: [row({ unitId: 'UNT-012' })] })).toThrow(/unit id/i);
+  });
 });

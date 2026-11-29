@@ -314,18 +314,32 @@ model Brand {
   @@map("BrandMaster")
 }
 
-// Unit-of-measure master. Seeded with the unit codes/names already present in the POS catalogue so
-// items.unit can be backfilled to unitId without changing what cashiers see on screen.
+// Unit-of-measure master. Seeded codes follow the same sequential rule as Categories (UNT-001..),
+// while legacy POS/ERP codes such as BUTTL stay valid through UnitLegacyCode for existing free-text
+// items.unit values and imported sheets.
 model Unit {
-  unitId   Int     @id @default(autoincrement()) @map("UnitID")
-  unitCode String  @unique @map("UnitCode") @db.NVarChar(50)
-  nameAr   String  @map("UnitNameAr") @db.NVarChar(150)
-  nameEn   String  @map("UnitNameEn") @db.NVarChar(150)
-  isActive Boolean @default(true) @map("IsActive")
-  items    Item[]
+  unitId      Int               @id @default(autoincrement()) @map("UnitID")
+  unitCode    String            @unique @map("UnitCode") @db.NVarChar(50)
+  nameAr      String            @map("UnitNameAr") @db.NVarChar(150)
+  nameEn      String            @map("UnitNameEn") @db.NVarChar(150)
+  isActive    Boolean           @default(true) @map("IsActive")
+  items       Item[]
+  legacyCodes UnitLegacyCode[]
 
   @@index([isActive])
   @@map("Units")
+}
+
+// Old UnitCode values kept as aliases after the sequential-code migration. Items still store their
+// free-text label, so an ERP row carrying BUTTL must keep resolving to the same UnitID.
+model UnitLegacyCode {
+  id         Int    @id @default(autoincrement()) @map("UnitLegacyCodeID")
+  unitId     Int    @map("UnitID")
+  legacyCode String @unique @map("LegacyCode") @db.NVarChar(50)
+  unit       Unit   @relation(fields: [unitId], references: [unitId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([unitId])
+  @@map("UnitLegacyCodes")
 }
 
 // Shelf/store location master for the Item Master dropdown. Item.location stays an app-level text

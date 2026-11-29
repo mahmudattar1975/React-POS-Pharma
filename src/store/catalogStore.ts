@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { tenantJSONStorage } from '../utils/tenantStorage';
 import type { Item, Batch, Offer, ControlledStatus, PackLevel, PackConfig } from '../types/catalog';
-import { seedItems, seedBatches, seedOffers } from '../utils/seedData';
+import { seedItems, seedBatches, seedOffers, seedUnits } from '../utils/seedData';
+import { findUnitByText } from '../utils/units';
 import type { ErpItem, ErpBatch } from '../api/erpApi';
 import { computeCostPrice } from '../utils/pricing';
 import { tabletsPerBox, tabletsPerUnit } from '../utils/packUnits';
@@ -600,6 +601,9 @@ export const useCatalogStore = create<CatalogState>()(
             nameAr: row.nameAr,
             nameEn: row.nameEn,
             unit: row.unit,
+            // A SQL unit link is authoritative; null means the row predates the resolver, so keep
+            // any link this terminal already has instead of dropping it.
+            ...(row.unitId != null ? { unitId: row.unitId } : {}),
             category: row.category,
             categoryId: row.categoryId,
             basePrice: row.basePrice,
@@ -717,6 +721,9 @@ export const useCatalogStore = create<CatalogState>()(
           nameAr: erpItem.nameAr,
           nameEn: erpItem.nameEn,
           unit: erpItem.unit,
+          // XPH sends free text (e.g. BUTTL); resolve it through the offline unit master so a scan
+          // carries the same FK the SQL import will store. Keep a manually chosen link otherwise.
+          unitId: findUnitByText(seedUnits, erpItem.unit)?.unitId ?? existing?.unitId,
           category: 'XPH',
           // No item-level price on FcodStock (confirmed via server/src/erp/README.md's research) -
           // real pricing is per batch. This falls back to 0 only when an item has genuinely no

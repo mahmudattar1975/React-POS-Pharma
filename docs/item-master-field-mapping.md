@@ -96,7 +96,7 @@ returns `itemNo` and `gtin` so every terminal adopts the same generated identity
 | Table | Purpose | Seed |
 | --- | --- | --- |
 | `BrandMaster` | Brand lookup for `brandId` | 131 approved brands (`BR-0001..BR-0131`); fields `BrandID`, `BrandCode`, `BrandNameEn`, `BrandNameAr`, `ManufacturerID`, `CountryOfOrigin`, `IsActive` |
-| `Units` | Unit of measure for `unitId` and the Item Master dropdown | 14 deterministic rows, including ERP code `BUTTL` |
+| `Units` | Unit of measure for `unitId` and the Item Master dropdown | 14 deterministic rows (`UNT-001..UNT-014`); old codes such as `BUTTL` stay valid in `UnitLegacyCodes` |
 | `Locations` | Shelf/store location for the Item Master dropdown | 17 deterministic rows (`A-01..A-12`, `B-01..B-04`, `Main Shelf`) |
 | `Manufacturers` | Company master; `CompanyNo` is `Item.manufacturerNo` | 5 rows from `seedData.ts`'s `seedManufacturers` |
 | `CustVendor` (renamed from `Vendors` in migration 12) | FCODCSVN-style party master; `VendorNo` is `Item.vendorNo` | 6 rows (3 suppliers + 3 business customers) from `seedData.ts`'s `seedVendors` |
@@ -110,7 +110,13 @@ known maker stay unlinked. Its `CountryOfOrigin` is brand-level metadata, separa
 
 The four lookup masters above are maintained on the **Masters** tab inside `/items`: add, edit and
 activate/disable rows, but never delete them, because existing items refer to the rows by id or
-label. Codes are assigned once by the SQL master APIs and stay read-only on edit.
+label. Codes are assigned once by the SQL master APIs and stay read-only on edit. `Units.UnitCode`
+now follows the same rule as `Categories.CategoryCode`: the seeded rows use `UNT-001..UNT-014` and
+the next added row is `UNT-015`. `UnitLegacyCodes` preserves `BOX`, `BUTTL` and the other previous
+codes, so existing free-text `items.unit` values and ERP imports still resolve to the same row.
+Item Master saves the chosen `UnitID` on the item while keeping `items.unit` as the human-readable
+POS label; Excel imports resolve their unit text (current code, either name, or a legacy alias) to
+the same FK before writing, and boot sync carries that link to every terminal.
 
 `Manufacturers.ManufacturerID` equals `CompanyNo` for the seeded rows so backfill from the frontend
 numeric key is deterministic. `CustVendor.TypeFlag` follows the existing party convention: `1`

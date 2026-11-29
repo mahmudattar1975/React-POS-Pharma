@@ -47,6 +47,9 @@ export interface ItemImportInput {
   nameEn: string;
   nameAr: string;
   unit: string;
+  // Optional link to dbo.Units. When absent the route resolves the free-text unit by current code,
+  // bilingual name or legacy alias; a blank cell leaves unmatched rows unlinked.
+  unitId?: number;
   category: string;
   // Optional link to dbo.Categories. Blank Excel cells leave an existing link untouched.
   categoryId?: number;
@@ -151,6 +154,15 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   const unit = text(row.unit, at('unit'), 100);
   const category = text(row.category, at('category'), 100);
 
+  const rawUnitId = row.unitId;
+  let unitId: number | undefined;
+  if (rawUnitId !== undefined && rawUnitId !== null && rawUnitId !== '') {
+    if (typeof rawUnitId !== 'number' || !Number.isInteger(rawUnitId) || rawUnitId <= 0) {
+      throw new Error(`${at('unit id')} must be a positive whole number.`);
+    }
+    unitId = rawUnitId;
+  }
+
   const rawCategoryId = row.categoryId;
   let categoryId: number | undefined;
   if (rawCategoryId !== undefined && rawCategoryId !== null && rawCategoryId !== '') {
@@ -199,6 +211,7 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     nameEn,
     nameAr,
     unit,
+    unitId,
     category,
     categoryId,
     basePrice: Math.round((basePrice + Number.EPSILON) * 1000) / 1000,

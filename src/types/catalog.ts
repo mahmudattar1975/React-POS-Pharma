@@ -44,6 +44,10 @@ export interface Item {
   nameAr: string;
   nameEn: string;
   unit: string; // Box, Strip, Bottle, ...
+  // Stable link to dbo.Units. `unit` above remains the free-text label printed on receipts and
+  // carried by legacy ERP rows; this id is the master link used for reporting. Undefined/null means
+  // the item predates the master or its text has no matching unit row yet.
+  unitId?: number | null;
   // Optional nested-pack ladder. When set, Batch.qtyOnHand is counted in TABLETS and basePrice is
   // the BOX price; strip/tablet prices are derived (box price ÷ how many fit in a box). Items
   // without it keep their existing single-unit behaviour, so old catalogs and ERP rows are untouched.

@@ -7,6 +7,7 @@ import { dotnetPos } from '../db/dotnetPosPrisma.js';
 import { barcodeKey, ITEM_IMPORT_NONE, validateItemImportBody, type ItemImportInput } from '../items/import.js';
 import { assignAutoImportCodes, AutoCodeConflict } from '../items/autoCodes.js';
 import { resolveImportMasters, rollbackImportMasters, type ImportMasterSnapshot } from '../items/masters.js';
+import { resolveImportUnits } from '../items/units.js';
 
 // Excel → item master. The browser owns file parsing and the review screen, but this endpoint is the
 // only writer: it validates again, then upserts by barcode into BOTH catalogues -
@@ -25,6 +26,7 @@ interface AppRow {
   nameAr: string;
   nameEn: string;
   unit: string;
+  unitId: number | null;
   category: string;
   categoryId: number | null;
   basePrice: number;
@@ -156,7 +158,7 @@ itemsRouter.get('/', async (_req, res) => {
     const rows = await prisma.item.findMany({
       orderBy: { nameEn: 'asc' },
       select: {
-        id: true, barcode: true, itemNo: true, gtin: true, nameAr: true, nameEn: true, unit: true, category: true,
+        id: true, barcode: true, itemNo: true, gtin: true, nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
         categoryId: true, brandId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
         requiresBatchTracking: true, requiresExpiryDate: true, reorderLevel: true,
         requiresPrescription: true, isControlledDrug: true, isTaxable: true,
@@ -177,6 +179,7 @@ itemsRouter.get('/', async (_req, res) => {
         nameAr: row.nameAr,
         nameEn: row.nameEn,
         unit: row.unit,
+        unitId: row.unitId,
         category: row.category,
         categoryId: row.categoryId,
         brandId: row.brandId,
@@ -278,6 +281,11 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       input.manufacturerNo = masters.manufacturers.get(manufacturerKey) ?? input.manufacturerNo;
     }
 
+    // The sheet carries unit text, not an id. Resolve each distinct label once so BOX, UNT-001 and
+    // the legacy BUTTL alias all land on the same master row; an explicit Item Master id wins but is
+    // validated here before any item write.
+    const units = await resolveImportUnits(prisma, inputs);
+
     // Only SQL can pick a free Item No / cosmetic barcode; the browser preview stays blank instead
     // of inventing a code another branch might already own.
     await assignAutoImportCodes(prisma, dotnetPos, inputs);
@@ -291,7 +299,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           where: { barcode: { in: chunk } },
           select: {
             id: true, barcode: true, itemNo: true, gtin: true,
-            nameAr: true, nameEn: true, unit: true, category: true,
+            nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
             categoryId: true, basePrice: true, vatRate: true, controlledStatus: true,
             requiresBatchTracking: true, requiresExpiryDate: true, requiresSerialNumber: true,
             requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
@@ -380,10 +388,14 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
         const category = row.categoryId !== undefined
           ? categoryLabels.get(row.categoryId) ?? row.category
           : row.category;
+        const unitId = row.unitId ?? units.byText.get(row.unit.trim().toLowerCase());
         const data = {
           nameAr: row.nameAr,
           nameEn: row.nameEn,
           unit: row.unit,
+          // Unmatched free text clears a stale link instead of leaving an item pointing at a unit
+          // that no longer matches what the cashier sees.
+          unitId: unitId ?? null,
           category,
           // A blank cell keeps an existing link; a supplied id replaces it. Creates leave it null.
           ...(row.categoryId !== undefined ? { categoryId: row.categoryId } : {}),
@@ -494,7 +506,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
               where: { id: snapshot.id },
               data: {
                 barcode: b.barcode, itemNo: b.itemNo, gtin: b.gtin,
-                nameAr: b.nameAr, nameEn: b.nameEn, unit: b.unit,
+                nameAr: b.nameAr, nameEn: b.nameEn, unit: b.unit, unitId: b.unitId,
                 category: b.category, categoryId: b.categoryId, basePrice: b.basePrice, vatRate: b.vatRate,
                 controlledStatus: b.controlledStatus ?? undefined, requiresBatchTracking: b.requiresBatchTracking,
                 requiresExpiryDate: b.requiresExpiryDate, requiresSerialNumber: b.requiresSerialNumber,
@@ -534,6 +546,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
         nameAr: row.nameAr,
         nameEn: row.nameEn,
         unit: row.unit,
+        unitId: row.unitId ?? units.byText.get(row.unit.trim().toLowerCase()) ?? null,
         category: row.categoryId !== undefined
           ? categoryLabels.get(row.categoryId) ?? row.category
           : row.category,

@@ -193,6 +193,9 @@ export interface ItemImportPayloadRow {
   nameEn: string;
   nameAr: string;
   unit: string;
+  // Optional dbo.Units link. Imported sheets carry text only, so the server resolves it to this id
+  // using the current code, bilingual name and legacy aliases before writing dbo.items.
+  unitId?: number | null;
   category: string;
   // Resolved from the Categories column; the canonical English name is written to `category`.
   categoryId?: number;

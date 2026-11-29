@@ -3,16 +3,38 @@ import { requireAdmin } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
 import { masterErrorResponse, nextMasterCode, parseMasterId, parseMasterWrite } from './masterHelpers.js';
 
-// Shared unit-of-measure master for every branch. The Item Master links to UnitNameEn while
-// items.unitId remains a SQL-side FK for reporting, so this is lookup data plus masters-screen writes.
+// Shared unit-of-measure master for every branch. Codes follow Categories' sequential rule
+// (UNT-001..); dbo.UnitLegacyCodes keeps old ERP codes such as BUTTL resolvable for free-text items.
+// The Item Master stores UnitID on each item while keeping UnitNameEn in items.unit for POS labels.
 export const unitsRouter = Router();
 
-const FIELDS = { unitId: true, unitCode: true, nameAr: true, nameEn: true, isActive: true } as const;
+const FIELDS = {
+  unitId: true,
+  unitCode: true,
+  nameAr: true,
+  nameEn: true,
+  isActive: true,
+  legacyCodes: { select: { legacyCode: true }, orderBy: { legacyCode: 'asc' } },
+} as const;
+
+interface UnitRow {
+  unitId: number;
+  unitCode: string;
+  nameAr: string;
+  nameEn: string;
+  isActive: boolean;
+  legacyCodes: Array<{ legacyCode: string }>;
+}
+
+function toUnitDto(row: UnitRow) {
+  const { legacyCodes, ...unit } = row;
+  return { ...unit, legacyCodes: legacyCodes.map((entry) => entry.legacyCode) };
+}
 
 unitsRouter.get('/', async (_req, res) => {
   try {
     const rows = await prisma.unit.findMany({ orderBy: { unitId: 'asc' }, select: FIELDS });
-    res.json({ units: rows });
+    res.json({ units: rows.map(toUnitDto) });
   } catch (err) {
     masterErrorResponse(res, err);
   }
@@ -32,7 +54,7 @@ unitsRouter.post('/', requireAdmin, async (req, res) => {
       },
       select: FIELDS,
     });
-    res.status(201).json({ unit: row });
+    res.status(201).json({ unit: toUnitDto(row) });
   } catch (err) {
     masterErrorResponse(res, err);
   }
@@ -51,7 +73,7 @@ unitsRouter.patch('/:id', requireAdmin, async (req, res) => {
       },
       select: FIELDS,
     });
-    res.json({ unit: row });
+    res.json({ unit: toUnitDto(row) });
   } catch (err) {
     masterErrorResponse(res, err);
   }
