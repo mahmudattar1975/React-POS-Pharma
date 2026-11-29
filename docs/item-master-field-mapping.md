@@ -26,7 +26,7 @@ Target: the Pharmacy-App item master table `[dbo].[items]` (Prisma model `Item` 
 | DosageForm | الشكل الدوائي | `dosageForm` | **new** | Tablet / Capsule / Syrup / … (distinct from `dosageIds` links). |
 | RouteOfAdministration | طريقة الاستخدام | `routeOfAdministration` | **new** | Oral / Topical / Injection. |
 | ManufacturerID | الشركة المصنعة | `manufacturerId` | **new** | FK → `Manufacturers(ManufacturerID)`. Same link as `manufacturerNo`; kept in sync by a DB trigger. |
-| — (frontend key) | رقم الشركة المصنعة | `manufacturerNo` | **new** | Stable `Manufacturer.CompanyNo` text key used by the existing UI/form. Authoritative when the pair disagrees. |
+| — (frontend key) | كود الشركة المصنعة | `manufacturerNo` | **new** | Stable `Manufacturer.ManufacturerCode` text key (`MN001`…) used by the existing UI/form. Authoritative when the pair disagrees. |
 | — (requested master) | المورد المفضل | `vendorId` | **new** | FK → `CustVendor(VendorID)` (renamed from `Vendors`). Same link as `vendorNo`; kept in sync by a DB trigger. |
 | — (frontend key) | رقم المورد | `vendorNo` | **new** | Stable `Vendor.vendorNo` text key used by the existing UI/form. Authoritative when the pair disagrees. |
 | CountryOfOrigin | بلد المنشأ | `countryOfOrigin` | **new** | |
@@ -82,7 +82,7 @@ instead of leaving gaps:
   `15` (stored as `0.15`), otherwise `false`, including blank VAT. A posted `Active` or `isTaxable`
   value cannot override this rule; other switch columns from older sheets are still accepted.
 - **Unknown Vendor / Manufactured values** are added to `CustVendor` (type 1, both name columns from
-  the sheet, empty phone) and `Manufacturers` (new stable `CompanyNo`) before the item write. The
+  the sheet, empty phone) and `Manufacturers` (new stable `MN001`-style `ManufacturerCode`) before the item write. The
   item stores the returned stable key so the DB trigger can fill `vendorId` / `manufacturerId`.
   Created masters are snapshotted and removed if any later item write fails, so a failed import
   leaves no orphan master rows. The response includes `mastersCreated` counts for information.
@@ -98,7 +98,7 @@ returns `itemNo` and `gtin` so every terminal adopts the same generated identity
 | `BrandMaster` | Brand lookup for `brandId` | 131 approved brands (`BR-0001..BR-0131`); fields `BrandID`, `BrandCode`, `BrandNameEn`, `BrandNameAr`, `ManufacturerID`, `CountryOfOrigin`, `IsActive` |
 | `Units` | Unit of measure for `unitId` and the Item Master dropdown | 14 deterministic rows (`UNT-001..UNT-014`); old codes such as `BUTTL` stay valid in `UnitLegacyCodes` |
 | `Locations` | Shelf/store location for the Item Master dropdown | 17 deterministic rows (`A-01..A-12`, `B-01..B-04`, `Main Shelf`) |
-| `Manufacturers` | Company master; `CompanyNo` is `Item.manufacturerNo` | 5 rows from `seedData.ts`'s `seedManufacturers` |
+| `Manufacturers` | Company master; `ManufacturerCode` (`MN001`…) is `Item.manufacturerNo` | 5 rows from `seedData.ts`'s `seedManufacturers` |
 | `CustVendor` (renamed from `Vendors` in migration 12) | FCODCSVN-style party master; `VendorNo` is `Item.vendorNo` | 6 rows (3 suppliers + 3 business customers) from `seedData.ts`'s `seedVendors` |
 | `Categories` (renamed from `ItemCategories` in migration 7) | Three-level hierarchy | 28 mains (3 relabelled to the requested names, IDs/codes unchanged) + 11 subcategories (32-42) |
 
@@ -118,17 +118,20 @@ Item Master saves the chosen `UnitID` on the item while keeping `items.unit` as 
 POS label; Excel imports resolve their unit text (current code, either name, or a legacy alias) to
 the same FK before writing, and boot sync carries that link to every terminal.
 
-`Manufacturers.ManufacturerID` equals `CompanyNo` for the seeded rows so backfill from the frontend
-numeric key is deterministic. `CustVendor.TypeFlag` follows the existing party convention: `1`
-supplier, `2` business customer; both can be referenced by `Item.vendorNo`, matching the current
-form's list.
+`Manufacturers.ManufacturerCode` follows the same deterministic rule: the seeded rows use
+`MN001..MN005` and the next added row is `MN006`. `CompanyNo` is removed; its numeric values remain
+in `dbo.ManufacturerLegacyCodes`, so an item or Excel cell that still says `3` resolves to `MN003`
+rather than creating a second company. The migration rewrites `items.manufacturerNo` to the canonical
+code, and the importer keeps new numeric-only cells as aliases on the row it creates.
+`CustVendor.TypeFlag` follows the existing party convention: `1` supplier, `2` business customer;
+both can be referenced by `Item.vendorNo`, matching the current form's list.
 
 An `AFTER INSERT, UPDATE` trigger on `dbo.items` (`items_sync_master_keys`) keeps the two
 representations of each link together. It matches `vendorNo` against `CustVendor.VendorNo` and
-`manufacturerNo` against `Manufacturers.CompanyNo`; the text key wins when both sides are present
-but disagree, an unmatched/non-numeric text key clears the numeric FK, and a numeric-only write is
-filled from the master table. Text keys are trimmed. A legacy text value with no master row keeps
-working exactly as before, with a `NULL` FK.
+`manufacturerNo` against `Manufacturers.ManufacturerCode` (or a preserved legacy alias); the text
+key wins when both sides are present but disagree, an unmatched text key clears the numeric FK, and
+a code-only write is filled from the master table. Text keys are trimmed. A legacy text value with
+no master row keeps working exactly as before, with a `NULL` FK.
 
 The requested hierarchy reuses exact matches `CAT-001..004` (Medicines, Medical Supplies, Diapers,
 Cosmetics). To avoid duplicate concepts, the three near-matching approved mains are **relabelled, not
@@ -167,6 +170,12 @@ without a second set of near-identical mains.
     resolves the new table name.
 13. `20261127120000_reorder_item_boolean_columns` — re-adds all nine `BIT` columns on `dbo.items` so
     they are physically last, restoring values/defaults and the `isActive` index. No data is lost.
+14. `20261129120000_sequential_unit_codes` — renames seeded `Units.UnitCode` values to
+    `UNT-001..UNT-014` and preserves the old ERP codes in `dbo.UnitLegacyCodes`.
+15. `20261129130000_sequential_manufacturer_codes` — replaces `Manufacturers.CompanyNo` with the text
+    `ManufacturerCode` (`MN001..MN005` for the seeded rows), preserves numeric keys in
+    `dbo.ManufacturerLegacyCodes`, rewrites `items.manufacturerNo`, and recreates the sync trigger.
+    Steps 14 and 15 are staged here but are applied only when the owner runs `prisma migrate deploy`.
 
 Each migration is idempotent (`COL_LENGTH`, `OBJECT_ID`, `sys.indexes`, `sys.foreign_keys` guards),
 wrapped in a transaction, and uses `NO ACTION` referential actions. No data is deleted; unmatched

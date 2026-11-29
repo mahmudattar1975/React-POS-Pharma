@@ -212,9 +212,10 @@ model Item {
   category      String @db.NVarChar(100)
   brandId       Int?
   itemType      String? @db.NVarChar(50)
-  // Manufacturer: the company number the frontend stores and the matching FK are the SAME link.
-  // The dbo.items trigger keeps them in sync: the text key wins, an unmatched key clears the FK,
-  // and a numeric-only write is filled from Manufacturers.CompanyNo.
+  // Manufacturer: the sequential text code the frontend stores and the matching FK are the SAME link.
+  // The dbo.items trigger keeps them in sync: the text key wins (current MN001-style code or a
+  // preserved legacy numeric alias), an unmatched key clears the FK, and a code-only write is filled
+  // from Manufacturers.ManufacturerCode.
   manufacturerId Int?
   manufacturerNo String? @db.NVarChar(50)
   // Preferred vendor: same invariant (CustVendor.VendorNo is the stable key, VendorID the FK).
@@ -356,22 +357,37 @@ model Location {
   @@map("Locations")
 }
 
-// Manufacturer / company master. Mirrors src/types/manufacturer.ts: CompanyNo is the stable number
-// stored in Item.manufacturerNo, so renaming a company never breaks the item link. The five seeded
-// rows come from src/utils/seedData.ts's seedManufacturers.
+// Manufacturer / company master. Mirrors src/types/manufacturer.ts: ManufacturerCode is the stable
+// MN001-style text key stored in Item.manufacturerNo, so renaming a company never breaks the item
+// link. The five seeded rows come from src/utils/seedData.ts's seedManufacturers; old numeric keys
+// remain resolvable through ManufacturerLegacyCode.
 model Manufacturer {
-  manufacturerId Int     @id @default(autoincrement()) @map("ManufacturerID")
-  companyNo      Int     @unique @map("CompanyNo")
-  nameAr         String  @map("ManufacturerNameAr") @db.NVarChar(150)
-  nameEn         String  @map("ManufacturerNameEn") @db.NVarChar(150)
-  details        String? @map("Details") @db.NVarChar(2000)
-  isActive       Boolean @default(true) @map("IsActive")
-  updatedAt      DateTime? @map("UpdatedAt")
-  items          Item[]
-  brands         Brand[]
+  manufacturerId   Int                     @id @default(autoincrement()) @map("ManufacturerID")
+  manufacturerCode String                  @unique @map("ManufacturerCode") @db.NVarChar(50)
+  nameAr           String                  @map("ManufacturerNameAr") @db.NVarChar(150)
+  nameEn           String                  @map("ManufacturerNameEn") @db.NVarChar(150)
+  details          String?                 @map("Details") @db.NVarChar(2000)
+  isActive         Boolean                 @default(true) @map("IsActive")
+  updatedAt        DateTime?               @map("UpdatedAt")
+  items            Item[]
+  brands           Brand[]
+  legacyCodes      ManufacturerLegacyCode[]
 
   @@index([isActive])
   @@map("Manufacturers")
+}
+
+// Old numeric CompanyNo values kept as aliases after the sequential-code migration. Imports and
+// items written before the rename may still carry "3"; they must resolve to MN003 rather than create
+// a duplicate company.
+model ManufacturerLegacyCode {
+  id             Int          @id @default(autoincrement()) @map("ManufacturerLegacyCodeID")
+  manufacturerId Int          @map("ManufacturerID")
+  legacyCode     String       @unique @map("LegacyCode") @db.NVarChar(50)
+  manufacturer   Manufacturer @relation(fields: [manufacturerId], references: [manufacturerId], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([manufacturerId])
+  @@map("ManufacturerLegacyCodes")
 }
 
 // Purchasing party master (FCODCSVN-style). Mirrors src/types/purchasing.ts's Vendor: vendors

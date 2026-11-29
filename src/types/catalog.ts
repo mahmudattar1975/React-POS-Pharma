@@ -93,7 +93,7 @@ export interface Item {
   registrationNo?: string; // SFDA / drug registration number ("رقم التسجيل")
   customsNo?: string; // customs tariff number ("الرقم الجمركي")
   scientificName?: string; // active ingredient ("المادة العلمية")
-  manufacturerNo?: string; // manufacturer / company number ("رقم الشركة المصنعة")
+  manufacturerNo?: string; // Manufacturer.ManufacturerCode ("MN001") or a preserved legacy numeric key
   vendorNo?: string; // preferred vendor number - matches Vendor.vendorNo in types/purchasing.ts
   // Dosage instructions (DOS/SIG) that suit this product, from the shared library in
   // types/dosage.ts. The item can link several (e.g. a 5-day and a 3-day course) and mark one as

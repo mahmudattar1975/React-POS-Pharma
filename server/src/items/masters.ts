@@ -2,6 +2,7 @@
 // row when the value is not known yet. The item import endpoint is the only writer; a created master
 // is snapshotted so a later failure in either catalogue rolls it back with the item rows.
 import type { ItemImportInput } from './import.js';
+import { nextMasterCode } from '../routes/masterHelpers.js';
 
 type Database = typeof import('../db/prisma.js')['prisma'];
 
@@ -19,9 +20,10 @@ interface VendorMasterRow {
 
 interface ManufacturerMasterRow {
   manufacturerId: number;
-  companyNo: number;
+  manufacturerCode: string;
   nameEn: string;
   nameAr: string;
+  legacyCodes?: Array<{ legacyCode: string }>;
 }
 
 export interface ResolvedImportMasters {
@@ -34,6 +36,14 @@ export interface ResolvedImportMasters {
 }
 
 const VENDOR_NO_PREFIX = 'VEN-';
+const MANUFACTURER_CODE_PREFIX = 'MN';
+const MANUFACTURER_CODE_WIDTH = 3;
+const manufacturerSelect = {
+  manufacturerId: true,
+  manufacturerCode: true,
+  nameEn: true,
+  nameAr: true,
+} as const;
 const textKey = (value: string) => value.trim().toLowerCase();
 const isUniqueConflict = (err: unknown): boolean =>
   !!err && typeof err === 'object' && 'code' in err && (err as { code?: unknown }).code === 'P2002';
@@ -53,7 +63,8 @@ function distinct(values: Array<string | undefined>): string[] {
 }
 
 // Name matches keep an existing master from being duplicated when the sheet carries a label instead
-// of a number. A stable-key match wins, so "VEN-000001" always resolves to that exact vendor row.
+// of a code. A stable-key match wins, so "MN003" always resolves to that exact manufacturer. Old
+// numeric cells such as "3" resolve through ManufacturerLegacyCodes to the same row.
 function vendorMaps(rows: VendorMasterRow[]): { byName: Map<string, string>; byKey: Map<string, string> } {
   const byName = new Map<string, string>();
   const byKey = new Map<string, string>();
@@ -65,16 +76,22 @@ function vendorMaps(rows: VendorMasterRow[]): { byName: Map<string, string>; byK
   return { byName, byKey };
 }
 
-function manufacturerMaps(rows: ManufacturerMasterRow[]): { byName: Map<string, string>; byKey: Map<string, string> } {
+function manufacturerMaps(rows: ManufacturerMasterRow[]): {
+  byName: Map<string, string>;
+  byKey: Map<string, string>;
+  byLegacy: Map<string, string>;
+} {
   const byName = new Map<string, string>();
   const byKey = new Map<string, string>();
+  const byLegacy = new Map<string, string>();
   for (const row of rows) {
-    const company = String(row.companyNo);
-    byName.set(textKey(row.nameEn), company);
-    byName.set(textKey(row.nameAr), company);
+    const code = row.manufacturerCode.trim().toUpperCase();
+    byName.set(textKey(row.nameEn), code);
+    byName.set(textKey(row.nameAr), code);
+    byKey.set(textKey(code), code);
+    for (const alias of row.legacyCodes ?? []) byLegacy.set(textKey(alias.legacyCode), code);
   }
-  for (const row of rows) byKey.set(textKey(String(row.companyNo)), String(row.companyNo));
-  return { byName, byKey };
+  return { byName, byKey, byLegacy };
 }
 
 async function nextVendorNo(db: Database): Promise<string> {
@@ -95,10 +112,14 @@ async function vendorByKey(db: Database, vendorNo: string): Promise<VendorMaster
   });
 }
 
-async function manufacturerByCompanyNo(db: Database, companyNo: number): Promise<ManufacturerMasterRow | null> {
+async function manufacturerByCode(db: Database, manufacturerCode: string): Promise<ManufacturerMasterRow | null> {
+  return db.manufacturer.findFirst({ where: { manufacturerCode }, select: manufacturerSelect });
+}
+
+async function manufacturerByLegacyCode(db: Database, legacyCode: string): Promise<ManufacturerMasterRow | null> {
   return db.manufacturer.findFirst({
-    where: { companyNo },
-    select: { manufacturerId: true, companyNo: true, nameEn: true, nameAr: true },
+    where: { legacyCodes: { some: { legacyCode } } },
+    select: manufacturerSelect,
   });
 }
 
@@ -159,54 +180,60 @@ export async function resolveImportMasters(
   }
 
   if (manufacturerValues.length > 0) {
-    const numericValues = manufacturerValues
-      .map((value) => Number(value))
-      .filter((value) => Number.isInteger(value) && value > 0 && value <= 2_147_483_647);
     const found = await db.manufacturer.findMany({
-      where: {
-        OR: [
-          ...numericValues.map((companyNo) => ({ companyNo })),
-          ...manufacturerValues.flatMap((value) => [{ nameEn: value }, { nameAr: value }]),
-        ],
+      orderBy: { manufacturerId: 'asc' },
+      select: {
+        ...manufacturerSelect,
+        legacyCodes: { select: { legacyCode: true }, orderBy: { legacyCode: 'asc' } },
       },
-      select: { manufacturerId: true, companyNo: true, nameEn: true, nameAr: true },
     });
-    const { byName, byKey } = manufacturerMaps(found);
-    // Reuse duplicate companies if the file ever sends both a name and its numeric key.
-    for (const value of manufacturerValues) {
-      const key = textKey(value);
-      const seller = byName.get(key) ?? byKey.get(key);
-      if (seller) byKey.set(key, seller);
-    }
-    const max = await db.manufacturer.aggregate({ _max: { companyNo: true } });
-    let nextCompanyNo = (max._max.companyNo ?? 0) + 1;
+    const { byName, byKey, byLegacy } = manufacturerMaps(found);
+    const nextCode = nextMasterCode(
+      found.map((row) => row.manufacturerCode),
+      MANUFACTURER_CODE_PREFIX,
+      MANUFACTURER_CODE_WIDTH,
+    );
+    let nextSuffix = Number(nextCode.slice(MANUFACTURER_CODE_PREFIX.length));
+
     for (const value of manufacturerValues) {
       const key = textKey(value);
       const numeric = Number(value);
       const numericCell = Number.isInteger(numeric) && numeric > 0 && numeric <= 2_147_483_647;
-      let companyNo = byKey.get(key);
-      if (!companyNo) {
-        // A numeric cell is already the stable CompanyNo; a name-like cell needs a new number.
-        companyNo = numericCell ? String(numeric) : String(nextCompanyNo++);
+      let code = byKey.get(key) ?? byName.get(key) ?? (numericCell ? byLegacy.get(key) : undefined);
+
+      if (!code) {
+        const candidate = `${MANUFACTURER_CODE_PREFIX}${String(nextSuffix++).padStart(MANUFACTURER_CODE_WIDTH, '0')}`;
         try {
           const created = await db.manufacturer.create({
             data: {
-              companyNo: Number(companyNo),
+              manufacturerCode: candidate,
               nameEn: value,
               nameAr: value,
+              // A numeric cell is an old CompanyNo: keep it as an alias so later sheets that still
+              // carry the number resolve to the newly created row instead of creating another one.
+              ...(numericCell ? { legacyCodes: { create: { legacyCode: String(numeric) } } } : {}),
             },
-            select: { manufacturerId: true, companyNo: true, nameEn: true, nameAr: true },
+            select: manufacturerSelect,
           });
+          code = created.manufacturerCode;
           resolved.snapshots.push({ kind: 'manufacturer', id: created.manufacturerId });
           resolved.createdManufacturers += 1;
+          found.push({ ...created, legacyCodes: numericCell ? [{ legacyCode: String(numeric) }] : [] });
         } catch (err) {
+          // A concurrent import may have claimed the generated code (or the legacy alias) first.
           if (!isUniqueConflict(err)) throw err;
-          const existing = await manufacturerByCompanyNo(db, Number(companyNo));
+          const byCode = await manufacturerByCode(db, candidate);
+          const existing = byCode ?? (numericCell ? await manufacturerByLegacyCode(db, String(numeric)) : null);
           if (!existing) throw err;
-          companyNo = String(existing.companyNo);
+          code = existing.manufacturerCode;
         }
       }
-      resolved.manufacturers.set(key, companyNo);
+
+      // Reuse this resolution if another cell in the same file names the same row.
+      byKey.set(textKey(code), code);
+      byName.set(key, code);
+      if (numericCell) byLegacy.set(key, code);
+      resolved.manufacturers.set(key, code);
     }
   }
 

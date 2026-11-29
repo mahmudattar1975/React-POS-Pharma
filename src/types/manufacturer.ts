@@ -1,14 +1,14 @@
-// Manufacturer / company master ("بيانات الشركات الصانعة"), modelled on the legacy company-data
-// screen: a numeric company number ("رقم الشركة") that runs from the last used number ("اخر رقم"),
-// Arabic + English names, and a free-text detailed-data block ("بيانات تفصيلية").
-//
-// The company NUMBER is the stable key stored on Item.manufacturerNo, so renaming a company never
-// breaks the link from the item master rows.
+// Manufacturer / company master ("بيانات الشركات الصانعة"), mirrored from dbo.Manufacturers.
+// ManufacturerCode follows the same sequential rule as Units/Categories: MN001, MN002, … and the
+// next row continues from the highest code in use. Old numeric keys are kept as aliases so items and
+// imported sheets written before the rename still resolve to the same row.
 export interface Manufacturer {
   id: string;
-  // Numeric running number, exactly like the legacy FCODCORP.corp_no. A new company defaults to
-  // the next free number but the owner may type a different one (still unique + >= 1).
-  companyNo: number;
+  // Stable MN001-style text key stored in Item.manufacturerNo. Assigned once; never edited.
+  manufacturerCode: string;
+  // Old numeric CompanyNo values from dbo.ManufacturerLegacyCodes. Optional so persisted copies from
+  // before the code migration still load.
+  legacyCodes?: string[];
   nameAr: string;
   nameEn: string;
   // "بيانات تفصيلية" - free-text address / contact person / phone / licence notes. Kept as one

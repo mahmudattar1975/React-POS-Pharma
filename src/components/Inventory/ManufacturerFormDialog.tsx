@@ -1,7 +1,7 @@
 // Create/edit form for the manufacturer / company master ("بيانات الشركات الصانعة"). Mirrors the
-// legacy company-data dialog: a numbered identity block (last number -> company number, Arabic and
-// English names), a free-text detailed-data block, and a status switch. The company number is the
-// key Item.manufacturerNo stores, so it locks once the company exists.
+// legacy company-data dialog: an identity block (last code -> MN001-style code, Arabic and English
+// names), a free-text detailed-data block, and a status switch. The code is assigned by the store
+// and is the key Item.manufacturerNo stores, so it stays read-only once the company exists.
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
@@ -15,7 +15,13 @@ import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import NotesOutlinedIcon from '@mui/icons-material/NotesOutlined';
 import ToggleOnOutlinedIcon from '@mui/icons-material/ToggleOnOutlined';
 import type { Manufacturer } from '../../types/manufacturer';
-import { isCompanyNoTaken, maxCompanyNumber } from '../../utils/manufacturers';
+import {
+  formatManufacturerCode,
+  isManufacturerCodeTaken,
+  isValidManufacturerCode,
+  maxManufacturerCode,
+  nextManufacturerCode,
+} from '../../utils/manufacturers';
 
 import { T, useT } from '../../i18n';
 interface Props {
@@ -23,7 +29,7 @@ interface Props {
   manufacturer: Manufacturer | null; // null = creating
   manufacturers: Manufacturer[];
   onSave: (input: {
-    companyNo: number;
+    manufacturerCode: string;
     nameAr: string;
     nameEn: string;
     details?: string;
@@ -34,7 +40,7 @@ interface Props {
 }
 
 interface FormValues {
-  companyNo: string;
+  manufacturerCode: string;
   nameAr: string;
   nameEn: string;
   details: string;
@@ -48,7 +54,7 @@ export default function ManufacturerFormDialog({
 }: Props) {
   const tr = useT();
   const [values, setValues] = useState<FormValues>(() => ({
-    companyNo: String(manufacturer?.companyNo ?? maxCompanyNumber(manufacturers) + 1),
+    manufacturerCode: manufacturer?.manufacturerCode ?? nextManufacturerCode(manufacturers),
     nameAr: manufacturer?.nameAr ?? '',
     nameEn: manufacturer?.nameEn ?? '',
     details: manufacturer?.details ?? '',
@@ -57,12 +63,11 @@ export default function ManufacturerFormDialog({
   const [submitted, setSubmitted] = useState(false);
 
   const errors = useMemo(() => {
-    const e: { companyNo?: string; nameAr?: string; nameEn?: string; details?: string } = {};
-    const no = Number(values.companyNo);
-    if (values.companyNo.trim() === '' || !Number.isInteger(no) || no < 1) {
-      e.companyNo = 'Enter a whole company number of 1 or more.';
-    } else if (isCompanyNoTaken(manufacturers, no, manufacturer?.id)) {
-      e.companyNo = 'Another company already uses this number.';
+    const e: { manufacturerCode?: string; nameAr?: string; nameEn?: string; details?: string } = {};
+    if (!isValidManufacturerCode(values.manufacturerCode)) {
+      e.manufacturerCode = 'Enter a code like MN001.';
+    } else if (isManufacturerCodeTaken(manufacturers, values.manufacturerCode, manufacturer?.id)) {
+      e.manufacturerCode = 'Another company already uses this code.';
     }
     if (!values.nameAr.trim()) e.nameAr = 'Arabic name is required.';
     if (!values.nameEn.trim()) e.nameEn = 'English name is required.';
@@ -73,23 +78,21 @@ export default function ManufacturerFormDialog({
   const hasErrors = Object.keys(errors).length > 0;
   const errorCount = Object.keys(errors).length;
 
-  // The duplicate-number guard is shown WHILE the number is typed, not only after Save: the form
-  // prefills the next free number, so the owner immediately sees why a typed-over number is refused
-  // and which existing company is in the way. Format errors still wait for the first save attempt.
-  const liveCompanyNoError = useMemo(() => {
-    const no = Number(values.companyNo);
-    if (values.companyNo.trim() === '' || !Number.isInteger(no) || no < 1) return undefined;
-    return isCompanyNoTaken(manufacturers, no, manufacturer?.id)
-      ? 'Another company already uses this number.'
+  // The code is generated from the highest suffix in use; show a duplicate immediately if the
+  // master was edited in another tab since this dialog opened.
+  const liveCodeError = useMemo(() => {
+    if (!isValidManufacturerCode(values.manufacturerCode)) return undefined;
+    return isManufacturerCodeTaken(manufacturers, values.manufacturerCode, manufacturer?.id)
+      ? 'Another company already uses this code.'
       : undefined;
-  }, [values.companyNo, manufacturers, manufacturer?.id]);
+  }, [values.manufacturerCode, manufacturers, manufacturer?.id]);
 
   function patch<K extends keyof FormValues>(key: K, value: FormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
   }
 
-  function errorFor(key: 'companyNo' | 'nameAr' | 'nameEn' | 'details'): string | undefined {
-    if (key === 'companyNo') return submitted ? errors.companyNo : liveCompanyNoError;
+  function errorFor(key: 'manufacturerCode' | 'nameAr' | 'nameEn' | 'details'): string | undefined {
+    if (key === 'manufacturerCode') return submitted ? errors.manufacturerCode : liveCodeError;
     return submitted ? errors[key] : undefined;
   }
 
@@ -106,7 +109,7 @@ export default function ManufacturerFormDialog({
       return;
     }
     onSave({
-      companyNo: Number(values.companyNo),
+      manufacturerCode: formatManufacturerCode(values.manufacturerCode),
       nameAr: values.nameAr.trim(),
       nameEn: values.nameEn.trim(),
       details: values.details.trim() === '' ? undefined : values.details.trim(),
@@ -141,8 +144,8 @@ export default function ManufacturerFormDialog({
             </Typography>
             <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
               {manufacturer
-                ? `${tr("Company no ")}${manufacturer.companyNo}${tr(" · last number ")}${maxCompanyNumber(manufacturers)}`
-                : `${tr("Last number ")}${maxCompanyNumber(manufacturers) || '—'}${tr(" · next number ")}${values.companyNo || '—'}`}
+                ? `${tr("Company code ")}${manufacturer.manufacturerCode}${tr(" · last code ")}${formatManufacturerCode(String(maxManufacturerCode(manufacturers)))}`
+                : `${tr("Last code ")}${maxManufacturerCode(manufacturers) ? formatManufacturerCode(String(maxManufacturerCode(manufacturers))) : '—'}${tr(" · next code ")}${values.manufacturerCode || '—'}`}
             </Typography>
           </Box>
           {manufacturer ? (
@@ -169,25 +172,20 @@ export default function ManufacturerFormDialog({
           <Section
             icon={<BadgeOutlinedIcon />}
             title={tr('Company identity')}
-            caption="بيانات الشركة — the number is fixed once the company is saved"
+            caption="بيانات الشركة — the MN code is fixed once the company is saved"
           >
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
               <TextField
-                label={tr('Company No')}
-                type="number"
-                value={values.companyNo}
-                onChange={(e) => patch('companyNo', e.target.value)}
-                error={!!errorFor('companyNo')}
+                label={tr('Manufacturer Code')}
+                value={values.manufacturerCode}
+                error={!!errorFor('manufacturerCode')}
                 helperText={
-                  errorFor('companyNo') ??
-                  (manufacturer
-                    ? 'Fixed — item master rows point at this number'
-                    : 'Next free number — you may change it before saving')
+                  errorFor('manufacturerCode') ??
+                  'Assigned from the last code (MN001, MN002, …) and fixed once saved'
                 }
                 size="small"
                 required
-                disabled={!!manufacturer}
-                slotProps={{ htmlInput: { min: 1, step: '1' } }}
+                slotProps={{ htmlInput: { readOnly: true } }}
                 fullWidth
               />
               <TextField

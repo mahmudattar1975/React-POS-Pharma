@@ -114,7 +114,7 @@ export const ITEM_IMPORT_FIELD_MAPPING_ROWS: string[][] = [
   ],
   [
     'Manufactured (optional)', 'Manufacturer / company', 'manufacturerNo + dbo.Manufacturers', 'No', 'Text, max 50 characters',
-    'Blank becomes "None". An unknown value is added to Manufacturers and its CompanyNo is stored on the item.',
+    'Blank becomes "None". An unknown value is added to Manufacturers and its MN001-style code is stored on the item; numeric legacy cells still resolve through the alias list.',
   ],
   [
     'Extra Barcodes (optional)', 'Extra barcodes / aliases', 'dbo.ItemBarcodes', 'No', 'Codes separated by ; , | or Arabic comma',

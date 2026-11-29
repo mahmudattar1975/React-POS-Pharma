@@ -45,6 +45,10 @@ import {
 import { activeItemCategories, itemCategoryLabel, itemCategoryOptionLabel } from '../../utils/itemCategories';
 import { matchesUnitText } from '../../utils/units';
 import {
+  manufacturerDisplayName,
+  resolveManufacturerCode,
+} from '../../utils/manufacturers';
+import {
   describePack, formatPackBreakdown, formatUnitPrice, priceForLevel, tabletsPerUnit, PACK_LEVELS,
   PACK_LEVEL_LABEL_PLURAL,
 } from '../../utils/packUnits';
@@ -179,7 +183,12 @@ export default function ItemMasterFormDialog({
     // `stockFactor` is non-undefined only when an unpacked item is being converted to a packed one
     // and the owner picked the unit its current shelf is counted in; the page applies it after the
     // item row has been updated (see ItemMasterPage.save).
-    onSave(formToItemInput(values, itemCategories), stockFactor > 1 ? stockFactor : undefined);
+    // A legacy numeric key resolves to the same master, but the canonical MN code is what gets
+    // written from now on so offline copies converge with the SQL migration.
+    const savedValues = manufacturerCode && manufacturerCode !== values.manufacturerNo
+      ? { ...values, manufacturerNo: manufacturerCode }
+      : values;
+    onSave(formToItemInput(savedValues, itemCategories), stockFactor > 1 ? stockFactor : undefined);
   }
 
   // The list is the single source of truth in the UI; row 0 is the canonical `barcode`, the rest
@@ -218,8 +227,9 @@ export default function ItemMasterFormDialog({
 
   const totals = item ? itemMovementTotals(item, batches, receivingLog, saleLines) : null;
   const vendorMissing = !!values.vendorNo && !vendors.some((v) => v.vendorNo === values.vendorNo);
-  const manufacturerMissing =
-    !!values.manufacturerNo && !manufacturers.some((m) => String(m.companyNo) === values.manufacturerNo);
+  const manufacturerCode = resolveManufacturerCode(manufacturers, values.manufacturerNo);
+  const manufacturerMissing = !!values.manufacturerNo && !manufacturerCode;
+  const manufacturerIsLegacy = !!manufacturerCode && manufacturerCode !== values.manufacturerNo;
 
   // Giving a pack ladder to an item that already has shelf stock: that stock was counted in the
   // item's old unit, while a packed item is counted in tablets. The owner confirms the old unit here
@@ -564,16 +574,19 @@ export default function ItemMasterFormDialog({
                   <MenuItem value="">
                     <em><T>None</T></em>
                   </MenuItem>
-                  {manufacturerMissing && (
+                  {(manufacturerMissing || manufacturerIsLegacy) && (
                     <MenuItem value={values.manufacturerNo}>
-                      {values.manufacturerNo} <T>(not in company master)</T>
+                      {values.manufacturerNo} —{' '}
+                      {manufacturerCode
+                        ? `${manufacturerDisplayName(manufacturers, values.manufacturerNo)} (legacy)`
+                        : tr('(not in company master)')}
                     </MenuItem>
                   )}
                   {[...manufacturers]
-                    .sort((a, b) => Number(a.companyNo) - Number(b.companyNo))
+                    .sort((a, b) => a.manufacturerCode.localeCompare(b.manufacturerCode))
                     .map((m) => (
-                      <MenuItem key={m.id} value={String(m.companyNo)}>
-                        {m.companyNo} — {m.nameEn}
+                      <MenuItem key={m.id} value={m.manufacturerCode}>
+                        {m.manufacturerCode} — {m.nameEn}
                         {m.isActive === false ? tr("(inactive)") : ''}
                       </MenuItem>
                     ))}
@@ -581,8 +594,8 @@ export default function ItemMasterFormDialog({
                 <FormHelperText error={!!errorFor('manufacturerNo')}>
                   {errorFor('manufacturerNo') ??
                     (manufacturerMissing
-                      ? tr("This number is not in the company master.")
-                      : tr("Picked from Companies (Manufacturers) — رقم الشركة"))}
+                      ? tr("This code is not in the company master.")
+                      : tr("Picked from Companies (Manufacturers) — كود الشركة"))}
                 </FormHelperText>
               </FormControl>
               <FormControl fullWidth size="small">

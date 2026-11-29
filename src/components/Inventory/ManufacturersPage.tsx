@@ -1,11 +1,11 @@
 // Manufacturer / company master ("بيانات الشركات الصانعة"). Modelled on the legacy company-data
-// screen (FCODCORP / fcodcorp-list): a numbered list of the companies whose products the pharmacy
-// stocks, with the Arabic + English names and the free-text detailed-data block. The "last number"
-// ("اخر رقم") is the highest company number in use; a new company continues from it.
+// screen (FCODCORP / fcodcorp-list): a coded list of the companies whose products the pharmacy
+// stocks, with the Arabic + English names and the free-text detailed-data block. Codes follow the
+// MN001 rule: the "last code" is the highest suffix in use and a new company continues from it.
 //
-// The number is the key Item.manufacturerNo stores, so editing a name or the details never touches
+// The code is the key Item.manufacturerNo stores, so editing a name or the details never touches
 // the item master. Deleting a company that still has items is refused for the same reason - the
-// owner can mark it inactive instead, and old items keep resolving.
+// owner can mark it inactive instead, and old items keep resolving through their legacy alias.
 import { useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
@@ -20,7 +20,12 @@ import FactoryOutlinedIcon from '@mui/icons-material/FactoryOutlined';
 import { useCatalogStore } from '../../store/catalogStore';
 import { useManufacturerStore, type ManufacturerInput } from '../../store/manufacturerStore';
 import type { Manufacturer } from '../../types/manufacturer';
-import { maxCompanyNumber, nextCompanyNumber } from '../../utils/manufacturers';
+import {
+  formatManufacturerCode,
+  matchesManufacturerKey,
+  maxManufacturerCode,
+  nextManufacturerCode,
+} from '../../utils/manufacturers';
 import ManufacturerFormDialog from './ManufacturerFormDialog';
 
 import { T, useT } from '../../i18n';
@@ -44,16 +49,10 @@ export default function ManufacturersPage() {
   const [deleteTarget, setDeleteTarget] = useState<Manufacturer | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // How many item-master rows point at each company number. Derived on every render from the
-  // catalogue, so the list can never claim a company is unused when an item still references it.
-  const itemCountByCompany = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of items) {
-      const key = (item.manufacturerNo ?? '').trim();
-      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return counts;
-  }, [items]);
+  // How many item-master rows point at each company. A stored legacy number counts as a link too,
+  // so an old item can never be hidden behind a "unused" company before its code is refreshed.
+  const linkedItemCount = (company: Manufacturer): number =>
+    items.filter((item) => matchesManufacturerKey(company, item.manufacturerNo)).length;
 
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -63,17 +62,17 @@ export default function ManufacturersPage() {
         if (statusFilter === 'inactive' && company.isActive !== false) return false;
         if (!q) return true;
         return [
-          String(company.companyNo),
+          String(company.manufacturerCode),
           company.nameAr,
           company.nameEn,
           company.details ?? '',
         ].some((value) => value.toLowerCase().includes(q));
       })
-      .sort((a, b) => Number(a.companyNo) - Number(b.companyNo) || a.nameEn.localeCompare(b.nameEn));
+      .sort((a, b) => a.manufacturerCode.localeCompare(b.manufacturerCode) || a.nameEn.localeCompare(b.nameEn));
   }, [manufacturers, filter, statusFilter]);
 
-  const lastNumber = maxCompanyNumber(manufacturers);
-  const nextNumber = nextCompanyNumber(manufacturers);
+  const lastNumber = maxManufacturerCode(manufacturers);
+  const nextNumber = nextManufacturerCode(manufacturers);
   const activeCount = manufacturers.filter((c) => c.isActive !== false).length;
 
   function openCreate() {
@@ -89,7 +88,7 @@ export default function ManufacturersPage() {
   function save(input: ManufacturerInput) {
     try {
       if (dialog.manufacturer) {
-        const { companyNo: _ignored, ...rest } = input;
+        const { manufacturerCode: _ignored, ...rest } = input;
         updateManufacturer(dialog.manufacturer.id, rest);
       } else {
         addManufacturer(input);
@@ -103,10 +102,10 @@ export default function ManufacturersPage() {
 
   function confirmDelete() {
     if (!deleteTarget) return;
-    const linked = itemCountByCompany.get(String(deleteTarget.companyNo)) ?? 0;
+    const linked = linkedItemCount(deleteTarget);
     if (linked > 0) {
       setDeleteError(
-        `${linked} item(s) still use company ${deleteTarget.companyNo}. ` +
+        `${linked} item(s) still use company ${deleteTarget.manufacturerCode}. ` +
         'Mark it inactive instead so those items keep resolving.'
       );
       return;
@@ -127,8 +126,8 @@ export default function ManufacturersPage() {
             label={`${manufacturers.length} companies`}
           />
           <Chip size="small" variant="outlined" color="success" label={`${activeCount} active`} />
-          <Chip size="small" variant="outlined" label={`Last number ${lastNumber || '—'}`} />
-          <Chip size="small" variant="outlined" color="primary" label={`Next number ${nextNumber}`} />
+          <Chip size="small" variant="outlined" label={`Last code ${lastNumber ? formatManufacturerCode(String(lastNumber)) : '—'}`} />
+          <Chip size="small" variant="outlined" color="primary" label={`Next code ${nextNumber}`} />
         </Stack>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ flexShrink: 0 }}>
           <T>Add Company</T>
@@ -136,14 +135,14 @@ export default function ManufacturersPage() {
       </Stack>
 
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-        <T>بيانات الشركات الصانعة — company number, Arabic/English name and detailed data</T>
+        <T>بيانات الشركات الصانعة — MN code, Arabic/English name and detailed data</T>
       </Typography>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
         <TextField
           fullWidth
           size="small"
-          label={tr('Search company no / Arabic name / English name / details')}
+          label={tr('Search manufacturer code / Arabic name / English name / details')}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           slotProps={{
@@ -169,7 +168,7 @@ export default function ManufacturersPage() {
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell sx={{ width: 90 }}><T>Company No</T></TableCell>
+              <TableCell sx={{ width: 100 }}><T>Manufacturer Code</T></TableCell>
               <TableCell><T>Company name</T></TableCell>
               <TableCell><T>Detailed data</T></TableCell>
               <TableCell align="center"><T>Items</T></TableCell>
@@ -189,7 +188,7 @@ export default function ManufacturersPage() {
               </TableRow>
             )}
             {rows.map((company) => {
-              const linked = itemCountByCompany.get(String(company.companyNo)) ?? 0;
+              const linked = linkedItemCount(company);
               return (
                 <TableRow
                   key={company.id}
@@ -199,7 +198,7 @@ export default function ManufacturersPage() {
                 >
                   <TableCell>
                     <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                      {company.companyNo}
+                      {company.manufacturerCode}
                     </Typography>
                   </TableCell>
                   <TableCell sx={{ minWidth: 240 }}>
@@ -289,7 +288,7 @@ export default function ManufacturersPage() {
             {deleteError && <Alert severity="error" onClose={() => setDeleteError(null)}>{deleteError}</Alert>}
             <DialogContentText>
               <T>This permanently removes</T> <strong>{deleteTarget?.nameEn}</strong>{' '}
-              ({deleteTarget ? `no ${deleteTarget.companyNo}` : ''}<T>) from the company master.</T>
+              ({deleteTarget ? `code ${deleteTarget.manufacturerCode}` : ''}<T>) from the company master.</T>
             </DialogContentText>
             <DialogContentText>
               <T>A company still linked to items cannot be deleted - mark it inactive instead so those
