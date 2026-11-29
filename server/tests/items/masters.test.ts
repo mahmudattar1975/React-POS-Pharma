@@ -19,7 +19,7 @@ function database(options: {
   });
   const manufacturerFindMany = vi.fn().mockResolvedValue(options.existingManufacturers ?? []);
   const manufacturerFindFirst = vi.fn((args: { where: Record<string, unknown> }) => {
-    if ('manufacturerCode' in args.where) {
+    if ('companyNo' in args.where) {
       return Promise.resolve(options.foundByCode ?? null);
     }
     return Promise.resolve(options.foundByLegacy ?? null);
@@ -44,7 +44,7 @@ function database(options: {
 describe('resolveImportMasters', () => {
   it('creates a missing None master with the next MN code and returns the stable key', async () => {
     const { db, vendorCreate, manufacturerCreate } = database({
-      existingManufacturers: [{ manufacturerId: 5, manufacturerCode: 'MN005', nameEn: 'SAJA', nameAr: 'سجا' }],
+      existingManufacturers: [{ manufacturerId: 5, companyNo: 'MN005', nameEn: 'SAJA', nameAr: 'سجا' }],
     });
 
     const result = await resolveImportMasters(db, rows('None', 'None'));
@@ -58,7 +58,7 @@ describe('resolveImportMasters', () => {
       { kind: 'manufacturer', id: 4 },
     ]);
     expect(manufacturerCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: { manufacturerCode: 'MN006', nameEn: 'None', nameAr: 'None' },
+      data: { companyNo: 'MN006', nameEn: 'None', nameAr: 'None' },
     }));
     expect(vendorCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
@@ -75,7 +75,7 @@ describe('resolveImportMasters', () => {
     const { db, vendorCreate, manufacturerCreate } = database({
       existingVendors: [{ vendorId: 2, vendorNo: 'VEN-000001', nameEn: 'Acme', nameAr: 'أكmez' }],
       existingManufacturers: [{
-        manufacturerId: 3, manufacturerCode: 'MN003', nameEn: 'BEESLINE', nameAr: 'بيسلاين',
+        manufacturerId: 3, companyNo: 'MN003', nameEn: 'BEESLINE', nameAr: 'بيسلاين',
       }],
     });
 
@@ -96,7 +96,7 @@ describe('resolveImportMasters', () => {
     const { db, manufacturerCreate } = database({
       existingManufacturers: [{
         manufacturerId: 3,
-        manufacturerCode: 'MN012',
+        companyNo: 'MN012',
         nameEn: 'BEESLINE',
         nameAr: '',
         legacyCodes: [{ legacyCode: '12' }],
@@ -111,7 +111,7 @@ describe('resolveImportMasters', () => {
 
   it('creates a new code for an unknown numeric cell and keeps the number as an alias', async () => {
     const { db, manufacturerCreate } = database({
-      existingManufacturers: [{ manufacturerId: 5, manufacturerCode: 'MN005', nameEn: 'SAJA', nameAr: 'سجا' }],
+      existingManufacturers: [{ manufacturerId: 5, companyNo: 'MN005', nameEn: 'SAJA', nameAr: 'سجا' }],
     });
 
     const result = await resolveImportMasters(db, rows(undefined, '55'));
@@ -119,7 +119,7 @@ describe('resolveImportMasters', () => {
     expect(result.manufacturers.get('55')).toBe('MN006');
     expect(manufacturerCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: {
-        manufacturerCode: 'MN006',
+        companyNo: 'MN006',
         nameEn: '55',
         nameAr: '55',
         legacyCodes: { create: { legacyCode: '55' } },
@@ -128,13 +128,13 @@ describe('resolveImportMasters', () => {
   });
 
   it('reuses the row that won a concurrent code or alias conflict', async () => {
-    const winner = { manufacturerId: 8, manufacturerCode: 'MN007', nameEn: 'Racing', nameAr: 'Racing' };
+    const winner = { manufacturerId: 8, companyNo: 'MN007', nameEn: 'Racing', nameAr: 'Racing' };
     const manufacturerCreate = vi.fn()
       .mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }))
       .mockResolvedValueOnce(winner);
     const manufacturerFindFirst = vi.fn().mockResolvedValue(winner);
     const manufacturerFindMany = vi.fn().mockResolvedValue([
-      { manufacturerId: 5, manufacturerCode: 'MN005', nameEn: 'SAJA', nameAr: 'سجا' },
+      { manufacturerId: 5, companyNo: 'MN005', nameEn: 'SAJA', nameAr: 'سجا' },
     ]);
     const db = {
       manufacturer: { findMany: manufacturerFindMany, findFirst: manufacturerFindFirst, create: manufacturerCreate },
@@ -144,7 +144,7 @@ describe('resolveImportMasters', () => {
 
     expect(result.manufacturers.get('77')).toBe('MN007');
     expect(manufacturerFindFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { manufacturerCode: 'MN006' },
+      where: { companyNo: 'MN006' },
     }));
     expect(result.snapshots).toEqual([]);
   });

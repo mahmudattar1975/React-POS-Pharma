@@ -29,7 +29,7 @@ model Item {
   // The legacy table's Id column is an IDENTITY. Marking it autoincrement lets the import create
   // new masters without inventing a number that may already be used by the .NET application.
   id       Int     @id @default(autoincrement()) @map("Id")
-  code     String  @map("Code")
+  code     String  @map("Code") @db.NVarChar(50)
   name     String  @map("Name")
   salePrice Decimal @map("SalePrice") @db.Decimal(18, 4)
   vatRate  Decimal @map("VatRate") @db.Decimal(5, 4)
@@ -60,7 +60,7 @@ model Pos {
   id            Int       @id @default(autoincrement()) @map("Id")
   companyId     String    @map("CompanyId")
   branchId      String    @map("BranchId")
-  invoiceNo     String    @map("InvoiceNo")
+  invoiceNo     String    @map("InvoiceNo") @db.NVarChar(50)
   saleDate      DateTime  @map("SaleDate")
   cashierId     Int       @map("CashierId")
   cashierName   String?   @map("CashierName")

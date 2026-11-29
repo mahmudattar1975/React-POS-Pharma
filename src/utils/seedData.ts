@@ -320,11 +320,11 @@ export const seedVendors: Vendor[] = [
 // numeric keys stay as aliases so offline items written before the rename still resolve. The details
 // block is the legacy "بيانات تفصيلية" free-text area (plant, licence, contact).
 export const seedManufacturers: Manufacturer[] = [
-  { id: 'mfr-1', manufacturerCode: 'MN001', legacyCodes: ['1'], nameAr: 'شركة تبوك للصناعات الدوائية', nameEn: 'Tabuk Pharmaceuticals', details: 'Tabuk plant · SFDA licence 1024 · 011 000 0001' },
-  { id: 'mfr-2', manufacturerCode: 'MN002', legacyCodes: ['2'], nameAr: 'شركة جمجوم فارما', nameEn: 'Jamjoom Pharma', details: 'Jeddah plant · SFDA licence 1188 · 012 000 0002' },
-  { id: 'mfr-3', manufacturerCode: 'MN003', legacyCodes: ['3'], nameAr: 'الشركة السعودية للصناعات الدوائية (سبيماكو)', nameEn: 'SPIMACO', details: 'Qassim plant · SFDA licence 1007 · 016 000 0003' },
-  { id: 'mfr-4', manufacturerCode: 'MN004', legacyCodes: ['4'], nameAr: 'شركة الرياض فارما', nameEn: 'Riyadh Pharma', details: 'Riyadh plant · SFDA licence 1212 · 011 000 0004' },
-  { id: 'mfr-5', manufacturerCode: 'MN005', legacyCodes: ['5'], nameAr: 'شركة سجا للصناعات الدوائية', nameEn: 'SAJA Pharmaceuticals', details: 'Jeddah plant · SFDA licence 1305 · 012 000 0005' },
+  { id: 'mfr-1', companyNo: 'MN001', legacyCodes: ['1'], nameAr: 'شركة تبوك للصناعات الدوائية', nameEn: 'Tabuk Pharmaceuticals', details: 'Tabuk plant · SFDA licence 1024 · 011 000 0001' },
+  { id: 'mfr-2', companyNo: 'MN002', legacyCodes: ['2'], nameAr: 'شركة جمجوم فارما', nameEn: 'Jamjoom Pharma', details: 'Jeddah plant · SFDA licence 1188 · 012 000 0002' },
+  { id: 'mfr-3', companyNo: 'MN003', legacyCodes: ['3'], nameAr: 'الشركة السعودية للصناعات الدوائية (سبيماكو)', nameEn: 'SPIMACO', details: 'Qassim plant · SFDA licence 1007 · 016 000 0003' },
+  { id: 'mfr-4', companyNo: 'MN004', legacyCodes: ['4'], nameAr: 'شركة الرياض فارما', nameEn: 'Riyadh Pharma', details: 'Riyadh plant · SFDA licence 1212 · 011 000 0004' },
+  { id: 'mfr-5', companyNo: 'MN005', legacyCodes: ['5'], nameAr: 'شركة سجا للصناعات الدوائية', nameEn: 'SAJA Pharmaceuticals', details: 'Jeddah plant · SFDA licence 1305 · 012 000 0005' },
 ];
 
 // Demo cost-center tree for the expense accounting module (Phase A, see costcenter.md §7.4) -

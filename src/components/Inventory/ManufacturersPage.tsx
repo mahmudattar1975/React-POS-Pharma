@@ -21,10 +21,10 @@ import { useCatalogStore } from '../../store/catalogStore';
 import { useManufacturerStore, type ManufacturerInput } from '../../store/manufacturerStore';
 import type { Manufacturer } from '../../types/manufacturer';
 import {
-  formatManufacturerCode,
+  formatCompanyNo,
   matchesManufacturerKey,
-  maxManufacturerCode,
-  nextManufacturerCode,
+  maxCompanyNo,
+  nextCompanyNo,
 } from '../../utils/manufacturers';
 import ManufacturerFormDialog from './ManufacturerFormDialog';
 
@@ -62,17 +62,17 @@ export default function ManufacturersPage() {
         if (statusFilter === 'inactive' && company.isActive !== false) return false;
         if (!q) return true;
         return [
-          String(company.manufacturerCode),
+          String(company.companyNo),
           company.nameAr,
           company.nameEn,
           company.details ?? '',
         ].some((value) => value.toLowerCase().includes(q));
       })
-      .sort((a, b) => a.manufacturerCode.localeCompare(b.manufacturerCode) || a.nameEn.localeCompare(b.nameEn));
+      .sort((a, b) => a.companyNo.localeCompare(b.companyNo) || a.nameEn.localeCompare(b.nameEn));
   }, [manufacturers, filter, statusFilter]);
 
-  const lastNumber = maxManufacturerCode(manufacturers);
-  const nextNumber = nextManufacturerCode(manufacturers);
+  const lastNumber = maxCompanyNo(manufacturers);
+  const nextNumber = nextCompanyNo(manufacturers);
   const activeCount = manufacturers.filter((c) => c.isActive !== false).length;
 
   function openCreate() {
@@ -88,7 +88,7 @@ export default function ManufacturersPage() {
   function save(input: ManufacturerInput) {
     try {
       if (dialog.manufacturer) {
-        const { manufacturerCode: _ignored, ...rest } = input;
+        const { companyNo: _ignored, ...rest } = input;
         updateManufacturer(dialog.manufacturer.id, rest);
       } else {
         addManufacturer(input);
@@ -105,7 +105,7 @@ export default function ManufacturersPage() {
     const linked = linkedItemCount(deleteTarget);
     if (linked > 0) {
       setDeleteError(
-        `${linked} item(s) still use company ${deleteTarget.manufacturerCode}. ` +
+        `${linked} item(s) still use company ${deleteTarget.companyNo}. ` +
         'Mark it inactive instead so those items keep resolving.'
       );
       return;
@@ -126,7 +126,7 @@ export default function ManufacturersPage() {
             label={`${manufacturers.length} companies`}
           />
           <Chip size="small" variant="outlined" color="success" label={`${activeCount} active`} />
-          <Chip size="small" variant="outlined" label={`Last code ${lastNumber ? formatManufacturerCode(String(lastNumber)) : '—'}`} />
+          <Chip size="small" variant="outlined" label={`Last code ${lastNumber ? formatCompanyNo(String(lastNumber)) : '—'}`} />
           <Chip size="small" variant="outlined" color="primary" label={`Next code ${nextNumber}`} />
         </Stack>
         <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ flexShrink: 0 }}>
@@ -198,7 +198,7 @@ export default function ManufacturersPage() {
                 >
                   <TableCell>
                     <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                      {company.manufacturerCode}
+                      {company.companyNo}
                     </Typography>
                   </TableCell>
                   <TableCell sx={{ minWidth: 240 }}>
@@ -288,7 +288,7 @@ export default function ManufacturersPage() {
             {deleteError && <Alert severity="error" onClose={() => setDeleteError(null)}>{deleteError}</Alert>}
             <DialogContentText>
               <T>This permanently removes</T> <strong>{deleteTarget?.nameEn}</strong>{' '}
-              ({deleteTarget ? `code ${deleteTarget.manufacturerCode}` : ''}<T>) from the company master.</T>
+              ({deleteTarget ? `code ${deleteTarget.companyNo}` : ''}<T>) from the company master.</T>
             </DialogContentText>
             <DialogContentText>
               <T>A company still linked to items cannot be deleted - mark it inactive instead so those

@@ -20,7 +20,7 @@ interface VendorMasterRow {
 
 interface ManufacturerMasterRow {
   manufacturerId: number;
-  manufacturerCode: string;
+  companyNo: string;
   nameEn: string;
   nameAr: string;
   legacyCodes?: Array<{ legacyCode: string }>;
@@ -40,7 +40,7 @@ const MANUFACTURER_CODE_PREFIX = 'MN';
 const MANUFACTURER_CODE_WIDTH = 3;
 const manufacturerSelect = {
   manufacturerId: true,
-  manufacturerCode: true,
+  companyNo: true,
   nameEn: true,
   nameAr: true,
 } as const;
@@ -85,7 +85,7 @@ function manufacturerMaps(rows: ManufacturerMasterRow[]): {
   const byKey = new Map<string, string>();
   const byLegacy = new Map<string, string>();
   for (const row of rows) {
-    const code = row.manufacturerCode.trim().toUpperCase();
+    const code = row.companyNo.trim().toUpperCase();
     byName.set(textKey(row.nameEn), code);
     byName.set(textKey(row.nameAr), code);
     byKey.set(textKey(code), code);
@@ -112,8 +112,8 @@ async function vendorByKey(db: Database, vendorNo: string): Promise<VendorMaster
   });
 }
 
-async function manufacturerByCode(db: Database, manufacturerCode: string): Promise<ManufacturerMasterRow | null> {
-  return db.manufacturer.findFirst({ where: { manufacturerCode }, select: manufacturerSelect });
+async function manufacturerByCode(db: Database, companyNo: string): Promise<ManufacturerMasterRow | null> {
+  return db.manufacturer.findFirst({ where: { companyNo }, select: manufacturerSelect });
 }
 
 async function manufacturerByLegacyCode(db: Database, legacyCode: string): Promise<ManufacturerMasterRow | null> {
@@ -189,7 +189,7 @@ export async function resolveImportMasters(
     });
     const { byName, byKey, byLegacy } = manufacturerMaps(found);
     const nextCode = nextMasterCode(
-      found.map((row) => row.manufacturerCode),
+      found.map((row) => row.companyNo),
       MANUFACTURER_CODE_PREFIX,
       MANUFACTURER_CODE_WIDTH,
     );
@@ -206,7 +206,7 @@ export async function resolveImportMasters(
         try {
           const created = await db.manufacturer.create({
             data: {
-              manufacturerCode: candidate,
+              companyNo: candidate,
               nameEn: value,
               nameAr: value,
               // A numeric cell is an old CompanyNo: keep it as an alias so later sheets that still
@@ -215,7 +215,7 @@ export async function resolveImportMasters(
             },
             select: manufacturerSelect,
           });
-          code = created.manufacturerCode;
+          code = created.companyNo;
           resolved.snapshots.push({ kind: 'manufacturer', id: created.manufacturerId });
           resolved.createdManufacturers += 1;
           found.push({ ...created, legacyCodes: numericCell ? [{ legacyCode: String(numeric) }] : [] });
@@ -225,7 +225,7 @@ export async function resolveImportMasters(
           const byCode = await manufacturerByCode(db, candidate);
           const existing = byCode ?? (numericCell ? await manufacturerByLegacyCode(db, String(numeric)) : null);
           if (!existing) throw err;
-          code = existing.manufacturerCode;
+          code = existing.companyNo;
         }
       }
 

@@ -6,26 +6,26 @@ import { describe, expect, it } from 'vitest';
 import type { Manufacturer } from '../types/manufacturer';
 import { seedManufacturers } from './seedData';
 import {
-  formatManufacturerCode,
-  isManufacturerCodeTaken,
-  isValidManufacturerCode,
+  formatCompanyNo,
+  isCompanyNoTaken,
+  isValidCompanyNo,
   manufacturerDisplayName,
   manufacturerItemKeys,
   manufacturerLabel,
   matchesManufacturerKey,
-  maxManufacturerCode,
-  nextManufacturerCode,
-  resolveManufacturerCode,
+  maxCompanyNo,
+  nextCompanyNo,
+  resolveCompanyNo,
 } from './manufacturers';
 
 const company = (
-  manufacturerCode: string,
+  companyNo: string,
   nameEn = 'Company',
   id?: string,
   legacyCodes?: string[]
 ): Manufacturer => ({
-  id: id ?? `mfr-${manufacturerCode}`,
-  manufacturerCode,
+  id: id ?? `mfr-${companyNo}`,
+  companyNo,
   legacyCodes,
   nameAr: 'شركة',
   nameEn,
@@ -33,7 +33,7 @@ const company = (
 
 describe('manufacturer code numbering', () => {
   it('uses MN001..MN005 for the seeded rows and keeps the old numbers as aliases', () => {
-    expect(seedManufacturers.map((m) => m.manufacturerCode)).toEqual([
+    expect(seedManufacturers.map((m) => m.companyNo)).toEqual([
       'MN001', 'MN002', 'MN003', 'MN004', 'MN005',
     ]);
     expect(seedManufacturers.map((m) => m.legacyCodes)).toEqual([
@@ -42,37 +42,37 @@ describe('manufacturer code numbering', () => {
   });
 
   it('normalises canonical codes and legacy numeric keys without losing the prefix', () => {
-    expect(formatManufacturerCode('mn003')).toBe('MN003');
-    expect(formatManufacturerCode('3')).toBe('MN003');
-    expect(formatManufacturerCode(42)).toBe('MN042');
-    expect(isValidManufacturerCode('MN0007')).toBe(true);
-    expect(isValidManufacturerCode('42')).toBe(true);
-    expect(isValidManufacturerCode('0')).toBe(false);
-    expect(isValidManufacturerCode('ACME')).toBe(false);
+    expect(formatCompanyNo('mn003')).toBe('MN003');
+    expect(formatCompanyNo('3')).toBe('MN003');
+    expect(formatCompanyNo(42)).toBe('MN042');
+    expect(isValidCompanyNo('MN0007')).toBe(true);
+    expect(isValidCompanyNo('42')).toBe(true);
+    expect(isValidCompanyNo('0')).toBe(false);
+    expect(isValidCompanyNo('ACME')).toBe(false);
   });
 
   it('takes the highest numeric suffix, not the row count', () => {
-    expect(maxManufacturerCode([company('MN001'), company('MN007')])).toBe(7);
+    expect(maxCompanyNo([company('MN001'), company('MN007')])).toBe(7);
   });
 
   it('ignores malformed codes instead of NaN-ing the sequence', () => {
-    expect(maxManufacturerCode([company('ACME'), company('MN003')])).toBe(3);
+    expect(maxCompanyNo([company('ACME'), company('MN003')])).toBe(3);
   });
 
   it('returns zero for an empty master and continues at MN001', () => {
-    expect(maxManufacturerCode([])).toBe(0);
-    expect(nextManufacturerCode([])).toBe('MN001');
+    expect(maxCompanyNo([])).toBe(0);
+    expect(nextCompanyNo([])).toBe('MN001');
   });
 
   it('previews the next free code', () => {
-    expect(nextManufacturerCode([company('MN002'), company('MN009')])).toBe('MN010');
+    expect(nextCompanyNo([company('MN002'), company('MN009')])).toBe('MN010');
   });
 
   it('detects a code already owned by a different company', () => {
     const rows = [company('MN001', 'A', 'a'), company('MN002', 'B', 'b')];
-    expect(isManufacturerCodeTaken(rows, 'MN002')).toBe(true);
-    expect(isManufacturerCodeTaken(rows, 'mn002', 'b')).toBe(false); // the edited row keeps its code
-    expect(isManufacturerCodeTaken(rows, 'MN003')).toBe(false);
+    expect(isCompanyNoTaken(rows, 'MN002')).toBe(true);
+    expect(isCompanyNoTaken(rows, 'mn002', 'b')).toBe(false); // the edited row keeps its code
+    expect(isCompanyNoTaken(rows, 'MN003')).toBe(false);
   });
 });
 
@@ -91,8 +91,8 @@ describe('manufacturer display helpers', () => {
     expect(matchesManufacturerKey(companies[1], ' mn002 ')).toBe(true);
     expect(matchesManufacturerKey(companies[1], '2')).toBe(true);
     expect(matchesManufacturerKey(companies[1], '77')).toBe(false);
-    expect(resolveManufacturerCode(companies, '2')).toBe('MN002');
-    expect(resolveManufacturerCode(companies, '77')).toBeUndefined();
+    expect(resolveCompanyNo(companies, '2')).toBe('MN002');
+    expect(resolveCompanyNo(companies, '77')).toBeUndefined();
   });
 
   it('resolves a stored code or legacy number to the current name', () => {

@@ -46,7 +46,7 @@ import { activeItemCategories, itemCategoryLabel, itemCategoryOptionLabel } from
 import { matchesUnitText } from '../../utils/units';
 import {
   manufacturerDisplayName,
-  resolveManufacturerCode,
+  resolveCompanyNo,
 } from '../../utils/manufacturers';
 import {
   describePack, formatPackBreakdown, formatUnitPrice, priceForLevel, tabletsPerUnit, PACK_LEVELS,
@@ -185,8 +185,8 @@ export default function ItemMasterFormDialog({
     // item row has been updated (see ItemMasterPage.save).
     // A legacy numeric key resolves to the same master, but the canonical MN code is what gets
     // written from now on so offline copies converge with the SQL migration.
-    const savedValues = manufacturerCode && manufacturerCode !== values.manufacturerNo
-      ? { ...values, manufacturerNo: manufacturerCode }
+    const savedValues = companyNo && companyNo !== values.manufacturerNo
+      ? { ...values, manufacturerNo: companyNo }
       : values;
     onSave(formToItemInput(savedValues, itemCategories), stockFactor > 1 ? stockFactor : undefined);
   }
@@ -227,9 +227,9 @@ export default function ItemMasterFormDialog({
 
   const totals = item ? itemMovementTotals(item, batches, receivingLog, saleLines) : null;
   const vendorMissing = !!values.vendorNo && !vendors.some((v) => v.vendorNo === values.vendorNo);
-  const manufacturerCode = resolveManufacturerCode(manufacturers, values.manufacturerNo);
-  const manufacturerMissing = !!values.manufacturerNo && !manufacturerCode;
-  const manufacturerIsLegacy = !!manufacturerCode && manufacturerCode !== values.manufacturerNo;
+  const companyNo = resolveCompanyNo(manufacturers, values.manufacturerNo);
+  const manufacturerMissing = !!values.manufacturerNo && !companyNo;
+  const manufacturerIsLegacy = !!companyNo && companyNo !== values.manufacturerNo;
 
   // Giving a pack ladder to an item that already has shelf stock: that stock was counted in the
   // item's old unit, while a packed item is counted in tablets. The owner confirms the old unit here
@@ -577,16 +577,16 @@ export default function ItemMasterFormDialog({
                   {(manufacturerMissing || manufacturerIsLegacy) && (
                     <MenuItem value={values.manufacturerNo}>
                       {values.manufacturerNo} —{' '}
-                      {manufacturerCode
+                      {companyNo
                         ? `${manufacturerDisplayName(manufacturers, values.manufacturerNo)} (legacy)`
                         : tr('(not in company master)')}
                     </MenuItem>
                   )}
                   {[...manufacturers]
-                    .sort((a, b) => a.manufacturerCode.localeCompare(b.manufacturerCode))
+                    .sort((a, b) => a.companyNo.localeCompare(b.companyNo))
                     .map((m) => (
-                      <MenuItem key={m.id} value={m.manufacturerCode}>
-                        {m.manufacturerCode} — {m.nameEn}
+                      <MenuItem key={m.id} value={m.companyNo}>
+                        {m.companyNo} — {m.nameEn}
                         {m.isActive === false ? tr("(inactive)") : ''}
                       </MenuItem>
                     ))}

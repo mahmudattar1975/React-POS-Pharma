@@ -19,7 +19,7 @@ datasource db {
 // is a straight copy, not a reshaping exercise.
 model Sale {
   id          String @db.NVarChar(100) @id @default(uuid())
-  invoiceNo   String @db.NVarChar(100) @unique
+  invoiceNo   String @db.NVarChar(50) @unique
   // Terminal that issued this document. Set explicitly by routes/sales.ts from this PC's
   // branch.json; the default only covers rows written before branch tagging existed.
   branchId    String @db.NVarChar(100) @default("cc-br-001")
@@ -53,7 +53,7 @@ model Sale {
 
   // PrescriptionInfo, inlined - at most one per sale, so no separate table.
   prescriptionSource       String? @db.NVarChar(100)
-  prescriptionWasfatyRefNo String? @db.NVarChar(100)
+  prescriptionWasfatyRefNo String? @db.NVarChar(50)
   prescriberName           String? @db.NVarChar(100)
   prescriberId             String? @db.NVarChar(100)
   prescriptionId           String? @db.NVarChar(100)
@@ -80,7 +80,7 @@ model SaleLine {
   itemNameAr String @db.NVarChar(100)
   itemNameEn String @db.NVarChar(100)
   batchId    String @db.NVarChar(100)
-  batchNo    String @db.NVarChar(100)
+  batchNo    String @db.NVarChar(50)
   expiryDate DateTime
 
   qty       Int
@@ -116,7 +116,7 @@ model Payment {
   amount                Decimal @db.Decimal(12, 3)
   cardNetwork           String? @db.NVarChar(100)
   insuranceCompany      String? @db.NVarChar(100)
-  insuranceApprovalCode String? @db.NVarChar(100)
+  insuranceApprovalCode String? @db.NVarChar(50)
 
   @@map("payments")
 }
@@ -124,13 +124,13 @@ model Payment {
 // Mirrors ReturnHeader.
 model ReturnRecord {
   id                String @db.NVarChar(100) @id @default(uuid())
-  returnNo          String @db.NVarChar(100) @unique
+  returnNo          String @db.NVarChar(50) @unique
   branchId          String @db.NVarChar(100) @default("cc-br-001")
   companyId         String @db.NVarChar(100) @default("cc-co-001")
   date              DateTime
   originalInvoiceId String @db.NVarChar(100)
   sale              Sale     @relation(fields: [originalInvoiceId], references: [id])
-  originalInvoiceNo String @db.NVarChar(100)
+  originalInvoiceNo String @db.NVarChar(50)
   totalRefund       Decimal  @db.Decimal(12, 3)
   reason            String @db.NVarChar(100)
 
@@ -164,14 +164,14 @@ model Branch {
   // SEC-07: a branch belongs to exactly one company. A token claiming another company is denied
   // before it can reach this master; the default backfills the four seeded branches.
   companyId    String @db.NVarChar(100) @default("cc-co-001")
-  code         String @db.NVarChar(100) @unique  // short prefix used on invoices, e.g. RIY
+  code         String @db.NVarChar(50) @unique  // short prefix used on invoices, e.g. RIY
   nameEn       String @db.NVarChar(100)
   nameAr       String @db.NVarChar(100)
   address      String? @db.NVarChar(100)
   phone        String? @db.NVarChar(100)
   vatNumber    String? @db.NVarChar(100)
   crNumber     String? @db.NVarChar(100)
-  glnNo        String? @db.NVarChar(100)  // GS1 location number for RSD
+  glnNo        String? @db.NVarChar(50)  // GS1 location number for RSD
   costCenterId String? @db.NVarChar(100)  // links to the app's branch cost center for reporting
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
@@ -190,8 +190,8 @@ model Item {
   // Internal item code (recommended master's ItemCode). Mirrors the frontend Item.itemNo; nullable
   // so older rows and ERP scans without a code keep loading unchanged.
   itemNo   Int?
-  // Barcode stays NVARCHAR(100) text: numeric types would drop the leading zeros printed on packs.
-  barcode  String @db.NVarChar(100) @unique
+  // Barcode stays text (NVARCHAR(50)): numeric types would drop the leading zeros printed on packs.
+  barcode  String @db.NVarChar(50) @unique
   // Pack GTIN when it differs from the scannable barcode.
   gtin     String? @db.NVarChar(32)
 
@@ -215,7 +215,7 @@ model Item {
   // Manufacturer: the sequential text code the frontend stores and the matching FK are the SAME link.
   // The dbo.items trigger keeps them in sync: the text key wins (current MN001-style code or a
   // preserved legacy numeric alias), an unmatched key clears the FK, and a code-only write is filled
-  // from Manufacturers.ManufacturerCode.
+  // from Manufacturers.CompanyNo.
   manufacturerId Int?
   manufacturerNo String? @db.NVarChar(50)
   // Preferred vendor: same invariant (CustVendor.VendorNo is the stable key, VendorID the FK).
@@ -232,7 +232,7 @@ model Item {
   // (prescription / schedule_a..e); the booleans below are convenience filters for the same facts.
   controlledStatus   String? @db.NVarChar(100)
   drugClass          String? @db.NVarChar(100)
-  atcCode            String? @db.NVarChar(20)
+  atcCode            String? @db.NVarChar(50)
   sfdaRegistrationNo String? @db.NVarChar(50)
   countryOfOrigin    String? @db.NVarChar(100)
   storageCondition   String? @db.NVarChar(100)
@@ -357,13 +357,13 @@ model Location {
   @@map("Locations")
 }
 
-// Manufacturer / company master. Mirrors src/types/manufacturer.ts: ManufacturerCode is the stable
+// Manufacturer / company master. Mirrors src/types/manufacturer.ts: CompanyNo is the stable
 // MN001-style text key stored in Item.manufacturerNo, so renaming a company never breaks the item
 // link. The five seeded rows come from src/utils/seedData.ts's seedManufacturers; old numeric keys
 // remain resolvable through ManufacturerLegacyCode.
 model Manufacturer {
   manufacturerId   Int                     @id @default(autoincrement()) @map("ManufacturerID")
-  manufacturerCode String                  @unique @map("ManufacturerCode") @db.NVarChar(50)
+  companyNo String                  @unique @map("CompanyNo") @db.NVarChar(50)
   nameAr           String                  @map("ManufacturerNameAr") @db.NVarChar(150)
   nameEn           String                  @map("ManufacturerNameEn") @db.NVarChar(150)
   details          String?                 @map("Details") @db.NVarChar(2000)
@@ -449,7 +449,7 @@ model Batch {
   companyId               String @db.NVarChar(100) @default("cc-co-001")
   itemId                  String @db.NVarChar(100)
   item                    Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  batchNo                 String @db.NVarChar(100)
+  batchNo                 String @db.NVarChar(50)
   expiryDate              DateTime
   receivedDate            DateTime
   qtyOnHand               Int
@@ -474,7 +474,7 @@ model ReceivingBackupEvent {
   branchId   String   @db.NVarChar(100)
   companyId  String   @db.NVarChar(100) @default("cc-co-001")
   itemId     String   @db.NVarChar(100)
-  batchNo    String   @db.NVarChar(100)
+  batchNo    String   @db.NVarChar(50)
   qty        Int
   cashierId  Int
   createdAt  DateTime @default(now())
@@ -525,7 +525,7 @@ model IncentiveRecord {
   id              String @db.NVarChar(100) @id @default(cuid())
   saleId          String @db.NVarChar(100)
   sale            Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  invoiceNo       String @db.NVarChar(100)
+  invoiceNo       String @db.NVarChar(50)
   invoiceDate     DateTime
   itemId          String @db.NVarChar(100)
   itemNameEn      String @db.NVarChar(100)

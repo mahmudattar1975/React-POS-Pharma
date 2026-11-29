@@ -16,11 +16,11 @@ import NotesOutlinedIcon from '@mui/icons-material/NotesOutlined';
 import ToggleOnOutlinedIcon from '@mui/icons-material/ToggleOnOutlined';
 import type { Manufacturer } from '../../types/manufacturer';
 import {
-  formatManufacturerCode,
-  isManufacturerCodeTaken,
-  isValidManufacturerCode,
-  maxManufacturerCode,
-  nextManufacturerCode,
+  formatCompanyNo,
+  isCompanyNoTaken,
+  isValidCompanyNo,
+  maxCompanyNo,
+  nextCompanyNo,
 } from '../../utils/manufacturers';
 
 import { T, useT } from '../../i18n';
@@ -29,7 +29,7 @@ interface Props {
   manufacturer: Manufacturer | null; // null = creating
   manufacturers: Manufacturer[];
   onSave: (input: {
-    manufacturerCode: string;
+    companyNo: string;
     nameAr: string;
     nameEn: string;
     details?: string;
@@ -40,7 +40,7 @@ interface Props {
 }
 
 interface FormValues {
-  manufacturerCode: string;
+  companyNo: string;
   nameAr: string;
   nameEn: string;
   details: string;
@@ -54,7 +54,7 @@ export default function ManufacturerFormDialog({
 }: Props) {
   const tr = useT();
   const [values, setValues] = useState<FormValues>(() => ({
-    manufacturerCode: manufacturer?.manufacturerCode ?? nextManufacturerCode(manufacturers),
+    companyNo: manufacturer?.companyNo ?? nextCompanyNo(manufacturers),
     nameAr: manufacturer?.nameAr ?? '',
     nameEn: manufacturer?.nameEn ?? '',
     details: manufacturer?.details ?? '',
@@ -63,11 +63,11 @@ export default function ManufacturerFormDialog({
   const [submitted, setSubmitted] = useState(false);
 
   const errors = useMemo(() => {
-    const e: { manufacturerCode?: string; nameAr?: string; nameEn?: string; details?: string } = {};
-    if (!isValidManufacturerCode(values.manufacturerCode)) {
-      e.manufacturerCode = 'Enter a code like MN001.';
-    } else if (isManufacturerCodeTaken(manufacturers, values.manufacturerCode, manufacturer?.id)) {
-      e.manufacturerCode = 'Another company already uses this code.';
+    const e: { companyNo?: string; nameAr?: string; nameEn?: string; details?: string } = {};
+    if (!isValidCompanyNo(values.companyNo)) {
+      e.companyNo = 'Enter a code like MN001.';
+    } else if (isCompanyNoTaken(manufacturers, values.companyNo, manufacturer?.id)) {
+      e.companyNo = 'Another company already uses this code.';
     }
     if (!values.nameAr.trim()) e.nameAr = 'Arabic name is required.';
     if (!values.nameEn.trim()) e.nameEn = 'English name is required.';
@@ -81,18 +81,18 @@ export default function ManufacturerFormDialog({
   // The code is generated from the highest suffix in use; show a duplicate immediately if the
   // master was edited in another tab since this dialog opened.
   const liveCodeError = useMemo(() => {
-    if (!isValidManufacturerCode(values.manufacturerCode)) return undefined;
-    return isManufacturerCodeTaken(manufacturers, values.manufacturerCode, manufacturer?.id)
+    if (!isValidCompanyNo(values.companyNo)) return undefined;
+    return isCompanyNoTaken(manufacturers, values.companyNo, manufacturer?.id)
       ? 'Another company already uses this code.'
       : undefined;
-  }, [values.manufacturerCode, manufacturers, manufacturer?.id]);
+  }, [values.companyNo, manufacturers, manufacturer?.id]);
 
   function patch<K extends keyof FormValues>(key: K, value: FormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
   }
 
-  function errorFor(key: 'manufacturerCode' | 'nameAr' | 'nameEn' | 'details'): string | undefined {
-    if (key === 'manufacturerCode') return submitted ? errors.manufacturerCode : liveCodeError;
+  function errorFor(key: 'companyNo' | 'nameAr' | 'nameEn' | 'details'): string | undefined {
+    if (key === 'companyNo') return submitted ? errors.companyNo : liveCodeError;
     return submitted ? errors[key] : undefined;
   }
 
@@ -109,7 +109,7 @@ export default function ManufacturerFormDialog({
       return;
     }
     onSave({
-      manufacturerCode: formatManufacturerCode(values.manufacturerCode),
+      companyNo: formatCompanyNo(values.companyNo),
       nameAr: values.nameAr.trim(),
       nameEn: values.nameEn.trim(),
       details: values.details.trim() === '' ? undefined : values.details.trim(),
@@ -144,8 +144,8 @@ export default function ManufacturerFormDialog({
             </Typography>
             <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
               {manufacturer
-                ? `${tr("Company code ")}${manufacturer.manufacturerCode}${tr(" · last code ")}${formatManufacturerCode(String(maxManufacturerCode(manufacturers)))}`
-                : `${tr("Last code ")}${maxManufacturerCode(manufacturers) ? formatManufacturerCode(String(maxManufacturerCode(manufacturers))) : '—'}${tr(" · next code ")}${values.manufacturerCode || '—'}`}
+                ? `${tr("Company code ")}${manufacturer.companyNo}${tr(" · last code ")}${formatCompanyNo(String(maxCompanyNo(manufacturers)))}`
+                : `${tr("Last code ")}${maxCompanyNo(manufacturers) ? formatCompanyNo(String(maxCompanyNo(manufacturers))) : '—'}${tr(" · next code ")}${values.companyNo || '—'}`}
             </Typography>
           </Box>
           {manufacturer ? (
@@ -177,10 +177,10 @@ export default function ManufacturerFormDialog({
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
               <TextField
                 label={tr('Manufacturer Code')}
-                value={values.manufacturerCode}
-                error={!!errorFor('manufacturerCode')}
+                value={values.companyNo}
+                error={!!errorFor('companyNo')}
                 helperText={
-                  errorFor('manufacturerCode') ??
+                  errorFor('companyNo') ??
                   'Assigned from the last code (MN001, MN002, …) and fixed once saved'
                 }
                 size="small"

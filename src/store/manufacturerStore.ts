@@ -5,11 +5,11 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Manufacturer } from '../types/manufacturer';
 import { seedManufacturers } from '../utils/seedData';
-import { formatManufacturerCode, nextManufacturerCode } from '../utils/manufacturers';
+import { formatCompanyNo, nextCompanyNo } from '../utils/manufacturers';
 
 export interface ManufacturerInput {
-  // Optional: the form prefills nextManufacturerCode(), but callers may supply a canonical code.
-  manufacturerCode?: string;
+  // Optional: the form prefills nextCompanyNo(), but callers may supply a canonical code.
+  companyNo?: string;
   nameAr: string;
   nameEn: string;
   details?: string;
@@ -19,20 +19,25 @@ export interface ManufacturerInput {
 interface ManufacturerState {
   manufacturers: Manufacturer[];
   // Preview of the code the next company will get ("اخر رقم" + 1). addManufacturer assigns it.
-  nextManufacturerCode: () => string;
+  nextCompanyNo: () => string;
   addManufacturer: (input: ManufacturerInput) => Manufacturer;
-  updateManufacturer: (id: string, input: Partial<Omit<ManufacturerInput, 'manufacturerCode'>>) => void;
+  updateManufacturer: (id: string, input: Partial<Omit<ManufacturerInput, 'companyNo'>>) => void;
   removeManufacturer: (id: string) => void;
 }
 
 // Persisted rows from before the rename still carry a numeric companyNo. Convert it to an MN code
 // and keep the number as a legacy alias so old item keys keep resolving offline.
-type StoredManufacturer = Partial<Manufacturer> & { companyNo?: number };
+type StoredManufacturer = Omit<Partial<Manufacturer>, 'companyNo'> & { companyNo?: number | string };
 
 function normaliseManufacturer(row: StoredManufacturer, fallbackCode: string): Manufacturer {
   const legacyNumber = Number(row.companyNo);
-  const hasLegacyNumber = Number.isInteger(legacyNumber) && legacyNumber > 0;
-  const source = row.manufacturerCode ?? (hasLegacyNumber ? String(legacyNumber) : fallbackCode);
+  const hasLegacyNumber = typeof row.companyNo === 'number' && Number.isInteger(legacyNumber) && legacyNumber > 0;
+  const source =
+    typeof row.companyNo === 'string' && row.companyNo.trim() !== ''
+      ? row.companyNo
+      : hasLegacyNumber
+        ? String(legacyNumber)
+        : fallbackCode;
   const legacyCodes = [...(row.legacyCodes ?? [])];
   if (hasLegacyNumber) {
     const oldKey = String(legacyNumber);
@@ -43,7 +48,7 @@ function normaliseManufacturer(row: StoredManufacturer, fallbackCode: string): M
     ...rest,
     nameAr: row.nameAr ?? '',
     nameEn: row.nameEn ?? '',
-    manufacturerCode: formatManufacturerCode(source),
+    companyNo: formatCompanyNo(source),
     legacyCodes,
   } as Manufacturer;
 }
@@ -53,14 +58,14 @@ export const useManufacturerStore = create<ManufacturerState>()(
     (set, get) => ({
       manufacturers: seedManufacturers,
 
-      nextManufacturerCode: () => nextManufacturerCode(get().manufacturers),
+      nextCompanyNo: () => nextCompanyNo(get().manufacturers),
 
       addManufacturer: (input) => {
         const company: Manufacturer = {
           ...input,
           id: `mfr-${Date.now()}`,
-          manufacturerCode: formatManufacturerCode(
-            input.manufacturerCode ?? nextManufacturerCode(get().manufacturers)
+          companyNo: formatCompanyNo(
+            input.companyNo ?? nextCompanyNo(get().manufacturers)
           ),
           updatedAt: new Date().toISOString(),
         };
@@ -70,10 +75,10 @@ export const useManufacturerStore = create<ManufacturerState>()(
 
       updateManufacturer: (id, input) => {
         set((s) => ({
-          // manufacturerCode is deliberately not patchable: it is the key item rows store.
+          // companyNo is deliberately not patchable: it is the key item rows store.
           manufacturers: s.manufacturers.map((m) =>
             m.id === id
-              ? { ...m, ...input, manufacturerCode: m.manufacturerCode, updatedAt: new Date().toISOString() }
+              ? { ...m, ...input, companyNo: m.companyNo, updatedAt: new Date().toISOString() }
               : m
           ),
         }));
@@ -95,22 +100,22 @@ export const useManufacturerStore = create<ManufacturerState>()(
 
         stored.forEach((row, index) => {
           let next = normaliseManufacturer(row, `MN${String(index + 1).padStart(3, '0')}`);
-          while (usedCodes.has(next.manufacturerCode.toLowerCase())) {
-            next = { ...next, manufacturerCode: nextManufacturerCode(normalised) };
+          while (usedCodes.has(next.companyNo.toLowerCase())) {
+            next = { ...next, companyNo: nextCompanyNo(normalised) };
           }
-          usedCodes.add(next.manufacturerCode.toLowerCase());
+          usedCodes.add(next.companyNo.toLowerCase());
           normalised.push(next);
         });
 
         const ids = new Set(normalised.map((m) => m.id));
-        const codes = new Set(normalised.map((m) => m.manufacturerCode.toLowerCase()));
+        const codes = new Set(normalised.map((m) => m.companyNo.toLowerCase()));
         return {
           ...current,
           ...p,
           manufacturers: [
             ...normalised,
             ...current.manufacturers.filter(
-              (m) => !ids.has(m.id) && !codes.has(m.manufacturerCode.toLowerCase())
+              (m) => !ids.has(m.id) && !codes.has(m.companyNo.toLowerCase())
             ),
           ],
         };

@@ -11,7 +11,7 @@ const CODE_PATTERN = /^MN(\d+)$/;
 // Accept both a canonical code and a legacy numeric CompanyNo and return the canonical text code.
 // Unknown text is upper-cased but left alone so the form can report it as invalid instead of hiding
 // a typo behind a generated number.
-export function formatManufacturerCode(value: string | number): string {
+export function formatCompanyNo(value: string | number): string {
   const text = String(value).trim().toUpperCase();
   const match = CODE_PATTERN.exec(text);
   if (match) return `${CODE_PREFIX}${String(Number(match[1])).padStart(CODE_WIDTH, '0')}`;
@@ -22,18 +22,18 @@ export function formatManufacturerCode(value: string | number): string {
   return text;
 }
 
-export function isValidManufacturerCode(value: string): boolean {
-  const formatted = formatManufacturerCode(value);
+export function isValidCompanyNo(value: string): boolean {
+  const formatted = formatCompanyNo(value);
   const match = CODE_PATTERN.exec(formatted);
   return !!match && Number(match[1]) > 0 && formatted.length >= CODE_PREFIX.length + CODE_WIDTH;
 }
 
 // Highest numeric suffix currently in use (0 when the master has no valid codes). Malformed/legacy
 // values are ignored rather than throwing, so one bad row cannot stop the next code being assigned.
-export function maxManufacturerCode(companies: Pick<Manufacturer, 'manufacturerCode'>[]): number {
+export function maxCompanyNo(companies: Pick<Manufacturer, 'companyNo'>[]): number {
   let max = 0;
   for (const company of companies) {
-    const match = CODE_PATTERN.exec(formatManufacturerCode(company.manufacturerCode));
+    const match = CODE_PATTERN.exec(formatCompanyNo(company.companyNo));
     if (!match) continue;
     const n = Number(match[1]);
     if (n > max) max = n;
@@ -42,31 +42,31 @@ export function maxManufacturerCode(companies: Pick<Manufacturer, 'manufacturerC
 }
 
 // The text code the NEXT saved company gets (shown read-only on the form; addManufacturer assigns it).
-export function nextManufacturerCode(companies: Pick<Manufacturer, 'manufacturerCode'>[]): string {
-  return `${CODE_PREFIX}${String(maxManufacturerCode(companies) + 1).padStart(CODE_WIDTH, '0')}`;
+export function nextCompanyNo(companies: Pick<Manufacturer, 'companyNo'>[]): string {
+  return `${CODE_PREFIX}${String(maxCompanyNo(companies) + 1).padStart(CODE_WIDTH, '0')}`;
 }
 
 // True when another company already owns this code. Used on the form as a final guard before saving,
 // so two companies can never answer to the same key.
-export function isManufacturerCodeTaken(
-  companies: Pick<Manufacturer, 'id' | 'manufacturerCode'>[],
+export function isCompanyNoTaken(
+  companies: Pick<Manufacturer, 'id' | 'companyNo'>[],
   code: string,
   editingId?: string
 ): boolean {
-  const candidate = formatManufacturerCode(code);
-  return companies.some((c) => c.id !== editingId && formatManufacturerCode(c.manufacturerCode) === candidate);
+  const candidate = formatCompanyNo(code);
+  return companies.some((c) => c.id !== editingId && formatCompanyNo(c.companyNo) === candidate);
 }
 
 // Current code plus any preserved old numeric keys. An item written before the rename may still hold
 // one of those aliases; it must resolve to this same master row.
-export function manufacturerItemKeys(company: Pick<Manufacturer, 'manufacturerCode' | 'legacyCodes'>): string[] {
-  return [company.manufacturerCode, ...(company.legacyCodes ?? [])]
+export function manufacturerItemKeys(company: Pick<Manufacturer, 'companyNo' | 'legacyCodes'>): string[] {
+  return [company.companyNo, ...(company.legacyCodes ?? [])]
     .map((value) => value.trim())
     .filter((value, index, all) => value !== '' && all.indexOf(value) === index);
 }
 
 export function matchesManufacturerKey(
-  company: Pick<Manufacturer, 'manufacturerCode' | 'legacyCodes'>,
+  company: Pick<Manufacturer, 'companyNo' | 'legacyCodes'>,
   value: string | undefined
 ): boolean {
   const key = value?.trim().toLowerCase();
@@ -76,24 +76,24 @@ export function matchesManufacturerKey(
 
 // Canonical code for a stored key (current code or legacy alias), or undefined when no master owns
 // it. Used by the Item Master to migrate an offline legacy key to the MN code on the next save.
-export function resolveManufacturerCode(
-  companies: Pick<Manufacturer, 'manufacturerCode' | 'legacyCodes'>[],
+export function resolveCompanyNo(
+  companies: Pick<Manufacturer, 'companyNo' | 'legacyCodes'>[],
   value: string | undefined
 ): string | undefined {
   if (!value) return undefined;
-  return companies.find((c) => matchesManufacturerKey(c, value))?.manufacturerCode;
+  return companies.find((c) => matchesManufacturerKey(c, value))?.companyNo;
 }
 
 // One-line label used by pickers: code first so items stay readable even when two companies share
 // a similar short name.
-export function manufacturerLabel(company: Pick<Manufacturer, 'manufacturerCode' | 'nameEn'>): string {
-  return `${formatManufacturerCode(company.manufacturerCode)} — ${company.nameEn}`;
+export function manufacturerLabel(company: Pick<Manufacturer, 'companyNo' | 'nameEn'>): string {
+  return `${formatCompanyNo(company.companyNo)} — ${company.nameEn}`;
 }
 
 // The name to show on the item master row: the current master name when the stored key still
 // resolves (current code or legacy alias), otherwise the raw stored value.
 export function manufacturerDisplayName(
-  companies: Pick<Manufacturer, 'manufacturerCode' | 'legacyCodes' | 'nameEn'>[],
+  companies: Pick<Manufacturer, 'companyNo' | 'legacyCodes' | 'nameEn'>[],
   code: string | undefined
 ): string | undefined {
   if (!code) return undefined;
