@@ -68,6 +68,22 @@ WHERE EXISTS (SELECT 1 FROM [dbo].[Manufacturers] AS [m] WHERE [m].[Manufacturer
       WHERE [a].[LegacyCode] = [s].[LegacyCode] AND [a].[ManufacturerID] <> [s].[ManufacturerID]
   );
 
+-- The saved trigger body still compares CompanyNo as an INT. Drop it before the type change and
+-- recreate it at the end. Vendor logic is unchanged; manufacturer matching accepts the current code
+-- or any preserved legacy alias.
+IF OBJECT_ID(N'[dbo].[items_sync_master_keys]', N'TR') IS NOT NULL
+    DROP TRIGGER [dbo].[items_sync_master_keys];
+
+-- SQL Server will not ALTER a column that a unique constraint is built on, so remove the old
+-- INT-based constraint first. The column must already be NVARCHAR before any MN code is written.
+IF EXISTS (
+    SELECT 1 FROM [sys].[indexes]
+    WHERE [name] = N'Manufacturers_CompanyNo_key' AND [object_id] = OBJECT_ID(N'[dbo].[Manufacturers]')
+)
+    EXEC sp_executesql N'ALTER TABLE [dbo].[Manufacturers] DROP CONSTRAINT [Manufacturers_CompanyNo_key];';
+
+EXEC sp_executesql N'ALTER TABLE [dbo].[Manufacturers] ALTER COLUMN [CompanyNo] NVARCHAR(50) NOT NULL;';
+
 -- One deterministic code per old number: 1..999 are zero-padded to MN001..MN999; larger legacy
 -- numbers keep all their digits so no two manufacturers can collapse onto the same code. Values that
 -- are already MN codes are left alone, which makes a re-run harmless.
@@ -99,22 +115,6 @@ IF EXISTS (
 )
     THROW 50003, N''Cannot apply sequential manufacturer codes: duplicate CompanyNo values found.'', 1;
 ';
-
--- The saved trigger body still compares CompanyNo as an INT. Drop it before the type change and
--- recreate it at the end. Vendor logic is unchanged; manufacturer matching accepts the current code
--- or any preserved legacy alias.
-IF OBJECT_ID(N'[dbo].[items_sync_master_keys]', N'TR') IS NOT NULL
-    DROP TRIGGER [dbo].[items_sync_master_keys];
-
--- SQL Server will not ALTER a column that a unique constraint is built on, so remove the old
--- INT-based constraint first and rebuild it on the converted text column.
-IF EXISTS (
-    SELECT 1 FROM [sys].[indexes]
-    WHERE [name] = N'Manufacturers_CompanyNo_key' AND [object_id] = OBJECT_ID(N'[dbo].[Manufacturers]')
-)
-    EXEC sp_executesql N'ALTER TABLE [dbo].[Manufacturers] DROP CONSTRAINT [Manufacturers_CompanyNo_key];';
-
-EXEC sp_executesql N'ALTER TABLE [dbo].[Manufacturers] ALTER COLUMN [CompanyNo] NVARCHAR(50) NOT NULL;';
 
 IF NOT EXISTS (
     SELECT 1 FROM [sys].[indexes]

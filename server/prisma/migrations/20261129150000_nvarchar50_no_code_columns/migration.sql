@@ -88,21 +88,35 @@ IF EXISTS (SELECT 1 FROM [sys].[indexes] WHERE [name] = N'receiving_backup_event
 IF EXISTS (SELECT 1 FROM [sys].[indexes] WHERE [name] = N'receiving_backup_events_companyId_branchId_itemId_batchNo_idx' AND [object_id] = OBJECT_ID(N'[dbo].[receiving_backup_events]'))
     DROP INDEX [receiving_backup_events_companyId_branchId_itemId_batchNo_idx] ON [dbo].[receiving_backup_events];
 
-ALTER TABLE [dbo].[sales] ALTER COLUMN [invoiceNo] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[sales] ALTER COLUMN [prescriptionWasfatyRefNo] NVARCHAR(50) NULL;
-ALTER TABLE [dbo].[sale_lines] ALTER COLUMN [batchNo] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[payments] ALTER COLUMN [insuranceApprovalCode] NVARCHAR(50) NULL;
-ALTER TABLE [dbo].[return_records] ALTER COLUMN [returnNo] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[return_records] ALTER COLUMN [originalInvoiceNo] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[branches] ALTER COLUMN [code] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[branches] ALTER COLUMN [glnNo] NVARCHAR(50) NULL;
-ALTER TABLE [dbo].[items] ALTER COLUMN [atcCode] NVARCHAR(50) NULL;
-ALTER TABLE [dbo].[items] ALTER COLUMN [barcode] NVARCHAR(50) NOT NULL;
-IF OBJECT_ID(N'[dbo].[ItemBarcodes]', N'U') IS NOT NULL
+IF COL_LENGTH(N'[dbo].[sales]', N'invoiceNo') IS NOT NULL
+    ALTER TABLE [dbo].[sales] ALTER COLUMN [invoiceNo] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[sales]', N'prescriptionWasfatyRefNo') IS NOT NULL
+    ALTER TABLE [dbo].[sales] ALTER COLUMN [prescriptionWasfatyRefNo] NVARCHAR(50) NULL;
+IF COL_LENGTH(N'[dbo].[sale_lines]', N'batchNo') IS NOT NULL
+    ALTER TABLE [dbo].[sale_lines] ALTER COLUMN [batchNo] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[payments]', N'insuranceApprovalCode') IS NOT NULL
+    ALTER TABLE [dbo].[payments] ALTER COLUMN [insuranceApprovalCode] NVARCHAR(50) NULL;
+IF COL_LENGTH(N'[dbo].[return_records]', N'returnNo') IS NOT NULL
+    ALTER TABLE [dbo].[return_records] ALTER COLUMN [returnNo] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[return_records]', N'originalInvoiceNo') IS NOT NULL
+    ALTER TABLE [dbo].[return_records] ALTER COLUMN [originalInvoiceNo] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[branches]', N'code') IS NOT NULL
+    ALTER TABLE [dbo].[branches] ALTER COLUMN [code] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[branches]', N'glnNo') IS NOT NULL
+    ALTER TABLE [dbo].[branches] ALTER COLUMN [glnNo] NVARCHAR(50) NULL;
+IF COL_LENGTH(N'[dbo].[items]', N'atcCode') IS NOT NULL
+    ALTER TABLE [dbo].[items] ALTER COLUMN [atcCode] NVARCHAR(50) NULL;
+IF COL_LENGTH(N'[dbo].[items]', N'barcode') IS NOT NULL
+    ALTER TABLE [dbo].[items] ALTER COLUMN [barcode] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[ItemBarcodes]', N'Barcode') IS NOT NULL
     ALTER TABLE [dbo].[ItemBarcodes] ALTER COLUMN [Barcode] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[batches] ALTER COLUMN [batchNo] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[receiving_backup_events] ALTER COLUMN [batchNo] NVARCHAR(50) NOT NULL;
-ALTER TABLE [dbo].[incentive_records] ALTER COLUMN [invoiceNo] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[batches]', N'batchNo') IS NOT NULL
+    ALTER TABLE [dbo].[batches] ALTER COLUMN [batchNo] NVARCHAR(50) NOT NULL;
+IF COL_LENGTH(N'[dbo].[receiving_backup_events]', N'batchNo') IS NOT NULL
+    ALTER TABLE [dbo].[receiving_backup_events] ALTER COLUMN [batchNo] NVARCHAR(50) NOT NULL;
+-- incentive_records is not present in every environment; keep the rule idempotent.
+IF COL_LENGTH(N'[dbo].[incentive_records]', N'invoiceNo') IS NOT NULL
+    ALTER TABLE [dbo].[incentive_records] ALTER COLUMN [invoiceNo] NVARCHAR(50) NOT NULL;
 
 -- Recreate the same indexes and unique constraints.
 IF NOT EXISTS (SELECT 1 FROM [sys].[indexes] WHERE [name] = N'sales_invoiceNo_key' AND [object_id] = OBJECT_ID(N'[dbo].[sales]'))
