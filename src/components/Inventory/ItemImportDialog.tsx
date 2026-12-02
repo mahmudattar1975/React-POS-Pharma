@@ -46,6 +46,7 @@ const FIELD_LABEL: Record<ItemImportField, string> = {
   nameEn: 'English name *',
   nameAr: 'Arabic name',
   basePrice: 'Sale price',
+  costPrice: 'Cost price',
   vatRate: 'VAT rate',
   category: 'Category (free text)',
   itemCategories: 'CategoryID (Categories)',
@@ -230,7 +231,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
             </Button>
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            <T>Download the sample to see the exact columns (barcode, names, price, VAT, category, unit, reorder level, controlled status and REGISTRATION_NO) — no switch columns are needed. Every imported item is Active; taxable is true only when VAT is 15%, otherwise false. A blank barcode is replaced by an Item No-based cosmetic code on apply, copied to GTIN; blank text fields become &quot;None&quot;. REGISTRATION_NO fills the Item Master Registration No / dbo.items.sfdaRegistrationNo field. The &quot;Field mapping&quot; sheet shows which Item Master field and SQL column each column fills. The first sheet is imported; delete its two example rows before using your own items.</T>
+            <T>Download the sample to see the exact columns (barcode, Item No, names, sale price, cost price, VAT, category, unit, reorder level, batch/expiry tracking, controlled status, REGISTRATION_NO, vendor and manufacturer). Every imported item is Active; taxable is true only when VAT is 15%, otherwise false. A blank barcode is replaced by an Item No-based cosmetic code on apply, copied to GTIN; blank text fields become &quot;None&quot;. REGISTRATION_NO fills the Item Master Registration No / dbo.items.sfdaRegistrationNo field. The &quot;Field mapping&quot; sheet shows which Item Master field and SQL column each column fills. The first sheet is imported; delete its two example rows before using your own items.</T>
           </Typography>
           {fileError && <Alert severity="error">{fileError}</Alert>}
 

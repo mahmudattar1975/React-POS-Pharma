@@ -8,6 +8,8 @@ import { barcodeKey, ITEM_IMPORT_NONE, validateItemImportBody, type ItemImportIn
 import { assignAutoImportCodes, AutoCodeConflict } from '../items/autoCodes.js';
 import { resolveImportMasters, rollbackImportMasters, type ImportMasterSnapshot } from '../items/masters.js';
 import { resolveImportUnits } from '../items/units.js';
+import { formatItemCode, nextItemCodes } from '../items/codes.js';
+import { browserItemId, itemIdToDecimal, itemIdToNumber, nextItemId } from '../items/ids.js';
 
 // Excel → item master. The browser owns file parsing and the review screen, but this endpoint is the
 // only writer: it validates again, then upserts by barcode into BOTH catalogues -
@@ -19,9 +21,11 @@ import { resolveImportUnits } from '../items/units.js';
 export const itemsRouter = Router();
 
 interface AppRow {
-  id: string;
+  id: number;
+  legacyId: string;
   barcode: string;
   itemNo: number | null;
+  itemCode: string | null;
   gtin: string | null;
   nameAr: string;
   nameEn: string;
@@ -30,6 +34,7 @@ interface AppRow {
   category: string;
   categoryId: number | null;
   basePrice: number;
+  costPrice: number | null;
   vatRate: number;
   controlledStatus: string | null;
   requiresBatchTracking: boolean;
@@ -56,8 +61,8 @@ interface LegacyRow {
 }
 
 type AppSnapshot =
-  | { kind: 'create'; id: string }
-  | { kind: 'update'; id: string; before: AppRow };
+  | { kind: 'create'; id: number }
+  | { kind: 'update'; id: number; before: AppRow };
 
 type LegacySnapshot =
   | { kind: 'create'; id: number }
@@ -65,12 +70,12 @@ type LegacySnapshot =
 
 interface AliasRow {
   Id: number;
-  ItemId: string;
+  ItemId: Prisma.Decimal;
   Barcode: string;
 }
 
 interface AliasSnapshot {
-  itemId: string;
+  itemId: number;
   before: AliasRow[];
 }
 
@@ -78,8 +83,8 @@ interface AliasSnapshot {
 // owner which code to fix instead of silently reassigning a scannable identity.
 class ImportConflict extends Error {}
 
-async function aliasesForItems(itemIds: string[]): Promise<Map<string, string[]>> {
-  const result = new Map<string, string[]>();
+async function aliasesForItems(itemIds: number[]): Promise<Map<number, string[]>> {
+  const result = new Map<number, string[]>();
   for (let i = 0; i < itemIds.length; i += 500) {
     const rows = await prisma.$queryRaw<AliasRow[]>`
       SELECT [Id], [ItemId], [Barcode] FROM [dbo].[ItemBarcodes]
@@ -87,9 +92,10 @@ async function aliasesForItems(itemIds: string[]): Promise<Map<string, string[]>
       ORDER BY [Id]
     `;
     for (const row of rows) {
-      const codes = result.get(row.ItemId) ?? [];
+      const key = itemIdToNumber(row.ItemId);
+      const codes = result.get(key) ?? [];
       codes.push(row.Barcode);
-      result.set(row.ItemId, codes);
+      result.set(key, codes);
     }
   }
   return result;
@@ -107,7 +113,7 @@ async function aliasOwners(codes: string[]): Promise<AliasRow[]> {
   return all;
 }
 
-async function replaceAliases(itemId: string, codes: string[]): Promise<AliasSnapshot> {
+async function replaceAliases(itemId: number, codes: string[]): Promise<AliasSnapshot> {
   const before = await prisma.$queryRaw<AliasRow[]>`
     SELECT [Id], [ItemId], [Barcode] FROM [dbo].[ItemBarcodes]
     WHERE [ItemId] = ${itemId} ORDER BY [Id]
@@ -158,7 +164,7 @@ itemsRouter.get('/', async (_req, res) => {
     const rows = await prisma.item.findMany({
       orderBy: { nameEn: 'asc' },
       select: {
-        id: true, barcode: true, itemNo: true, gtin: true, nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
+        id: true, legacyId: true, barcode: true, itemNo: true, itemCode: true, gtin: true, nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
         categoryId: true, brandId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
         requiresBatchTracking: true, requiresExpiryDate: true, reorderLevel: true,
         requiresPrescription: true, isControlledDrug: true, isTaxable: true,
@@ -168,14 +174,16 @@ itemsRouter.get('/', async (_req, res) => {
     });
     // Alternate codes are part of the shared catalogue too: a branch that never imported the file
     // must still recognise a scanned alias on boot.
-    const aliases = await aliasesForItems(rows.map((row) => row.id));
+    const aliases = await aliasesForItems(rows.map((row) => itemIdToNumber(row.id)));
     res.json({
       items: rows.map((row) => ({
-        id: row.id,
+        // SQL uses a numeric row number; terminals keep their existing string id via legacyId.
+        id: browserItemId(row),
         barcode: row.barcode,
-        itemNo: row.itemNo,
+        itemNo: row.itemNo === null ? null : Number(row.itemNo),
+        itemCode: row.itemCode,
         gtin: row.gtin,
-        barcodes: aliases.get(row.id) ?? [],
+        barcodes: aliases.get(itemIdToNumber(row.id)) ?? [],
         nameAr: row.nameAr,
         nameEn: row.nameEn,
         unit: row.unit,
@@ -298,9 +306,9 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
         prisma.item.findMany({
           where: { barcode: { in: chunk } },
           select: {
-            id: true, barcode: true, itemNo: true, gtin: true,
+            id: true, legacyId: true, barcode: true, itemNo: true, itemCode: true, gtin: true,
             nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
-            categoryId: true, basePrice: true, vatRate: true, controlledStatus: true,
+            categoryId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
             requiresBatchTracking: true, requiresExpiryDate: true, requiresSerialNumber: true,
             requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
             isTemperatureSensitive: true, reorderLevel: true,
@@ -318,7 +326,11 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
     // Prisma returns Decimal objects; the snapshot/rollback path works with plain numbers.
     const appRows: AppRow[] = appRowsRaw.map((row) => ({
       ...row,
+      id: itemIdToNumber(row.id),
+      legacyId: row.legacyId ?? `itm-${row.id.toString()}`,
+      itemNo: row.itemNo === null ? null : Number(row.itemNo),
       basePrice: row.basePrice.toNumber(),
+      costPrice: row.costPrice?.toNumber() ?? null,
       vatRate: row.vatRate.toNumber(),
     }));
     const legacyRows: LegacyRow[] = legacyRowsRaw.map((row) => ({
@@ -330,20 +342,40 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
     const appByCode = byBarcode(appRows);
     const legacyByCode = byLegacyCode(legacyRows);
     const appById = new Map(appRows.map((row) => [row.id, row]));
-    const usedIds = new Set(appById.keys());
+    const appByLegacyId = new Map(appRows.map((row) => [row.legacyId, row]));
+    const usedRowNumbers = new Set(appById.keys());
+    const usedLegacyIds = new Set(appByLegacyId.keys());
+    let nextRowNumber = await nextItemId(prisma);
+    const allocateRowNumber = (): number => {
+      while (usedRowNumbers.has(nextRowNumber)) nextRowNumber += 1;
+      const allocated = nextRowNumber;
+      usedRowNumbers.add(allocated);
+      nextRowNumber += 1;
+      return allocated;
+    };
+    const allocateLegacyId = (preferred?: string): string => {
+      let candidate = (preferred?.trim() || `imp-${randomUUID()}`).slice(0, 100);
+      // A legacy id already used by another item must never be claimed a second time.
+      while (usedLegacyIds.has(candidate)) candidate = `imp-${randomUUID()}`;
+      usedLegacyIds.add(candidate);
+      return candidate;
+    };
 
-    // Choose the id once, before any write. Imported rows that already exist locally keep the
-    // browser's id where possible, so local batches/sales still point at the same master row.
+    // Choose the identity once, before any write. Rows already in SQL keep their numeric row number
+    // and their browser-facing legacy id, so local batches/sales still point at the same master row.
     const prepared = inputs.map((input) => {
       const key = barcodeKey(input.barcode);
       const existing = appByCode.get(key);
-      let id = existing?.id ?? input.preferredId ?? `imp-${randomUUID()}`;
-      const owner = appById.get(id);
-      if (owner && barcodeKey(owner.barcode) !== key) id = `imp-${randomUUID()}`;
-      while (usedIds.has(id)) id = `imp-${randomUUID()}`;
-      usedIds.add(id);
-      return { ...input, id, appExisting: existing, legacyExisting: legacyByCode.get(key) };
+      const id = existing?.id ?? allocateRowNumber();
+      const legacyId = existing?.legacyId ?? allocateLegacyId(input.preferredId);
+      return { ...input, id, legacyId, appExisting: existing, legacyExisting: legacyByCode.get(key) };
     });
+
+    // Every item needs a stable ITM-001 code. Created rows (and older rows that still have none) get
+    // one from the highest suffix already in SQL, so two branches cannot invent the same code.
+    const codeNeeded = prepared.filter((row) => !formatItemCode(row.appExisting?.itemCode));
+    const generatedCodes = await nextItemCodes(prisma, codeNeeded.length);
+    const itemCodesById = new Map<number, string>(codeNeeded.map((row, index) => [row.id, generatedCodes[index]]));
 
     // A scanned code must name exactly one product. Check every code in the file - primary and
     // alias - against both the main-Barcode column and the ItemBarcodes table before writing.
@@ -360,7 +392,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
         })),
       ]);
       const aliasByCode = new Map(aliases.map((row) => [barcodeKey(row.Barcode), row.ItemId]));
-      const mainByCode = new Map(mains.map((row) => [barcodeKey(row.barcode), row.id]));
+      const mainByCode = new Map(mains.map((row) => [barcodeKey(row.barcode), itemIdToNumber(row.id)]));
       for (const row of prepared) {
         for (const code of [row.barcode, ...(row.barcodes ?? [])]) {
           const ownerId = aliasByCode.get(barcodeKey(code)) ?? mainByCode.get(barcodeKey(code));
@@ -402,8 +434,12 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           // Generated codes arrive with an Item No and GTIN. A direct POST without them leaves an
           // existing identity untouched; a new row simply stores SQL NULL in those columns.
           ...(row.itemNo !== undefined ? { itemNo: row.itemNo } : {}),
+          // Cosmetic code assigned above; an existing code is never rewritten by a re-import.
+          ...(itemCodesById.has(row.id) ? { itemCode: itemCodesById.get(row.id) } : {}),
           ...(row.gtin !== undefined ? { gtin: row.gtin } : {}),
           basePrice: row.basePrice,
+          // A blank Excel cell leaves an existing cost alone; a supplied value replaces it.
+          ...(row.costPrice !== undefined ? { costPrice: row.costPrice } : {}),
           vatRate: row.vatRate,
           // A blank controlled-status cell means "not supplied", not "clear a restriction that was
           // set in the app", so an update leaves an existing value alone.
@@ -429,11 +465,15 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
         };
         if (row.appExisting) {
           appSnapshots.push({ kind: 'update', id: row.appExisting.id, before: row.appExisting });
-          await prisma.item.update({ where: { id: row.appExisting.id }, data });
+          await prisma.item.update({ where: { id: itemIdToDecimal(row.appExisting.id) }, data });
           appUpdated += 1;
         } else {
           appSnapshots.push({ kind: 'create', id: row.id });
-          await prisma.item.create({ data: { id: row.id, barcode: row.barcode, ...data } });
+          await prisma.item.create({
+            data: {
+              id: itemIdToDecimal(row.id), legacyId: row.legacyId, barcode: row.barcode, ...data,
+            },
+          });
           appCreated += 1;
         }
         // The extra-barcode column is optional. When present it replaces that item's alias list;
@@ -499,15 +539,16 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       for (const snapshot of appSnapshots.reverse()) {
         try {
           if (snapshot.kind === 'create') {
-            await prisma.item.delete({ where: { id: snapshot.id } });
+            await prisma.item.delete({ where: { id: itemIdToDecimal(snapshot.id) } });
           } else {
             const b = snapshot.before;
             await prisma.item.update({
-              where: { id: snapshot.id },
+              where: { id: itemIdToDecimal(snapshot.id) },
               data: {
-                barcode: b.barcode, itemNo: b.itemNo, gtin: b.gtin,
+                barcode: b.barcode, itemNo: b.itemNo, itemCode: b.itemCode, gtin: b.gtin,
                 nameAr: b.nameAr, nameEn: b.nameEn, unit: b.unit, unitId: b.unitId,
-                category: b.category, categoryId: b.categoryId, basePrice: b.basePrice, vatRate: b.vatRate,
+                category: b.category, categoryId: b.categoryId, basePrice: b.basePrice,
+                costPrice: b.costPrice, vatRate: b.vatRate,
                 controlledStatus: b.controlledStatus ?? undefined, requiresBatchTracking: b.requiresBatchTracking,
                 requiresExpiryDate: b.requiresExpiryDate, requiresSerialNumber: b.requiresSerialNumber,
                 requiresPrescription: b.requiresPrescription, isControlledDrug: b.isControlledDrug,
@@ -539,9 +580,11 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       // Counts are informative: a master created here is already reflected in each item's stable key.
       mastersCreated,
       items: prepared.map((row) => ({
-        id: row.id,
+        // Terminals keep their string id; the numeric SQL key is an internal row number.
+        id: row.legacyId,
         barcode: row.barcode,
         itemNo: row.itemNo ?? null,
+        itemCode: itemCodesById.get(row.id) ?? row.appExisting?.itemCode ?? null,
         gtin: row.gtin ?? null,
         nameAr: row.nameAr,
         nameEn: row.nameEn,
@@ -552,6 +595,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           : row.category,
         categoryId: row.categoryId ?? null,
         basePrice: row.basePrice,
+        costPrice: row.costPrice ?? null,
         vatRate: row.vatRate,
         requiresBatchTracking: row.requiresBatchTracking,
         // Wire name matches /api/items and the offline store (positive "has expiry").

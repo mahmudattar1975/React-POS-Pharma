@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoBarcodeFor, validateItemImportBody } from '../../src/items/import.js';
+import { autoBarcodeFor, MAX_ITEM_NO, validateItemImportBody } from '../../src/items/import.js';
 
 const row = (overrides: Record<string, unknown> = {}) => ({
   barcode: '6281007320999',
@@ -52,8 +52,24 @@ describe('item import server validation', () => {
       .toThrow(/item no/i);
     expect(() => validateItemImportBody({ items: [row({ itemNo: 0 })] }))
       .toThrow(/item no/i);
+    expect(() => validateItemImportBody({ items: [row({ itemNo: MAX_ITEM_NO + 1 })] }))
+      .toThrow(/item no.*99999999/i);
     expect(() => validateItemImportBody({ items: [row({ gtin: 'x'.repeat(33) })] }))
       .toThrow(/gtin/i);
+  });
+
+  it('accepts the DECIMAL(8,0) Item No limit', () => {
+    const result = validateItemImportBody({ items: [row({ itemNo: MAX_ITEM_NO })] });
+    expect(result.items[0].itemNo).toBe(MAX_ITEM_NO);
+  });
+
+  it('validates an optional Cost Price before any write', () => {
+    const supplied = validateItemImportBody({ items: [row({ costPrice: 12.3456 })] });
+    expect(supplied.items[0].costPrice).toBe(12.346);
+    const blank = validateItemImportBody({ items: [row({ costPrice: undefined })] });
+    expect(blank.items[0].costPrice).toBeUndefined();
+    expect(() => validateItemImportBody({ items: [row({ costPrice: -1 })] }))
+      .toThrow(/cost price.*negative/i);
   });
 
   it('accepts legacy supplier codes containing @', () => {

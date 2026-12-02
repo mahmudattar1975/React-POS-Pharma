@@ -4,6 +4,7 @@ import { prisma } from '../db/prisma.js';
 import { tenantOf } from '../tenant.js';
 import { RequestError, badRequest, conflict } from '../validation/common.js';
 import { validateReturnInput, validateSaleInput } from '../validation/sales.js';
+import { ensureItemId } from '../items/ids.js';
 
 // Persists what src/store/salesStore.ts already holds in the browser's local storage - this is a
 // best-effort backup/sync target, not the primary record. The frontend always saves locally first
@@ -55,13 +56,34 @@ salesRouter.post('/', async (req, res) => {
         return { status: 200, body: { ok: true, duplicate: true } } as const;
       }
 
+      // dbo.items uses a numeric row number, while the browser still carries string ids. Resolve
+      // every distinct line id once (creating the master row on first sight, as receiving does) so
+      // stock lookups and sale lines point at the same numeric key.
+      const numericItemIds = new Map<string, number>();
+      for (const browserId of [...new Set(input.lines.map((line) => line.itemId))]) {
+        numericItemIds.set(browserId, await ensureItemId(tx, browserId, () => {
+          const line = input.lines.find((candidate) => candidate.itemId === browserId)!;
+          return {
+            barcode: `sale-${browserId}`.slice(0, 50),
+            nameAr: line.itemNameAr,
+            nameEn: line.itemNameEn,
+            unit: '',
+            category: '',
+            basePrice: line.unitPrice,
+            vatRate: line.vatRate,
+            requiresBatchTracking: false,
+            reorderLevel: 0,
+          };
+        }));
+      }
+
       // Batch ids are generated in the browser and are only unique within a terminal (ERP ids are
       // deterministic per item+batchNo). Resolve them by branch + item + batchNo instead, so two
       // branches holding the same batch can never decrement each other's stock. The conditional
       // update is the atomic stock check: it fails if this branch's shelf count is already short.
       for (const line of input.lines) {
         const batch = await tx.batch.findFirst({
-          where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: line.itemId, batchNo: line.batchNo },
+          where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: numericItemIds.get(line.itemId)!, batchNo: line.batchNo },
           select: { id: true },
         });
         if (!batch) continue; // A batch seeded only in the browser is skipped, never a backup failure.
@@ -108,7 +130,7 @@ salesRouter.post('/', async (req, res) => {
           lines: {
             create: input.lines.map((l) => ({
               id: l.id,
-              itemId: l.itemId,
+              itemId: numericItemIds.get(l.itemId)!,
               itemNameAr: l.itemNameAr,
               itemNameEn: l.itemNameEn,
               batchId: l.batchId,

@@ -396,6 +396,14 @@ export default function ItemMasterFormDialog({
 
             <Box sx={{ ...PAIR_GRID, mt: 2 }}>
               <TextField
+                label={tr('Item Code')}
+                value={item?.itemCode ?? 'Assigned on save'}
+                size="small"
+                disabled
+                helperText={item ? 'ITM-001-style code — not editable' : 'Created automatically when you save'}
+                fullWidth
+              />
+              <TextField
                 label={tr('Item No')}
                 value={item ? (itemNumberOf(item) ?? '—') : 'Assigned on save'}
                 size="small"

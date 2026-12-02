@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../types/catalog';
 import {
-  detectItemColumns, normaliseBarcodeCell, planItemImport, type ItemColumnMapping,
+  detectItemColumns, MAX_ITEM_NO, normaliseBarcodeCell, planItemImport, type ItemColumnMapping,
 } from './itemImport';
 import {
   buildItemImportSampleWorkbook, ITEM_IMPORT_FIELD_MAPPING_ROWS, ITEM_IMPORT_SAMPLE_HEADERS,
@@ -140,6 +140,34 @@ describe('itemImport planning', () => {
     expect(plan.errors).toBe(1);
     expect(plan.rows[0].note).toMatch(/positive whole number/i);
     expect(plan.apply).toHaveLength(0);
+  });
+
+  it('enforces the DECIMAL(8,0) Item No limit on both sides of the boundary', () => {
+    const withItemNo = detectItemColumns([...headers, 'Item No']);
+    const atLimit = planItemImport([row({ 'Item No': MAX_ITEM_NO })], withItemNo, []);
+    expect(atLimit.errors).toBe(0);
+    expect(atLimit.apply[0].itemNo).toBe(MAX_ITEM_NO);
+
+    const overLimit = planItemImport([row({ 'Item No': MAX_ITEM_NO + 1 })], withItemNo, []);
+    expect(overLimit.errors).toBe(1);
+    expect(overLimit.rows[0].note).toMatch(/positive whole number/i);
+    expect(overLimit.apply).toHaveLength(0);
+  });
+
+  it('carries an optional Cost Price into the applied payload', () => {
+    const withCost = detectItemColumns([...headers, 'Cost Price']);
+    const valid = planItemImport([row({ 'Cost Price': '12.3456' })], withCost, []);
+    expect(valid.errors).toBe(0);
+    expect(valid.apply[0].costPrice).toBe(12.346);
+
+    const blank = planItemImport([row({ 'Cost Price': '' })], withCost, []);
+    expect(blank.errors).toBe(0);
+    expect(blank.apply[0].costPrice).toBeUndefined();
+
+    const negative = planItemImport([row({ 'Cost Price': '-1' })], withCost, []);
+    expect(negative.errors).toBe(1);
+    expect(negative.rows[0].note).toMatch(/cost price must be 0 or more/i);
+    expect(negative.apply).toHaveLength(0);
   });
 
   it('writes None into blank text fields while numbers keep their zero defaults', () => {
@@ -379,30 +407,39 @@ describe('itemImport planning', () => {
 
 describe('Excel sample template', () => {
   const sampleColumns = detectItemColumns(ITEM_IMPORT_SAMPLE_HEADERS);
-  const booleanHeaders = [
+  const legacyBooleanHeaders = [
     'Requires Batch Tracking', 'requires ExpiryDate', 'requires Serial Number',
     'requiresrescription', 'isControlledDrug', 'isNarcotic', 'isTaxable',
     'isTemperatureSensitive', 'Active',
   ];
 
-  it('contains only non-Boolean columns and detects every one of them', () => {
+  it('contains every requested column and detects each one', () => {
     expect(ITEM_IMPORT_SAMPLE_HEADERS).toEqual([
-      'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
-      'Unit', 'Reorder Level', 'Controlled Status', 'REGISTRATION_NO',
+      'Barcode', 'Item No (optional)', 'Item Name (English)', 'Arabic Name', 'Sale Price',
+      'Cost Price', 'VAT %', 'Category', 'Unit', 'Reorder Level', 'Batch Tracking',
+      'Expiry Tracking', 'Controlled Status', 'REGISTRATION_NO', 'Vendor (optional)',
+      'Manufactured (optional)',
     ]);
     expect(sampleColumns).toMatchObject({
       barcode: 'Barcode',
+      itemNo: 'Item No (optional)',
       nameEn: 'Item Name (English)',
       nameAr: 'Arabic Name',
       basePrice: 'Sale Price',
+      costPrice: 'Cost Price',
       vatRate: 'VAT %',
       category: 'Category',
       unit: 'Unit',
       reorderLevel: 'Reorder Level',
+      requiresBatchTracking: 'Batch Tracking',
+      requiresExpiryDate: 'Expiry Tracking',
       controlledStatus: 'Controlled Status',
       registrationNo: 'REGISTRATION_NO',
+      vendorNo: 'Vendor (optional)',
+      manufacturerNo: 'Manufactured (optional)',
     });
-    for (const header of booleanHeaders) {
+    // Yes/No tracking columns are intentional; the old switch-column spellings are not.
+    for (const header of legacyBooleanHeaders) {
       expect(ITEM_IMPORT_SAMPLE_HEADERS, header).not.toContain(header);
       expect(Object.values(sampleColumns), header).not.toContain(header);
     }
@@ -415,18 +452,24 @@ describe('Excel sample template', () => {
     expect(plan.apply[0]).toMatchObject({
       barcode: '5247619187585',
       barcodes: ['5281018089071'],
+      itemNo: 1001,
       category: 'Medicines',
       basePrice: 99,
+      costPrice: 75,
       vatRate: 0.15,
       unit: 'Box',
       reorderLevel: 10,
+      requiresBatchTracking: true,
+      hasExpiry: true,
       controlledStatus: 'prescription',
       registrationNo: 'REG-123456',
+      vendorNo: 'Sample Vendor',
+      manufacturerNo: 'Sample Pharma',
       isTaxable: true,
       isActive: true,
     });
     for (const flag of [
-      'hasExpiry', 'requiresSerialNumber', 'requiresPrescription', 'isControlledDrug',
+      'requiresSerialNumber', 'requiresPrescription', 'isControlledDrug',
       'isNarcotic', 'isTemperatureSensitive',
     ] as const) {
       expect(plan.apply[0][flag], flag).toBeUndefined();
@@ -459,9 +502,13 @@ describe('Excel sample template', () => {
       expect(mapping.some((row) => row[0] === optional), optional).toBe(true);
     }
     const guide = XLSX.utils.sheet_to_json<string[]>(workbook.Sheets['How to fill'], { header: 1 });
-    for (const header of booleanHeaders) {
+    for (const header of legacyBooleanHeaders) {
       expect(mapping.some((row) => row[0] === header), header).toBe(false);
       expect(guide.some((row) => row[0] === header), header).toBe(false);
+    }
+    for (const header of ['Cost Price', 'Batch Tracking', 'Expiry Tracking']) {
+      expect(mapping.some((row) => row[0] === header), header).toBe(true);
+      expect(guide.some((row) => row[0] === header), header).toBe(true);
     }
     expect(mapping).toContainEqual(expect.arrayContaining([
       'Derived values', 'Active / taxable', 'isActive / isTaxable',

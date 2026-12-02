@@ -23,6 +23,17 @@ const SEED = {
 };
 
 const prismaMock = {
+  // resolveItemId translates the offline string id to SQL's numeric row number before querying the
+  // mirror. The double only needs the row shape used by that boundary lookup.
+  item: {
+    findFirst: vi.fn(async ({ where }: { where: any }) => {
+      const matches = (where.OR ?? []).some((part: any) =>
+        part.legacyId === 'itm-1' || part.itemCode === 'ITM-001' || part.barcode === 'itm-1');
+      return matches
+        ? { id: 1, legacyId: 'itm-1', itemCode: 'ITM-001', barcode: '6281007320999' }
+        : null;
+    }),
+  },
   batch: {
     groupBy: vi.fn(async (args: any) => {
       // SEC-07: assert the same-company filter at the query boundary, not just in the response.

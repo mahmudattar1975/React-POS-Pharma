@@ -54,7 +54,16 @@ async function get(path: string, bearer?: string) {
 beforeAll(async () => {
   process.env.SECURITY_AUDIT_FILE = AUDIT_FILE;
   vi.doMock('../../src/db/prisma.js', () => ({
-    prisma: { batch: { groupBy }, branch: { findMany: branchFindMany } },
+    prisma: {
+      // resolveItemId runs before the tenant-scoped stock query; return the numeric row for itm-1.
+      item: {
+        findFirst: vi.fn(async () => ({
+          id: 1, legacyId: 'itm-1', itemCode: 'ITM-001', barcode: '6281007320999',
+        })),
+      },
+      batch: { groupBy },
+      branch: { findMany: branchFindMany },
+    },
   }));
   // Two terminals share this process in the test: the token decides the allowed branch, not the file.
   vi.doMock('../../src/branch.js', () => ({ terminalBranch: { id: 'cc-br-001', configured: true } }));

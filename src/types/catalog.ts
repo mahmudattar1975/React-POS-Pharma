@@ -36,6 +36,9 @@ export interface Item {
   // before the Item Master page existed still load; utils/itemMaster.ts derives a stable number
   // from the id when it is missing.
   itemNo?: number;
+  // Generated text code (ITM-001, ITM-002, ...) shown on the Item Master. Additive: it never replaces
+  // `id` or `itemNo`, so ERP lookups, print labels and barcode generation stay unchanged.
+  itemCode?: string;
   barcode: string; // primary scannable code - the one on the box/pack
   // Any other codes the same product carries (strip barcode, old packaging, supplier code). They
   // are aliases: scanning one finds this item and adds its default (box) level. `barcode` stays

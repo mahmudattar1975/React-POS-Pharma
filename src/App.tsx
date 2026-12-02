@@ -98,6 +98,7 @@ export default function App() {
           barcode: row.barcode,
           // Server-generated cosmetic codes and their Item No are shared master identity.
           itemNo: row.itemNo ?? undefined,
+          itemCode: row.itemCode ?? undefined,
           gtin: row.gtin ?? undefined,
           nameAr: row.nameAr,
           nameEn: row.nameEn,

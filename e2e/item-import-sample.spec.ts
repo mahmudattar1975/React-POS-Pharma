@@ -25,19 +25,27 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
   const rows = XLSX.utils.sheet_to_json(workbook.Sheets.Items, { defval: '' });
   expect(rows).toHaveLength(2);
   expect(Object.keys(rows[0])).toEqual([
-    'Barcode', 'Item Name (English)', 'Arabic Name', 'Sale Price', 'VAT %', 'Category',
-    'Unit', 'Reorder Level', 'Controlled Status', 'REGISTRATION_NO',
+    'Barcode', 'Item No (optional)', 'Item Name (English)', 'Arabic Name', 'Sale Price',
+    'Cost Price', 'VAT %', 'Category', 'Unit', 'Reorder Level', 'Batch Tracking',
+    'Expiry Tracking', 'Controlled Status', 'REGISTRATION_NO', 'Vendor (optional)',
+    'Manufactured (optional)',
   ]);
   expect(rows[0]).toMatchObject({
     Barcode: '5247619187585',
+    'Item No (optional)': 1001,
     'Item Name (English)': 'Sample Item - replace or delete these rows',
     'Sale Price': 99,
+    'Cost Price': 75,
     'VAT %': 15,
     Category: 'Medicines',
     Unit: 'Box',
     'Reorder Level': 10,
+    'Batch Tracking': 'Yes',
+    'Expiry Tracking': 'Yes',
     'Controlled Status': 'Prescription',
     REGISTRATION_NO: 'REG-123456',
+    'Vendor (optional)': 'Sample Vendor',
+    'Manufactured (optional)': 'Sample Pharma',
   });
   expect(rows[1]).toMatchObject({
     Barcode: '5281018089071',
@@ -51,14 +59,17 @@ test('Excel sample button downloads a usable item-import template', async ({ pag
     'Excel column', 'Item Master field', 'dbo.items column', 'Required',
     'Accepted values / format', 'Notes',
   ]);
-  const booleanHeaders = [
+  const legacyBooleanHeaders = [
     'Requires Batch Tracking', 'requires ExpiryDate', 'requires Serial Number',
     'requiresrescription', 'isControlledDrug', 'isNarcotic', 'isTaxable',
     'isTemperatureSensitive', 'Active',
   ];
-  for (const header of booleanHeaders) {
+  for (const header of legacyBooleanHeaders) {
     expect(mapping.some((row) => row[0] === header), header).toBe(false);
     expect(Object.keys(rows[0])).not.toContain(header);
+  }
+  for (const header of ['Cost Price', 'Batch Tracking', 'Expiry Tracking']) {
+    expect(mapping.some((row) => row[0] === header), header).toBe(true);
   }
   const derived = mapping.find((row) => row[0] === 'Derived values');
   expect(derived).toBeDefined();

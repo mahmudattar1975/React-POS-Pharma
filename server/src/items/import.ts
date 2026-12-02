@@ -18,6 +18,10 @@ const MAX_ROWS = 1000;
 // value.
 export const ITEM_IMPORT_NONE = 'None';
 
+// dbo.items.itemNo is DECIMAL(8,0); the browser planner uses the same bound so a sheet cannot pass
+// preview validation and then be rejected (or truncated) by SQL.
+export const MAX_ITEM_NO = 99_999_999;
+
 const TAXABLE_VAT_RATE = 0.15;
 
 // The importer uses the standard 15% VAT rate as the taxable marker. The browser rounds to the same
@@ -54,6 +58,8 @@ export interface ItemImportInput {
   // Optional link to dbo.Categories. Blank Excel cells leave an existing link untouched.
   categoryId?: number;
   basePrice: number;
+  // Optional cost from the Excel sheet; a blank cell keeps the existing SQL value.
+  costPrice?: number;
   vatRate: number;
   requiresBatchTracking: boolean;
   // Optional switches from legacy sheets. Undefined means the cell was blank: keep an existing SQL
@@ -142,8 +148,8 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   const rawItemNo = row.itemNo;
   let itemNo: number | undefined;
   if (rawItemNo !== undefined && rawItemNo !== null && rawItemNo !== '') {
-    if (typeof rawItemNo !== 'number' || !Number.isInteger(rawItemNo) || rawItemNo <= 0 || rawItemNo > 2_147_483_647) {
-      throw new Error(`${at('item no')} must be a positive whole number.`);
+    if (typeof rawItemNo !== 'number' || !Number.isInteger(rawItemNo) || rawItemNo <= 0 || rawItemNo > MAX_ITEM_NO) {
+      throw new Error(`${at('item no')} must be a positive whole number up to ${MAX_ITEM_NO}.`);
     }
     itemNo = rawItemNo;
   }
@@ -174,6 +180,13 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
 
   const basePrice = number(row.basePrice, at('sale price'));
   if (basePrice < 0) throw new Error(`${at('sale price')} cannot be negative.`);
+
+  const rawCostPrice = row.costPrice;
+  let costPrice: number | undefined;
+  if (rawCostPrice !== undefined && rawCostPrice !== null && rawCostPrice !== '') {
+    costPrice = number(rawCostPrice, at('cost price'));
+    if (costPrice < 0) throw new Error(`${at('cost price')} cannot be negative.`);
+  }
 
   const vatRate = number(row.vatRate, at('VAT rate'));
   if (vatRate < 0 || vatRate > 1) throw new Error(`${at('VAT rate')} must be between 0 and 1.`);
@@ -215,6 +228,7 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     category,
     categoryId,
     basePrice: Math.round((basePrice + Number.EPSILON) * 1000) / 1000,
+    costPrice: costPrice === undefined ? undefined : Math.round((costPrice + Number.EPSILON) * 1000) / 1000,
     vatRate: Math.round((vatRate + Number.EPSILON) * 10000) / 10000,
     requiresBatchTracking: boolean(row.requiresBatchTracking, at('batch tracking')),
     hasExpiry: optionalBoolean(row.hasExpiry, at('requires ExpiryDate')),

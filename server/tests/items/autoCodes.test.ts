@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { assignAutoImportCodes, AutoCodeConflict } from '../../src/items/autoCodes.js';
-import type { ItemImportInput } from '../../src/items/import.js';
+import { MAX_ITEM_NO, type ItemImportInput } from '../../src/items/import.js';
 
 function input(overrides: Partial<ItemImportInput> = {}): ItemImportInput {
   return {
@@ -90,5 +90,12 @@ describe('assignAutoImportCodes', () => {
     expect(aggregate).not.toHaveBeenCalled();
     expect(rows[0].barcode).toBe('6281007320999');
     expect(rows[0].itemNo).toBeUndefined();
+  });
+
+  it('refuses an explicit Item No outside DECIMAL(8,0)', async () => {
+    const { appDb, legacyDb } = databases();
+    const rows = [input({ itemNo: MAX_ITEM_NO + 1 })];
+
+    await expect(assignAutoImportCodes(appDb, legacyDb, rows)).rejects.toThrow(/No free Item No/);
   });
 });

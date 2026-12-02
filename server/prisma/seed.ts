@@ -6,6 +6,7 @@ import { prisma } from '../src/db/prisma.js';
 import { searchItems, getSellableBatches, type ErpItem } from '../src/erp/items.js';
 import { seedItems, seedBatches, seedOffers } from '../../src/utils/seedData.js';
 import { DEFAULT_BRANCHES } from '../src/branches.js';
+import { ensureItemId, itemIdToDecimal } from '../src/items/ids.js';
 
 // A test batch, not "everything" - the real catalog is large (a generic search term alone matched
 // 3000+ rows live, per erp/README.md), and this is for exercising the app realistically, not
@@ -13,6 +14,9 @@ import { DEFAULT_BRANCHES } from '../src/branches.js';
 const REAL_ITEM_TARGET = 200;
 
 async function seedFictionalCatalog() {
+  // The browser seeds string ids; SQL keys items by row number. Keep a map for the seed batches and
+  // offers so their FK values follow whatever numeric id the master row received.
+  const numericIdBySeedId = new Map<string, number>();
   for (const item of seedItems) {
     const data = {
       barcode: item.barcode,
@@ -25,14 +29,18 @@ async function seedFictionalCatalog() {
       vatRate: item.vatRate,
       requiresBatchTracking: item.requiresBatchTracking,
       reorderLevel: item.reorderLevel,
+      ...(item.itemNo !== undefined ? { itemNo: item.itemNo } : {}),
+      ...(item.itemCode !== undefined ? { itemCode: item.itemCode } : {}),
     };
-    await prisma.item.upsert({ where: { id: item.id }, create: { id: item.id, ...data }, update: data });
+    const numericId = await ensureItemId(prisma, item.id, () => data);
+    numericIdBySeedId.set(item.id, numericId);
+    await prisma.item.update({ where: { id: itemIdToDecimal(numericId) }, data });
   }
   console.log(`Upserted ${seedItems.length} fictional items.`);
 
   for (const batch of seedBatches) {
     const data = {
-      itemId: batch.itemId,
+      itemId: numericIdBySeedId.get(batch.itemId)!,
       batchNo: batch.batchNo,
       expiryDate: new Date(batch.expiryDate),
       receivedDate: new Date(batch.receivedDate),
@@ -49,7 +57,7 @@ async function seedFictionalCatalog() {
 
   for (const offer of seedOffers) {
     const data = {
-      itemId: offer.itemId,
+      itemId: numericIdBySeedId.get(offer.itemId)!,
       type: offer.type,
       percent: offer.percent,
       value: offer.value,
@@ -88,23 +96,23 @@ async function importRealItemsFromXph(targetCount: number) {
     // collision from multiple blank barcodes.
     if (!item.barcode) continue;
 
-    const id = `erp-${item.itemNo}`;
+    const legacyId = `erp-${item.itemNo}`;
     try {
-      await prisma.item.upsert({
-        where: { id },
-        create: {
-          id,
-          barcode: item.barcode,
-          nameAr: item.nameAr,
-          nameEn: item.nameEn,
-          unit: item.unit,
-          category: 'XPH',
-          basePrice: 0, // real pricing is per-batch (salePriceOverride below), not per-item - see catalog.ts's Batch comment
-          vatRate: item.vatRate,
-          requiresBatchTracking: item.requiresBatchTracking,
-          reorderLevel: 0,
-        },
-        update: {
+      const data = {
+        barcode: item.barcode,
+        nameAr: item.nameAr,
+        nameEn: item.nameEn,
+        unit: item.unit,
+        category: 'XPH',
+        basePrice: 0, // real pricing is per-batch (salePriceOverride below), not per-item - see catalog.ts's Batch comment
+        vatRate: item.vatRate,
+        requiresBatchTracking: item.requiresBatchTracking,
+        reorderLevel: 0,
+      };
+      const id = await ensureItemId(prisma, legacyId, () => data);
+      await prisma.item.update({
+        where: { id: itemIdToDecimal(id) },
+        data: {
           barcode: item.barcode,
           nameAr: item.nameAr,
           nameEn: item.nameEn,

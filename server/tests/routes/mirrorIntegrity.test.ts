@@ -101,6 +101,15 @@ const prismaMock = {
     },
   },
   item: {
+    // The mirror routes translate the browser's 'itm-1' to SQL row number 1 before any write. The
+    // double resolves that boundary lookup without needing a live database.
+    findFirst: async ({ where }: { where: Row }) => {
+      const resolved = (where.OR ?? []).some((part: Row) =>
+        part.legacyId === 'itm-1' || part.barcode === 'itm-1' || part.itemCode === 'ITM-001');
+      return resolved
+        ? { id: 1, legacyId: 'itm-1', itemCode: 'ITM-001', barcode: 'PARACETAMOL-1' }
+        : null;
+    },
     upsert: async ({ where, create }: { where: Row; create: Row }) => {
       const existing = state.items.find((row) => matches(row, where));
       if (existing) return existing;
@@ -160,13 +169,13 @@ function seedSale(branchId = 't1', qty = 5, returnedQty = 0) {
     pointsRedeemedRefunded: 0, totalIncentive: 5, totalIncentiveClawedBack: 0,
   });
   state.saleLines.push({
-    id: 'line-1', saleId: 'sale-1', itemId: 'itm-1', batchNo: 'B1', qty, returnedQty,
+    id: 'line-1', saleId: 'sale-1', itemId: 1, batchNo: 'B1', qty, returnedQty,
   });
 }
 
 function seedBatch(qty = 10, branchId = 't1') {
   state.batches.push({
-    id: 'bat-1', branchId, companyId: 'cc-co-001', itemId: 'itm-1', batchNo: 'B1', qtyOnHand: qty,
+    id: 'bat-1', branchId, companyId: 'cc-co-001', itemId: 1, batchNo: 'B1', qtyOnHand: qty,
   });
 }
 

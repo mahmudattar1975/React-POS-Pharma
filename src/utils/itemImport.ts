@@ -17,6 +17,7 @@ export type ItemImportField =
   | 'nameEn'
   | 'nameAr'
   | 'basePrice'
+  | 'costPrice'
   | 'vatRate'
   | 'category'
   | 'itemCategories'
@@ -42,6 +43,7 @@ export const ITEM_IMPORT_FIELDS: readonly ItemImportField[] = [
   'nameEn',
   'nameAr',
   'basePrice',
+  'costPrice',
   'vatRate',
   'category',
   'itemCategories',
@@ -66,6 +68,10 @@ export const ITEM_IMPORT_REQUIRED: readonly ItemImportField[] = ['nameEn'];
 // derived switches are Active=true and taxable from VAT, while the other switch cells keep their
 // existing SQL value (or the column default for a new item).
 export const ITEM_IMPORT_NONE = 'None';
+
+// dbo.items.itemNo is DECIMAL(8,0). Accepting the old INT upper bound would let a sheet pass the
+// browser check and then fail the SQL write (or be truncated), so both sides use the same limit.
+export const MAX_ITEM_NO = 99_999_999;
 
 // The standard Saudi VAT rate is the only rate marked taxable by an import. The value is compared
 // after rounding to the SQL Decimal(6,4) fraction, so 15, 15% and 0.15 all resolve to 0.15.
@@ -106,6 +112,10 @@ export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
     'sale price', 'sales price', 'price', 'unit price', 'retail price', 'base price',
     'sale price sar', 'price sar', 'سعر البيع', 'السعر', 'سعر الوحدة', 'سعر القطعة',
   ],
+  costPrice: [
+    'cost price', 'purchase price', 'purchase cost', 'cost', 'buying price', 'تكلفة',
+    'سعر التكلفة', 'سعر الشراء',
+  ],
   vatRate: [
     'vat', 'vat rate', 'vat %', 'vat percent', 'tax rate', 'customer taxes', 'customer tax',
     'ضريبة', 'نسبة الضريبة', 'ضريبة القيمة المضافة',
@@ -138,7 +148,8 @@ export const ITEM_IMPORT_ALIASES: Record<ItemImportField, string[]> = {
   // and the camel-case SQL names); friendlier variants are accepted from other sheets too.
   requiresExpiryDate: [
     'requires expirydate', 'requires expiry date', 'require expirydate', 'requires expiry',
-    'expiry date required', 'expiry required', 'يتطلب تاريخ الصلاحية', 'تاريخ صلاحية مطلوب',
+    'expiry date required', 'expiry required', 'expiry tracking', 'تتبع الصلاحية',
+    'يتطلب تاريخ الصلاحية', 'تاريخ صلاحية مطلوب',
   ],
   requiresSerialNumber: [
     'requires serial number', 'require serial number', 'requires serial', 'serial number required',
@@ -186,6 +197,9 @@ export interface ItemImportPayloadRow {
   autoBarcode?: boolean;
   // Item No / GTIN are optional sheet columns. A generated code is copied into both on the server.
   itemNo?: number;
+  // Generated itm-N code from the shared master. Sent back by the server on boot sync; never
+  // supplied by the Excel sheet.
+  itemCode?: string;
   gtin?: string;
   // Other codes printed on the same pack: either from the Extra Barcodes column or from later rows
   // with the same English name. The server mirrors them into ItemBarcodes for every branch.
@@ -200,6 +214,8 @@ export interface ItemImportPayloadRow {
   // Resolved from the Categories column; the canonical English name is written to `category`.
   categoryId?: number;
   basePrice: number;
+  // Optional cost from the Excel sheet; written to dbo.items.costPrice (Item Master default cost).
+  costPrice?: number | null;
   vatRate: number;
   requiresBatchTracking: boolean;
   // Six optional item-master switches from legacy sheets. A blank cell keeps an existing SQL value
@@ -281,7 +297,7 @@ function parseItemNumber(value: string): number | undefined {
   const text = arabicDigits(value).trim();
   if (!text) return undefined;
   const parsed = Number(text);
-  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 2_147_483_647) return Number.NaN;
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > MAX_ITEM_NO) return Number.NaN;
   return parsed;
 }
 
@@ -558,6 +574,15 @@ export function planItemImport(
       return;
     }
 
+    // Cost price is optional. A supplied value goes to the item master so receiving can prefill it;
+    // a blank cell leaves an existing SQL value alone (or NULL on create).
+    const rawCost = cell(sheetRow, columns.costPrice);
+    const costPrice = rawCost ? numberFrom(rawCost) : undefined;
+    if (costPrice !== undefined && (!Number.isFinite(costPrice) || costPrice < 0)) {
+      rows.push(rowError(row, 'Cost price must be 0 or more.', barcode));
+      return;
+    }
+
     const rawVat = cell(sheetRow, columns.vatRate);
     const vatRate = rawVat ? parseRate(rawVat) : 0;
     if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 1) {
@@ -664,6 +689,7 @@ export function planItemImport(
       category,
       categoryId: matchedCategory?.categoryId,
       basePrice: Math.round((basePrice + Number.EPSILON) * 1000) / 1000,
+      costPrice: costPrice === undefined ? undefined : Math.round((costPrice + Number.EPSILON) * 1000) / 1000,
       vatRate: Math.round((vatRate + Number.EPSILON) * 10000) / 10000,
       requiresBatchTracking: parseBoolean(cell(sheetRow, columns.requiresBatchTracking), true),
       hasExpiry: optionalBoolean(cell(sheetRow, columns.requiresExpiryDate)),
@@ -692,7 +718,7 @@ export function planItemImport(
     .filter((row): row is ItemImportRow & { status: 'create' | 'update' } => row.status !== 'error')
     .map(({
       preferredId, barcode, autoBarcode, itemNo, gtin, barcodes, nameEn, nameAr, unit, category,
-      categoryId, basePrice, vatRate, requiresBatchTracking, hasExpiry, requiresSerialNumber,
+      categoryId, basePrice, costPrice, vatRate, requiresBatchTracking, hasExpiry, requiresSerialNumber,
       requiresPrescription, isControlledDrug, isNarcotic, isTaxable, isTemperatureSensitive,
       reorderLevel, controlledStatus, isActive, registrationNo, vendorNo, manufacturerNo,
     }) => ({
@@ -708,6 +734,7 @@ export function planItemImport(
       category,
       categoryId,
       basePrice,
+      costPrice,
       vatRate,
       requiresBatchTracking,
       hasExpiry,

@@ -1,6 +1,6 @@
 // Server-side identity for Excel rows with no barcode/GTIN. The browser deliberately shows a blank
 // preview: only SQL knows which internal Item No and codes are already taken on every terminal.
-import { autoBarcodeFor, type ItemImportInput } from './import.js';
+import { autoBarcodeFor, MAX_ITEM_NO, type ItemImportInput } from './import.js';
 
 type AppDatabase = typeof import('../db/prisma.js')['prisma'];
 type LegacyDatabase = typeof import('../db/dotnetPosPrisma.js')['dotnetPos'];
@@ -8,7 +8,6 @@ type LegacyDatabase = typeof import('../db/dotnetPosPrisma.js')['dotnetPos'];
 export class AutoCodeConflict extends Error {}
 
 const STARTING_ITEM_NO = 1001;
-const MAX_ITEM_NO = 2_147_483_647;
 
 // Mutates the validated import rows before the main preflight lookups, so generated codes go through
 // the same duplicate/ownership checks as barcodes that came from the sheet.
@@ -20,7 +19,9 @@ export async function assignAutoImportCodes(
   if (!inputs.some((row) => row.autoBarcode)) return;
 
   const max = await appDb.item.aggregate({ _max: { itemNo: true } });
-  let nextItemNo = Math.max(STARTING_ITEM_NO, (max._max.itemNo ?? 0) + 1);
+  // itemNo is DECIMAL(8,0); Prisma returns a Decimal, but the generator only needs a whole number.
+  const maxItemNo = max._max.itemNo === null ? 0 : Number(max._max.itemNo.toString());
+  let nextItemNo = Math.max(STARTING_ITEM_NO, maxItemNo + 1);
   const usedItemNos = new Set<number>();
   // A real barcode with a supplied Item No already owns that number. Auto rows with an explicit
   // Item No are checked when their own turn comes, so their requested value is not counted twice.

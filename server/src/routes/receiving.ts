@@ -4,6 +4,7 @@ import { prisma } from '../db/prisma.js';
 import { tenantOf } from '../tenant.js';
 import { RequestError, conflict } from '../validation/common.js';
 import { validateReceiving, validateReversal } from '../validation/receiving.js';
+import { ensureItemId, resolveItemId } from '../items/ids.js';
 
 // Best-effort backup of a receiving event (vendor or head-office) - mirrors what
 // store/catalogStore.ts's receiveStock() already did to the browser's local copy. Without this,
@@ -52,29 +53,25 @@ receivingRouter.post('/', async (req, res) => {
 
       // The item master isn't owned by receiving - never overwrite it on a repeat receive, only
       // create it the first time this DB has ever heard of this itemId (e.g. a local seed item or
-      // a first-time ERP item that was never pushed here before).
-      await tx.item.upsert({
-        where: { id: input.itemId },
-        create: {
-          id: input.itemId,
-          barcode: input.barcode ?? input.itemId,
-          nameAr: input.itemNameAr,
-          nameEn: input.itemNameEn,
-          unit: input.unit ?? '',
-          category: input.category ?? '',
-          basePrice: input.basePrice,
-          vatRate: input.vatRate,
-          requiresBatchTracking: input.requiresBatchTracking,
-          reorderLevel: input.reorderLevel,
-        },
-        update: {},
-      });
+      // a first-time ERP item that was never pushed here before). dbo.items.id is a numeric row
+      // number; the browser's string id is preserved in legacyId and resolved on every call.
+      const itemId = await ensureItemId(tx, input.itemId, () => ({
+        barcode: input.barcode ?? input.itemId,
+        nameAr: input.itemNameAr,
+        nameEn: input.itemNameEn,
+        unit: input.unit ?? '',
+        category: input.category ?? '',
+        basePrice: input.basePrice,
+        vatRate: input.vatRate,
+        requiresBatchTracking: input.requiresBatchTracking,
+        reorderLevel: input.reorderLevel,
+      }));
 
       // Same "top up an existing batch number, else create a new row" rule catalogStore.receiveStock
       // uses locally, re-derived independently here rather than trusted from the client, since this
       // DB's own batches table may already differ from the browser's view of which batch is "new".
       const existingBatch = await tx.batch.findFirst({
-        where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: input.itemId, batchNo: input.batchNo },
+        where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId, batchNo: input.batchNo },
         select: { id: true },
       });
       if (existingBatch) {
@@ -102,7 +99,7 @@ receivingRouter.post('/', async (req, res) => {
             id: newId,
             branchId: tenant.branchId,
             companyId: tenant.companyId,
-            itemId: input.itemId,
+            itemId,
             batchNo: input.batchNo,
             expiryDate: input.expiryDate ?? new Date(input.receivedDate),
             receivedDate: input.receivedDate,
@@ -121,7 +118,7 @@ receivingRouter.post('/', async (req, res) => {
             kind: 'receive',
             branchId: tenant.branchId,
             companyId: tenant.companyId,
-            itemId: input.itemId,
+            itemId,
             batchNo: input.batchNo,
             qty: input.qty,
             cashierId: actorOf(req),
@@ -158,8 +155,11 @@ receivingRouter.post('/reverse', async (req, res) => {
         }
       }
 
-      const batch = await tx.batch.findFirst({
-        where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId: input.itemId, batchNo: input.batchNo },
+      // The reversal only has a string item id; resolve it to the numeric row number. Unknown
+      // items have no SQL stock to reverse, so there is nothing to write or remember here.
+      const itemId = await resolveItemId(tx, input.itemId);
+      const batch = itemId === undefined ? null : await tx.batch.findFirst({
+        where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId, batchNo: input.batchNo },
         select: { id: true },
       });
       if (batch) {
@@ -171,14 +171,14 @@ receivingRouter.post('/reverse', async (req, res) => {
         if (updated.count !== 1) throw conflict('Insufficient stock to reverse this delivery.');
       }
 
-      if (input.reversalId) {
+      if (input.reversalId && itemId !== undefined) {
         await tx.receivingBackupEvent.create({
           data: {
             id: input.reversalId,
             kind: 'reverse',
             branchId: tenant.branchId,
             companyId: tenant.companyId,
-            itemId: input.itemId,
+            itemId,
             batchNo: input.batchNo,
             qty: input.qty,
             cashierId: actorOf(req),

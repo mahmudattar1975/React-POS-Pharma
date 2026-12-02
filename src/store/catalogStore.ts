@@ -8,6 +8,7 @@ import type { ErpItem, ErpBatch } from '../api/erpApi';
 import { computeCostPrice } from '../utils/pricing';
 import { tabletsPerBox, tabletsPerUnit } from '../utils/packUnits';
 import { assertItemIdentityUnique, itemCodes, itemNumberOf, nextItemNumber } from '../utils/itemMaster';
+import { nextItemCode } from '../utils/itemCodes';
 import { isValidNupcoCode, nupcoCodeConflictMessage, normaliseNupcoCode } from '../utils/wasfaty';
 import type { WasfatyMappingChange, WasfatyMappingSnapshot } from '../types/wasfaty';
 import { backupReceiving, reverseReceiving } from '../api/receivingApi';
@@ -546,6 +547,7 @@ export const useCatalogStore = create<CatalogState>()(
           ...input,
           id: `itm-${crypto.randomUUID()}`,
           itemNo: nextItemNumber(get().items),
+          itemCode: input.itemCode ?? nextItemCode(get().items),
         };
         set((s) => ({ items: [...s.items, item] }));
         return item;
@@ -556,7 +558,9 @@ export const useCatalogStore = create<CatalogState>()(
         set((s) => ({
           // itemNo is an identity assigned at creation - an edit may change everything else, but
           // renumbering an item would break printed labels and external references to it.
-          items: s.items.map((i) => (i.id === id ? { ...input, id, itemNo: i.itemNo } : i)),
+          items: s.items.map((i) => (i.id === id ? {
+            ...input, id, itemNo: i.itemNo, itemCode: i.itemCode ?? input.itemCode,
+          } : i)),
         }));
       },
 
@@ -596,6 +600,7 @@ export const useCatalogStore = create<CatalogState>()(
             // The server owns the cosmetic code and its Item No/GTIN, so an imported or boot-synced
             // row must adopt that identity on this terminal too.
             ...(row.itemNo !== undefined ? { itemNo: row.itemNo } : {}),
+            ...(row.itemCode !== undefined ? { itemCode: row.itemCode } : {}),
             ...(row.gtin !== undefined ? { gtin: row.gtin } : {}),
             barcodes: barcodes.length > 0 ? barcodes : undefined,
             nameAr: row.nameAr,
@@ -638,7 +643,11 @@ export const useCatalogStore = create<CatalogState>()(
           usedIds.add(id);
           const itemNo = row.itemNo ?? nextNumber;
           nextNumber = Math.max(nextNumber, itemNo + 1);
-          fresh.push({ ...row, ...master, id, itemNo, isActive: row.isActive ?? true });
+          fresh.push({
+            ...row, ...master, id, itemNo,
+            itemCode: master.itemCode ?? nextItemCode([...current, ...fresh]),
+            isActive: row.isActive ?? true,
+          });
         }
 
         set((s) => ({

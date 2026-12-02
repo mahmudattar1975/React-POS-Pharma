@@ -90,7 +90,7 @@ export default function ItemMasterPage() {
           })
           .join(' ');
         return [
-          i.nameEn, i.nameAr, ...itemCodes(i), i.scientificName ?? '', i.category,
+          i.nameEn, i.nameAr, ...itemCodes(i), i.itemCode ?? '', i.scientificName ?? '', i.category,
           i.manufacturerNo ?? '', manufacturerDisplayName(manufacturers, i.manufacturerNo) ?? '', number,
           vendors.find((v) => v.vendorNo === i.vendorNo)?.nameEn ?? '', dosageText,
         ]
@@ -291,7 +291,7 @@ export default function ItemMasterPage() {
                       )}
                     </Stack>
                     <Typography variant="caption" color="text.secondary">
-                      #{itemNo ?? '—'} · {item.nameAr || '—'}
+                      {item.itemCode ?? '—'} · #{itemNo ?? '—'} · {item.nameAr || '—'}
                       {item.scientificName ? ` · ${item.scientificName}` : ''}
                       {item.manufacturerNo
                         ? `${tr(" · Mfr ")}${manufacturerDisplayName(manufacturers, item.manufacturerNo)}`

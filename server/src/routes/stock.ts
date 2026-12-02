@@ -3,6 +3,7 @@ import { prisma } from '../db/prisma.js';
 import { tenantOf } from '../tenant.js';
 import { DEFAULT_BRANCHES, type BranchRecord } from '../branches.js';
 import { projectLocalBranchStock, type LocalBranchStockDto } from '../crossBranchStock.js';
+import { resolveItemId } from '../items/ids.js';
 
 // "Not enough qty here — where else is it?" The stock answer comes from OUR shared PharmaDB,
 // not the read-only ERP, so it works for local catalogue items too. A failure here is advisory:
@@ -12,14 +13,21 @@ export const stockRouter = Router();
 type BranchStockRow = LocalBranchStockDto;
 
 stockRouter.get('/other-branches', async (req, res) => {
-  const itemId = typeof req.query.itemId === 'string' ? req.query.itemId.trim() : '';
-  if (!itemId) {
+  const itemIdText = typeof req.query.itemId === 'string' ? req.query.itemId.trim() : '';
+  if (!itemIdText) {
     res.status(400).json({ error: 'itemId is required.' });
     return;
   }
 
   try {
     const tenant = tenantOf(req);
+    // Terminals send their string id; dbo.items.id is a numeric row number. Unknown items simply
+    // have no SQL stock to report (this hint is advisory and must never block the till).
+    const itemId = await resolveItemId(prisma, itemIdText);
+    if (itemId === undefined) {
+      res.json([]);
+      return;
+    }
     const totals = await prisma.batch.groupBy({
       by: ['branchId'],
       where: {

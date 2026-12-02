@@ -1,4 +1,5 @@
 import { test, expect, dismissDirectionsIfShown } from './fixtures';
+import { tenantStorageKey } from '../src/utils/tenantStorage';
 
 // Amoxicillin Syrup: 12.00 SAR, zero-rated (SFDA-registered medicine), and - importantly for this
 // test - has only ONE seeded batch (see utils/seedData.ts), so scanning it adds straight to the
@@ -71,12 +72,16 @@ test.describe('core POS sale flow', () => {
 
     // The units are frozen on the recorded sale, which is what a later full return (the RSD
     // Pharmacy Sale Cancel) will report the cancellation against.
-    const serials = await page.evaluate(() => {
-      const persisted = JSON.parse(localStorage.getItem('pharmacy-sales') ?? '{}');
+    // SEC-07 namespaces persisted business data by the tenant company claim, even for the
+    // default single-company login. Read the physical key the store actually writes; page.evaluate
+    // serialises its callback, so the imported helper has to run on the Node side.
+    const storageKey = tenantStorageKey('pharmacy-sales');
+    const serials = await page.evaluate((key) => {
+      const persisted = JSON.parse(localStorage.getItem(key) ?? '{}');
       const invoices = persisted?.state?.invoices ?? [];
       const invoice = invoices[invoices.length - 1];
       return invoice?.lines?.[0]?.serials ?? [];
-    });
+    }, storageKey);
     expect(serials.map((s: { serialNo: string }) => s.serialNo)).toEqual(['SNE2E001', 'SNE2E002']);
   });
 });
