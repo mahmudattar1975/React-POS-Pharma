@@ -850,6 +850,7 @@ export const arTranslations: Record<string, string> = {
   "Expenses by Cost Center": "المصروفات حسب مركز التكلفة",
   "Expired": "انتهت صلاحيتها",
   "Expired / expiring within 90 days": "منتهية الصلاحية / تنتهي صلاحيتها خلال 90 يومًا",
+  "Expired batches cannot be sold.": "لا يمكن بيع الدفعات منتهية الصلاحية.",
   "Expired stock": "مخزون منتهي الصلاحية",
   "expires today": "تنتهي اليوم",
   "Expires:": "تنتهي:",

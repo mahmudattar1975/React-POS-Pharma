@@ -10,7 +10,7 @@ import { useCatalogStore } from './catalogStore';
 import { useCustomerStore } from './customerStore';
 import { seedCustomers } from '../utils/seedData';
 import { gtinCandidates, looksLikeGs1, normalizeGtin, parseGs1, serialKey } from '../utils/gs1';
-import { fefoSort } from '../utils/fefo';
+import { fefoSort, isExpired } from '../utils/fefo';
 import {
   priceCartLine,
   computeCartTotals,
@@ -29,7 +29,13 @@ export type ScanResult =
   // The same physical pack was already scanned into this basket. RSD identifies a sale by
   // (GTIN, serial), so selling one unit twice is never a legitimate quantity change.
   | { type: 'duplicate-serial'; itemNameEn: string; serialNo: string }
-  | { type: 'choose-batch'; item: Item; batches: Batch[] };
+  // The named GS1 batch is on hand but its expiry date has passed. Kept distinct from
+  // no-batch-matched so the cashier hears why the scan was refused, not that the lot is missing.
+  | { type: 'expired-batch'; itemNameEn: string; batchNo: string }
+  // Every batch on this terminal is expired. Distinct from out-of-stock: stock exists, but none of
+  // it may be sold, and the cashier can still check the other branches.
+  | { type: 'all-batches-expired'; item: Item }
+  | { type: 'choose-batch'; item: Item; batches: Batch[]; expiredBatches?: Batch[] };
 
 interface CartState {
   lines: CartLine[];
@@ -48,6 +54,8 @@ interface CartState {
   // `serial` is one physical unit read from its GS1 DataMatrix: it is appended to the line and the
   // line's qty follows the number of serials, never the other way round. Returns false when the
   // shelf has no stock left for the unit, so a scan never claims a sale that could not be added.
+  // An expired batch is refused here too: a stale picker or a cached search result must never turn a
+  // past-date lot into a sale line.
   addLineForBatch: (item: Item, batch: Batch, qty: number, packLevel?: PackLevel, serial?: DrugSerial) => boolean;
   // Cashier switches a line between box / strip / tablet. Quantities are converted so the same
   // physical amount stays on the line (2 boxes -> 24 tablets), and prices re-derive from the box.
@@ -260,11 +268,19 @@ export const useCartStore = create<CartState>()((set, get) => ({
     // with the same date, which would decrement the wrong stock and report the wrong lot to RSD.
     // Expiry is only a fallback for the older GS1 payloads that carry no batch AI at all.
     if (gs1?.batchNo || gs1?.expiryDate) {
-      const available = fefoSort(batchesForItem(item.id));
-      if (available.length === 0) return { type: 'out-of-stock', item };
-      const matched = gs1.batchNo
-        ? available.find((b) => b.batchNo === gs1.batchNo)
-        : available.find((b) => b.expiryDate === gs1.expiryDate);
+      const onHand = fefoSort(batchesForItem(item.id));
+      if (onHand.length === 0) return { type: 'out-of-stock', item };
+      const matchesNamedBatch = (b: Batch) =>
+        gs1.batchNo ? b.batchNo === gs1.batchNo : b.expiryDate === gs1.expiryDate;
+      // Match against the full shelf first. If the scanned lot exists but has passed its date, say
+      // so instead of falling through to another batch with the same expiry (or to "not found").
+      const named = onHand.find(matchesNamedBatch);
+      if (named && isExpired(named.expiryDate)) {
+        return { type: 'expired-batch', itemNameEn: item.nameEn, batchNo: named.batchNo };
+      }
+      const available = onHand.filter((b) => !isExpired(b.expiryDate));
+      if (available.length === 0) return { type: 'all-batches-expired', item };
+      const matched = available.find(matchesNamedBatch);
       if (!matched) return { type: 'no-batch-matched', itemNameEn: item.nameEn };
 
       if (gs1.serialNo) {
@@ -297,19 +313,35 @@ export const useCartStore = create<CartState>()((set, get) => ({
   // the item itself is identified, also reused when the cashier picks an item by name from the
   // search dropdown instead of scanning (see POSPage's suggestion list).
   pickItem: (item) => {
-    const available = fefoSort(useCatalogStore.getState().batchesForItem(item.id));
-    if (available.length === 0) return { type: 'out-of-stock', item };
+    const onHand = fefoSort(useCatalogStore.getState().batchesForItem(item.id));
+    if (onHand.length === 0) return { type: 'out-of-stock', item };
+    // FEFO order is unchanged; only batches past their expiry date are removed from the sellable
+    // set. null expiry still means "never expires" and therefore sorts last, as before.
+    const available = onHand.filter((b) => !isExpired(b.expiryDate));
+    if (available.length === 0) return { type: 'all-batches-expired', item };
     if (available.length === 1) {
+      // A false result here is not expiry (available was already filtered) - it is the shelf or a
+      // sibling line running out, so keep the existing out-of-stock meaning.
       return get().addLineForBatch(item, available[0], 1)
         ? { type: 'added', item }
         : { type: 'out-of-stock', item };
     }
-    return { type: 'choose-batch', item, batches: available };
+    return {
+      type: 'choose-batch',
+      item,
+      batches: available,
+      // Display only: the picker shows expired rows as disabled so the cashier can see why FEFO
+      // skipped them, but no expired batch is ever offered as a selectable sale line.
+      expiredBatches: onHand.filter((b) => isExpired(b.expiryDate)),
+    };
   },
 
   addLineForBatch: (item, batch, qty, packLevel, serial) => {
     let added = false;
     set((s) => {
+      // Single refusal point for every sale-line entry (scan, name pick and the batch picker).
+      // A batch expiring today is still sellable (daysUntil returns 0); yesterday's is not.
+      if (isExpired(batch.expiryDate)) return {};
       // A packed product and the same product loose are different lines: they carry different unit
       // prices and different levels, so they're matched by batch AND level, not batch alone. A
       // serialised line is a third kind: it exists only for packs whose DataMatrix was scanned, so

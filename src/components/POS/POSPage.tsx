@@ -29,7 +29,7 @@ import {
   zatcaPatchFromSubmission,
 } from '../../utils/zatcaInvoice';
 import * as zatcaApi from '../../api/zatcaApi';
-import { isNearExpiry } from '../../utils/fefo';
+import { isExpired, isNearExpiry } from '../../utils/fefo';
 import { itemCodes } from '../../utils/itemMaster';
 import { activeOfferFor } from '../../utils/pricing';
 import { formatUnitPrice, PACK_LEVEL_LABEL_PLURAL, SELLABLE_PACK_LEVELS } from '../../utils/packUnits';
@@ -109,7 +109,12 @@ export default function POSPage() {
   }, [items, scanValue]);
   const dropdownOpen = isSearchFocused && suggestions.length > 0;
 
-  const [picker, setPicker] = useState<{ open: boolean; item: Item | null; batches: Batch[] }>({ open: false, item: null, batches: [] });
+  const [picker, setPicker] = useState<{ open: boolean; item: Item | null; batches: Batch[]; expiredBatches: Batch[] }>({
+    open: false,
+    item: null,
+    batches: [],
+    expiredBatches: [],
+  });
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
   const [wasfatyDialogOpen, setWasfatyDialogOpen] = useState(false);
@@ -197,6 +202,18 @@ export default function POSPage() {
     setToast({ message, severity, action });
   }
 
+  // A batch can pass its expiry date while it sits in the basket (a till left open overnight).
+  // Blocking at checkout too means no invoice can ever be issued for expired stock, even when the
+  // PaymentDialog was opened before the date rolled over.
+  function refuseExpiredLines(): boolean {
+    const expired = lines
+      .filter((l) => isExpired(l.expiryDate))
+      .map((l) => `${l.itemNameEn} (${l.batchNo})`);
+    if (expired.length === 0) return false;
+    notify(`Remove expired batches before checkout: ${expired.join(', ')}.`, 'warning');
+    return true;
+  }
+
   // Flags a promo the moment its item is added, not just via the cart row's chip - the cashier
   // is looking at the scan field right then, not necessarily the cart table, and this is the
   // natural moment to mention the deal to the customer before ringing up the rest of the order.
@@ -216,8 +233,23 @@ export default function POSPage() {
         'warning',
         { label: 'Check other branches', onClick: () => setBranchStockItem(result.item) }
       );
+    } else if (result.type === 'all-batches-expired') {
+      // The item is stocked, but every batch here is past its date. That is a different instruction
+      // to the cashier than "out of stock", and other branches may still hold a sellable lot.
+      notify(
+        `${result.item.nameEn} has no sellable batches: all stock here is expired.`,
+        'warning',
+        { label: 'Check other branches', onClick: () => setBranchStockItem(result.item) }
+      );
+    } else if (result.type === 'expired-batch') {
+      notify(`Batch ${result.batchNo} of ${result.itemNameEn} has expired and cannot be sold.`, 'warning');
     } else if (result.type === 'no-batch-matched') notify(`Scanned batch/expiry doesn't match stock on hand for ${result.itemNameEn}.`, 'warning');
-    else if (result.type === 'choose-batch') setPicker({ open: true, item: result.item, batches: result.batches });
+    else if (result.type === 'choose-batch') setPicker({
+      open: true,
+      item: result.item,
+      batches: result.batches,
+      expiredBatches: result.expiredBatches ?? [],
+    });
     else if (result.type === 'duplicate-serial') {
       notify(
         `Serial ${result.serialNo} is already in the basket for ${result.itemNameEn}. One pack can only be sold once.`,
@@ -272,14 +304,27 @@ export default function POSPage() {
 
   function pickBatch(batch: Batch) {
     if (picker.item) {
-      addLineForBatch(picker.item, batch, 1);
+      // The dialog renders expired rows disabled, but keep this guard here as well: a batch can
+      // expire while the picker is open, and the store must never be asked to add it.
+      if (isExpired(batch.expiryDate)) {
+        notify(`Batch ${batch.batchNo} has expired and cannot be sold.`, 'warning');
+        return;
+      }
+      if (!addLineForBatch(picker.item, batch, 1)) {
+        notify(`Batch ${batch.batchNo} is no longer available. Choose another batch.`, 'warning');
+        return;
+      }
       noteOfferIfAny(picker.item);
     }
-    setPicker({ open: false, item: null, batches: [] });
+    setPicker({ open: false, item: null, batches: [], expiredBatches: [] });
     inputRef.current?.focus();
   }
 
   async function completeSale(patientPayments: Payment[]) {
+    if (refuseExpiredLines()) {
+      setPaymentOpen(false);
+      return;
+    }
     setIsSubmittingSale(true);
     // Refresh the terminal branch before issuing the number. config/branch.json may have changed
     // without a hard browser refresh; when the server is down this fails silently and the cached
@@ -1139,6 +1184,7 @@ export default function POSPage() {
               size="large"
               disabled={lines.length === 0}
               onClick={() => {
+                if (refuseExpiredLines()) return;
                 // A covered line with no NUPCO code must never be quietly charged to the patient:
                 // the cashier is sent to the mapping screen instead of being allowed to checkout.
                 if (unmappedWasfaty.length > 0) {
@@ -1163,8 +1209,9 @@ export default function POSPage() {
         open={picker.open}
         item={picker.item}
         batches={picker.batches}
+        expiredBatches={picker.expiredBatches}
         onPick={pickBatch}
-        onClose={() => setPicker({ open: false, item: null, batches: [] })}
+        onClose={() => setPicker({ open: false, item: null, batches: [], expiredBatches: [] })}
       />
       <PaymentDialog
         open={paymentOpen}
