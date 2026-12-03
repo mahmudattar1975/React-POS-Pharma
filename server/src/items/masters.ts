@@ -65,7 +65,7 @@ function distinct(values: Array<string | undefined>): string[] {
 // Name matches keep an existing master from being duplicated when the sheet carries a label instead
 // of a code. A stable-key match wins, so "MN003" always resolves to that exact manufacturer. Old
 // numeric cells such as "3" resolve through ManufacturerLegacyCodes to the same row.
-function vendorMaps(rows: VendorMasterRow[]): { byName: Map<string, string>; byKey: Map<string, string> } {
+export function vendorMaps(rows: VendorMasterRow[]): { byName: Map<string, string>; byKey: Map<string, string> } {
   const byName = new Map<string, string>();
   const byKey = new Map<string, string>();
   for (const row of rows) {
@@ -94,7 +94,7 @@ export function manufacturerMaps(rows: ManufacturerMasterRow[]): {
   return { byName, byKey, byLegacy };
 }
 
-async function nextVendorNo(db: Database): Promise<string> {
+export async function nextVendorNo(db: Database): Promise<string> {
   const rows = await db.vendor.findMany({ select: { vendorNo: true } });
   let max = 0;
   const pattern = new RegExp(`^${VENDOR_NO_PREFIX}(\\d+)$`);

@@ -12,7 +12,8 @@
     "db:generate:dotnet-pos": "prisma generate --schema prisma/dotnet-pos-schema.prisma",
     "db:seed": "prisma db seed",
     "rsd:trial": "tsx src/rsd/trial.ts",
-    "corp:import": "tsx src/items/corpMasterImport.ts"
+    "corp:import": "tsx src/items/corpMasterImport.ts",
+    "custvendor:import": "tsx src/items/custVendorImport.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
