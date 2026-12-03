@@ -8,6 +8,7 @@ import type { ErpItem, ErpBatch } from '../api/erpApi';
 import { computeCostPrice } from '../utils/pricing';
 import { tabletsPerBox, tabletsPerUnit } from '../utils/packUnits';
 import { assertItemIdentityUnique, itemCodes, itemNumberOf, nextItemNumber } from '../utils/itemMaster';
+import { isCosmeticItem } from '../utils/itemCategories';
 import { nextItemCode } from '../utils/itemCodes';
 import { isValidNupcoCode, nupcoCodeConflictMessage, normaliseNupcoCode } from '../utils/wasfaty';
 import type { WasfatyMappingChange, WasfatyMappingSnapshot } from '../types/wasfaty';
@@ -32,7 +33,12 @@ export function erpItemId(itemNo: number): string {
 
 // A SQL catalogue row (Excel import or boot sync) may omit isActive: that flag is branch-local and
 // must not be overwritten by a terminal that only knows the shared master fields.
-export type ImportedItemRow = Omit<Item, 'isActive'> & { isActive?: boolean };
+export type ImportedItemRow = Omit<Item, 'isActive'> & {
+  isActive?: boolean;
+  // Set by the Excel import plan when the row updates a known local item. Kept optional so boot
+  // sync rows (which only know the SQL identity) still fit the same shape.
+  preferredId?: string;
+};
 
 function erpBatchId(itemNo: number, batchNo: string): string {
   return `erp-batch-${itemNo}-${batchNo}`;
@@ -146,6 +152,7 @@ interface CatalogState {
   wasfatyMappingLog: WasfatyMappingChange[];
   isTransferImported: (transferNo: string) => boolean;
   recordTransferImported: (transferNo: string) => void;
+  findItemsByBarcode: (barcode: string) => Item[];
   findItemByBarcode: (barcode: string) => Item | undefined;
   batchesForItem: (itemId: string) => Batch[];
   batchById: (batchId: string) => Batch | undefined;
@@ -236,12 +243,16 @@ export const useCatalogStore = create<CatalogState>()(
       recordTransferImported: (transferNo) =>
         set((s) => ({ importedTransfers: [...s.importedTransfers, { transferNo, importedAt: new Date().toISOString() }] })),
 
-      findItemByBarcode: (barcode) => {
+      findItemsByBarcode: (barcode) => {
         const key = barcode.trim().toLowerCase();
-        return get().items.find((i) =>
+        if (!key) return [];
+        return get().items.filter((i) =>
           itemCodes(i).some((code) => code.toLowerCase() === key)
         );
       },
+      // Singular compatibility helper for callers that only need one item. The POS uses the plural
+      // lookup so two cosmetics sharing a printed barcode are never silently collapsed to the first.
+      findItemByBarcode: (barcode) => get().findItemsByBarcode(barcode)[0],
       // The catalog is shared, stock is not: FEFO and every batch picker only see this terminal's
       // batches. Rows from before branch scoping belong to the original RIY register.
       batchesForItem: (itemId) =>
@@ -542,7 +553,7 @@ export const useCatalogStore = create<CatalogState>()(
         })),
 
       addItem: (input) => {
-        assertItemIdentityUnique(get().items, input.barcode, input.gtin ?? '', undefined, input.barcodes ?? []);
+        assertItemIdentityUnique(get().items, input.barcode, input.gtin ?? '', undefined, input.barcodes ?? [], input);
         const item: Item = {
           ...input,
           id: `itm-${crypto.randomUUID()}`,
@@ -554,7 +565,7 @@ export const useCatalogStore = create<CatalogState>()(
       },
 
       updateItem: (id, input) => {
-        assertItemIdentityUnique(get().items, input.barcode, input.gtin ?? '', id, input.barcodes ?? []);
+        assertItemIdentityUnique(get().items, input.barcode, input.gtin ?? '', id, input.barcodes ?? [], input);
         set((s) => ({
           // itemNo is an identity assigned at creation - an edit may change everything else, but
           // renumbering an item would break printed labels and external references to it.
@@ -566,18 +577,46 @@ export const useCatalogStore = create<CatalogState>()(
 
       upsertImportedItems: (imported) => {
         const current = get().items;
-        const byCode = new Map<string, Item>();
-        for (const item of current) {
-          for (const code of itemCodes(item)) byCode.set(code.toLowerCase(), item);
-        }
+        // A shared cosmetic primary code has several owners, so the index keeps all of them. The
+        // imported row then matches by id/name instead of collapsing to whichever item was indexed
+        // last.
+        const byCode = new Map<string, Item[]>();
+        const byId = new Map<string, Item>();
+        const indexItem = (item: Item) => {
+          byId.set(item.id, item);
+          for (const code of itemCodes(item)) {
+            const key = code.trim().toLowerCase();
+            if (!key) continue;
+            const owners = byCode.get(key) ?? [];
+            if (!owners.some((owner) => owner.id === item.id)) owners.push(item);
+            byCode.set(key, owners);
+          }
+        };
+        for (const item of current) indexItem(item);
         const usedIds = new Set(current.map((i) => i.id));
         let nextNumber = nextItemNumber(current);
         const patches = new Map<string, Item>();
         const fresh: Item[] = [];
+        const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
         for (const row of imported) {
           const key = row.barcode.trim().toLowerCase();
-          const existing = byCode.get(key);
+          const owners = byCode.get(key) ?? [];
+          const rowNameKey = nameKey(row.nameEn);
+          // The server returns the SQL id; an import plan also carries preferredId for the local
+          // row it was built from. Name matching resolves the right item when one printed cosmetic
+          // code belongs to several products.
+          const existing =
+            (row.preferredId ? byId.get(row.preferredId) : undefined) ??
+            byId.get(row.id) ??
+            (owners.length === 1
+              ? (owners[0].barcode.trim().toLowerCase() === key &&
+                isCosmeticItem(owners[0]) &&
+                isCosmeticItem(row) &&
+                nameKey(owners[0].nameEn) !== rowNameKey
+                ? undefined
+                : owners[0])
+              : owners.find((owner) => nameKey(owner.nameEn) === rowNameKey));
           // barcode can arrive as an alias on the same product, so the incoming primary may differ
           // from the local one. Union the old codes with the SQL aliases, then drop every spelling of
           // the new primary: itemCodes() must never claim the same code twice.
@@ -636,18 +675,22 @@ export const useCatalogStore = create<CatalogState>()(
           if (existing) {
             // Keep local-only metadata (pack ladder, dosage links, Wasfaty mapping, alias codes)
             // that a catalogue import has no source for.
-            patches.set(existing.id, { ...existing, ...master });
+            const patched = { ...existing, ...master };
+            patches.set(existing.id, patched);
+            indexItem(patched);
             continue;
           }
           const id = row.id && !usedIds.has(row.id) ? row.id : `itm-${crypto.randomUUID()}`;
           usedIds.add(id);
           const itemNo = row.itemNo ?? nextNumber;
           nextNumber = Math.max(nextNumber, itemNo + 1);
-          fresh.push({
+          const created: Item = {
             ...row, ...master, id, itemNo,
             itemCode: master.itemCode ?? nextItemCode([...current, ...fresh]),
             isActive: row.isActive ?? true,
-          });
+          };
+          fresh.push(created);
+          indexItem(created);
         }
 
         set((s) => ({

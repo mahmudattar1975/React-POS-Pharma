@@ -76,7 +76,7 @@ function vendorMaps(rows: VendorMasterRow[]): { byName: Map<string, string>; byK
   return { byName, byKey };
 }
 
-function manufacturerMaps(rows: ManufacturerMasterRow[]): {
+export function manufacturerMaps(rows: ManufacturerMasterRow[]): {
   byName: Map<string, string>;
   byKey: Map<string, string>;
   byLegacy: Map<string, string>;

@@ -1,7 +1,7 @@
 // Lookup helpers for the shared Categories master. The master is SQL-backed but these helpers
 // are pure so the Item Master form and Excel planner can resolve a typed ID, code or bilingual
 // name the same way, including while the till is offline.
-import type { ItemCategory } from '../types/catalog';
+import type { Item, ItemCategory } from '../types/catalog';
 
 function arabicDigits(value: string): string {
   return value
@@ -104,4 +104,28 @@ export function itemCategoryLabel(category: ItemCategory): string {
 
 export function itemCategoryOptionLabel(category: ItemCategory): string {
   return category.nameEn.trim() ? `${category.nameEn} — ${category.nameAr}` : category.nameAr;
+}
+
+// Cosmetics can legally share a printed barcode across different products (the same manufacturer
+// often prints one code on a whole line). Drugs and every other category must stay unique.
+// 39 is the Facial Cream subcategory under CAT-004 Cosmetics; 44 is the Medicated Cosmetics main.
+// The label fallback keeps legacy free-text rows (no categoryId) classified the same way. Keep this
+// list in sync with server/src/items/import.ts and the SQL migration's barcode flag.
+const COSMETIC_CATEGORY_IDS = new Set([4, 39, 44]);
+const COSMETIC_CATEGORY_LABELS = new Set([
+  'cosmetics',
+  'medicated cosmetics',
+  'facial cream',
+  'مستحضرات تجميل',
+  'مستحضرات تجميل طبية',
+  'كريمات الوجه',
+]);
+
+export function isCosmeticCategoryId(categoryId: number | null | undefined): boolean {
+  return categoryId != null && COSMETIC_CATEGORY_IDS.has(categoryId);
+}
+
+export function isCosmeticItem(item: Pick<Item, 'categoryId' | 'category'>): boolean {
+  if (isCosmeticCategoryId(item.categoryId)) return true;
+  return COSMETIC_CATEGORY_LABELS.has(key(item.category ?? ''));
 }

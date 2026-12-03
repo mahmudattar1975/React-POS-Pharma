@@ -198,7 +198,13 @@ model Item {
   // generation are untouched. Nullable so rows created by older terminals still load unchanged.
   itemCode String? @unique @db.NVarChar(50)
   // Barcode stays text (NVARCHAR(50)): numeric types would drop the leading zeros printed on packs.
-  barcode  String @db.NVarChar(50) @unique
+  // It is NOT globally unique: cosmetics may share a printed primary code. The filtered unique index
+  // items_barcode_noncosmetic_key enforces uniqueness for every non-cosmetic row.
+  barcode  String @db.NVarChar(50)
+  // 1 when this row's category is cosmetic (ids 4/39/44 or the canonical bilingual labels). SQL keeps
+  // it in sync through items_sync_cosmetic_barcode; writers set it explicitly so the filtered unique
+  // index sees the right value on INSERT, before an AFTER trigger could run.
+  isCosmeticBarcode Boolean @default(false)
   // Pack GTIN when it differs from the scannable barcode.
   gtin     String? @db.NVarChar(32)
 

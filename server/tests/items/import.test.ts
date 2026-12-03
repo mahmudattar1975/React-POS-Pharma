@@ -161,6 +161,42 @@ describe('item import server validation', () => {
     })).toThrow(/more than once/i);
   });
 
+  it('allows only cosmetics to share a primary barcode in one file', () => {
+    const shared = '6281007000099';
+    const result = validateItemImportBody({
+      items: [
+        row({ barcode: shared, nameEn: 'Day Cream', categoryId: 4, category: 'Cosmetics' }),
+        row({ barcode: shared, nameEn: 'Night Cream', categoryId: 44, category: 'Medicated Cosmetics' }),
+      ],
+    });
+    expect(result.items.map((item) => item.barcode)).toEqual([shared, shared]);
+
+    // The same repeat on two drugs is still a data error.
+    expect(() => validateItemImportBody({
+      items: [
+        row({ barcode: shared, nameEn: 'Drug A', categoryId: 1, category: 'Medicines' }),
+        row({ barcode: shared, nameEn: 'Drug B', categoryId: 1, category: 'Medicines' }),
+      ],
+    })).toThrow(/more than once/i);
+
+    // Mixing a cosmetic with a drug is never allowed.
+    expect(() => validateItemImportBody({
+      items: [
+        row({ barcode: shared, nameEn: 'Day Cream', categoryId: 4, category: 'Cosmetics' }),
+        row({ barcode: shared, nameEn: 'Drug', categoryId: 1, category: 'Medicines' }),
+      ],
+    })).toThrow(/more than once/i);
+  });
+
+  it('keeps extra and GTIN-style aliases unique even between cosmetics', () => {
+    expect(() => validateItemImportBody({
+      items: [
+        row({ barcode: '6281007000099', categoryId: 4, category: 'Cosmetics' }),
+        row({ barcode: '6281007000123', barcodes: ['6281007000099'], categoryId: 44, category: 'Medicated Cosmetics' }),
+      ],
+    })).toThrow(/more than once/i);
+  });
+
   it('rejects an out-of-range VAT rate', () => {
     expect(() => validateItemImportBody({ items: [row({ vatRate: 15 })] })).toThrow(/VAT rate/i);
   });

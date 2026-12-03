@@ -124,6 +124,13 @@ the same FK before writing, and boot sync carries that link to every terminal.
 cell that still says `3` resolves to `MN003`
 rather than creating a second company. The migration rewrites `items.manufacturerNo` to the canonical
 code, and the importer keeps new numeric-only cells as aliases on the row it creates.
+
+The RATEEL corporation file (`D:\RATEEL\Corp.txt`: `CORP_NO`, `CORP_NAME_A`, `CORP_NAME_E`, UTF-16 LE
+tab-separated) is loaded through the server CLI (`npm run corp:import` in `server/`) into the same
+master. Each row creates a company with the next sequential `MN###` code and keeps its numeric
+`CORP_NO` as a legacy alias; rows already known by code, alias or bilingual name are reused, never
+duplicated.
+
 `CustVendor.TypeFlag` follows the existing party convention: `1` supplier, `2` business customer;
 both can be referenced by `Item.vendorNo`, matching the current form's list.
 

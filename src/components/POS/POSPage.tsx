@@ -48,6 +48,7 @@ import { usePrescriptionStore } from '../../store/prescriptionStore';
 import { useControlledRegisterStore } from '../../store/controlledRegisterStore';
 import { POS_PAYMENT_METHOD } from '../../types/pos';
 import BatchPickerDialog from './BatchPickerDialog';
+import ItemPickerDialog from './ItemPickerDialog';
 import PaymentDialog from './PaymentDialog';
 import ReceiptView from './ReceiptView';
 import DosagePickerDialog from './DosagePickerDialog';
@@ -70,7 +71,7 @@ export default function POSPage() {
     useIncentiveStore.getState().refreshActive();
   }, []);
   const {
-    lines, customer, wasfatySession, startWasfaty, endWasfaty, setCustomer, scan, pickItem,
+    lines, customer, wasfatySession, startWasfaty, endWasfaty, setCustomer, scan, chooseItem, pickItem,
     addLineForBatch, setLinePackLevel, setLineDosage, updateQty, setLineDiscount, removeLine,
     totals, clear,
   } = useCartStore();
@@ -114,6 +115,12 @@ export default function POSPage() {
     item: null,
     batches: [],
     expiredBatches: [],
+  });
+  // A shared cosmetic barcode resolves to several items; the cashier chooses the pack in hand.
+  const [itemPicker, setItemPicker] = useState<{ open: boolean; items: Item[]; scan: string }>({
+    open: false,
+    items: [],
+    scan: '',
   });
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
@@ -250,6 +257,11 @@ export default function POSPage() {
       batches: result.batches,
       expiredBatches: result.expiredBatches ?? [],
     });
+    else if (result.type === 'choose-item') setItemPicker({
+      open: true,
+      items: result.items,
+      scan: result.scan,
+    });
     else if (result.type === 'duplicate-serial') {
       notify(
         `Serial ${result.serialNo} is already in the basket for ${result.itemNameEn}. One pack can only be sold once.`,
@@ -276,6 +288,15 @@ export default function POSPage() {
     setScanValue('');
     setHighlightedIndex(-1);
     applyScanResult(pickItem(item));
+    inputRef.current?.focus();
+  }
+
+  // The cashier resolved a shared cosmetic barcode. Reuse the original scan text so a GS1 payload
+  // still targets its named batch instead of falling back to FEFO.
+  function pickScannedItem(item: Item) {
+    const { scan: rawScan } = itemPicker;
+    setItemPicker({ open: false, items: [], scan: '' });
+    applyScanResult(chooseItem(item, rawScan));
     inputRef.current?.focus();
   }
 
@@ -1212,6 +1233,12 @@ export default function POSPage() {
         expiredBatches={picker.expiredBatches}
         onPick={pickBatch}
         onClose={() => setPicker({ open: false, item: null, batches: [], expiredBatches: [] })}
+      />
+      <ItemPickerDialog
+        open={itemPicker.open}
+        items={itemPicker.items}
+        onPick={pickScannedItem}
+        onClose={() => setItemPicker({ open: false, items: [], scan: '' })}
       />
       <PaymentDialog
         open={paymentOpen}

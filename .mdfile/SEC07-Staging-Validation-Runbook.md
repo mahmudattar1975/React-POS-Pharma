@@ -50,7 +50,16 @@ SECURE_STORE_KEY
 
 ## 1. Read-only staging preflight
 
-Run before any DDL. Capture counts, not secret values.
+Run before any DDL. Capture counts, not secret values. Use the prepared read-only scripts:
+
+```text
+.mdfile/SEC07-Staging-Preflight-PharmaDB.sql
+.mdfile/SEC07-Staging-Preflight-DotnetPos.sql
+.mdfile/SEC07-Staging-Preflight-Results-Template.md
+```
+
+The owner may run them on the staging host and paste only the redacted summary table back into this
+session; no secret or PHI value needs to cross into chat.
 
 Expected checks:
 

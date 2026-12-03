@@ -4,7 +4,10 @@ import { Router } from 'express';
 import { requireAdmin } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
 import { dotnetPos } from '../db/dotnetPosPrisma.js';
-import { barcodeKey, ITEM_IMPORT_NONE, validateItemImportBody, type ItemImportInput } from '../items/import.js';
+import {
+  barcodeKey, isCosmeticCategory, isCosmeticImport, ITEM_IMPORT_NONE, validateItemImportBody,
+  type ItemImportInput,
+} from '../items/import.js';
 import { assignAutoImportCodes, AutoCodeConflict } from '../items/autoCodes.js';
 import { resolveImportMasters, rollbackImportMasters, type ImportMasterSnapshot } from '../items/masters.js';
 import { resolveImportUnits } from '../items/units.js';
@@ -135,25 +138,51 @@ async function inChunks<T>(values: string[], find: (chunk: string[]) => Promise<
   return all;
 }
 
-function byBarcode<T extends { barcode: string }>(rows: T[]): Map<string, T> {
-  const map = new Map<string, T>();
-  for (const row of rows) map.set(barcodeKey(row.barcode), row);
+// A cosmetic primary barcode may belong to more than one item, so both catalogues are indexed to
+// every owner. The import then resolves the intended row by preferredId/name instead of last-wins.
+function byBarcode<T extends { barcode: string }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = barcodeKey(row.barcode);
+    const owners = map.get(key) ?? [];
+    owners.push(row);
+    map.set(key, owners);
+  }
   return map;
 }
 
-function byLegacyCode<T extends { code: string | null }>(rows: T[]): Map<string, T> {
-  const map = new Map<string, T>();
-  const counts = new Map<string, number>();
+function byLegacyCode<T extends { code: string | null }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
   for (const row of rows) {
     if (!row.code?.trim()) continue;
     const key = barcodeKey(row.code);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-    map.set(key, row);
-  }
-  for (const [key, count] of counts) {
-    if (count > 1) throw new Error(`The .NET item master has ${count} rows with code ${key}; resolve the duplicate before importing.`);
+    const owners = map.get(key) ?? [];
+    owners.push(row);
+    map.set(key, owners);
   }
   return map;
+}
+
+function sameItemName(a: string, b: string): boolean {
+  return a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// A cosmetic product may share its printed primary code with another cosmetic product. Anything
+// else - a drug, an alias code, a GTIN - must resolve to exactly one item.
+function sharedCosmeticPrimary<T extends { barcode: string; category: string; categoryId: number | null }>(
+  owners: T[],
+  incoming: ItemImportInput,
+  code: string,
+): boolean {
+  return (
+    isCosmeticImport(incoming) &&
+    owners.length > 0 &&
+    owners.every(
+      (owner) =>
+        barcodeKey(owner.barcode) === barcodeKey(code) &&
+        isCosmeticCategory(owner.categoryId, owner.category),
+    )
+  );
 }
 
 // Shared item catalogue for branch terminals. The browser is offline-first and keeps its own copy
@@ -365,10 +394,50 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
     // and their browser-facing legacy id, so local batches/sales still point at the same master row.
     const prepared = inputs.map((input) => {
       const key = barcodeKey(input.barcode);
-      const existing = appByCode.get(key);
+      const owners = appByCode.get(key) ?? [];
+      // The browser planner sends preferredId for a row it recognised as an update, even when the
+      // same printed cosmetic code also belongs to another item.
+      const preferred = input.preferredId ? appByLegacyId.get(input.preferredId) : undefined;
+      const named = owners.find((owner) => sameItemName(owner.nameEn, input.nameEn));
+      let existing: AppRow | undefined;
+      if (preferred && barcodeKey(preferred.barcode) === key) {
+        existing = preferred;
+      } else if (owners.length === 1) {
+        const owner = owners[0];
+        // A different cosmetic name on the same printed primary code is a NEW product, not a rename
+        // of the existing one. Everything else keeps the old "barcode match = update" behaviour.
+        const newCosmetic =
+          barcodeKey(owner.barcode) === key &&
+          isCosmeticCategory(owner.categoryId, owner.category) &&
+          isCosmeticImport(input) &&
+          !sameItemName(owner.nameEn, input.nameEn);
+        existing = newCosmetic ? undefined : owner;
+      } else if (owners.length > 1) {
+        if (named) existing = named;
+        else if (!sharedCosmeticPrimary(owners, input, key)) {
+          throw new ImportConflict(
+            `Barcode ${input.barcode} belongs to more than one item and cannot be resolved safely; give this row a unique code.`,
+          );
+        }
+      }
+
+      const legacyOwners = legacyByCode.get(key) ?? [];
+      const legacyNamed = legacyOwners.find((owner) => sameItemName(owner.name, input.nameEn));
+      let legacyExisting: LegacyRow | undefined;
+      if (legacyOwners.length === 1) {
+        const owner = legacyOwners[0];
+        const newCosmetic =
+          !existing &&
+          isCosmeticImport(input) &&
+          !sameItemName(owner.name, input.nameEn);
+        legacyExisting = newCosmetic ? undefined : owner;
+      } else if (legacyOwners.length > 1) {
+        legacyExisting = legacyNamed ?? (existing ? legacyOwners[0] : undefined);
+      }
+
       const id = existing?.id ?? allocateRowNumber();
       const legacyId = existing?.legacyId ?? allocateLegacyId(input.preferredId);
-      return { ...input, id, legacyId, appExisting: existing, legacyExisting: legacyByCode.get(key) };
+      return { ...input, id, legacyId, appExisting: existing, legacyExisting };
     });
 
     // Every item needs a stable ITM-001 code. Created rows (and older rows that still have none) get
@@ -377,30 +446,87 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
     const generatedCodes = await nextItemCodes(prisma, codeNeeded.length);
     const itemCodesById = new Map<number, string>(codeNeeded.map((row, index) => [row.id, generatedCodes[index]]));
 
-    // A scanned code must name exactly one product. Check every code in the file - primary and
-    // alias - against both the main-Barcode column and the ItemBarcodes table before writing.
+    // A scanned code must name exactly one product - except a cosmetic PRIMARY barcode, which may
+    // legitimately repeat. Check every code in the file (primary, alias and GTIN) against the
+    // main-Barcode column, the GTIN column and the ItemBarcodes table before writing.
+    const gtinCodes = inputs
+      .map((item) => item.gtin?.trim() ?? '')
+      .filter((code) => code !== '' && barcodeKey(code) !== barcodeKey(ITEM_IMPORT_NONE));
     const incomingCodes = [
       ...inputs.map((item) => item.barcode),
       ...inputs.flatMap((item) => item.barcodes ?? []),
+      ...gtinCodes,
     ];
     if (incomingCodes.length > 0) {
-      const [aliases, mains] = await Promise.all([
+      const [aliases, mains, gtins] = await Promise.all([
         aliasOwners(incomingCodes),
         inChunks(incomingCodes, (chunk) => prisma.item.findMany({
           where: { barcode: { in: chunk } },
           select: { id: true, barcode: true },
         })),
+        inChunks(incomingCodes, (chunk) => prisma.item.findMany({
+          where: { gtin: { in: chunk } },
+          select: { id: true, gtin: true },
+        })),
       ]);
-      const aliasByCode = new Map(aliases.map((row) => [barcodeKey(row.Barcode), row.ItemId]));
-      const mainByCode = new Map(mains.map((row) => [barcodeKey(row.barcode), itemIdToNumber(row.id)]));
+      const addOwner = (map: Map<string, Set<number>>, code: string, id: number) => {
+        const key = barcodeKey(code);
+        const owners = map.get(key) ?? new Set<number>();
+        owners.add(id);
+        map.set(key, owners);
+      };
+      const aliasByCode = new Map<string, Set<number>>();
+      for (const row of aliases) addOwner(aliasByCode, row.Barcode, itemIdToNumber(row.ItemId));
+      const mainByCode = new Map<string, Set<number>>();
+      for (const row of mains) addOwner(mainByCode, row.barcode, itemIdToNumber(row.id));
+      const gtinByCode = new Map<string, Set<number>>();
+      for (const row of gtins) {
+        if (row.gtin) addOwner(gtinByCode, row.gtin, itemIdToNumber(row.id));
+      }
+
+      const otherOwners = (map: Map<string, Set<number>>, key: string, ownId?: number) => {
+        const result = new Set<number>();
+        for (const id of map.get(key) ?? []) if (id !== ownId) result.add(id);
+        return result;
+      };
+
       for (const row of prepared) {
-        for (const code of [row.barcode, ...(row.barcodes ?? [])]) {
-          const ownerId = aliasByCode.get(barcodeKey(code)) ?? mainByCode.get(barcodeKey(code));
-          if (ownerId && ownerId !== row.appExisting?.id) {
-            throw new ImportConflict(
-              `Barcode ${code} already belongs to another item; resolve that clash before importing.`
-            );
-          }
+        const ownId = row.appExisting?.id;
+        const checks = [
+          { code: row.barcode, primary: true },
+          ...(row.barcodes ?? []).map((code) => ({ code, primary: false })),
+          ...(row.gtin &&
+          barcodeKey(row.gtin) !== barcodeKey(row.barcode) &&
+          barcodeKey(row.gtin) !== barcodeKey(ITEM_IMPORT_NONE)
+            ? [{ code: row.gtin, primary: false }]
+            : []),
+        ];
+        for (const check of checks) {
+          if (!check.code) continue;
+          const key = barcodeKey(check.code);
+          const aliasOthers = otherOwners(aliasByCode, key, ownId);
+          const mainOthers = otherOwners(mainByCode, key, ownId);
+          const gtinOthers = otherOwners(gtinByCode, key, ownId);
+          if (aliasOthers.size === 0 && mainOthers.size === 0 && gtinOthers.size === 0) continue;
+
+          const sharedCosmetic =
+            check.primary &&
+            aliasOthers.size === 0 &&
+            gtinOthers.size === 0 &&
+            isCosmeticImport(row) &&
+            [...mainOthers].every((id) => {
+              const owner = appById.get(id);
+              return (
+                !!owner &&
+                barcodeKey(owner.barcode) === key &&
+                isCosmeticCategory(owner.categoryId, owner.category)
+              );
+            });
+          if (sharedCosmetic) continue;
+
+          throw new ImportConflict(
+            `Barcode ${check.code} already belongs to another item; only a cosmetic primary barcode may be shared.`,
+          );
         }
       }
     }
@@ -429,6 +555,8 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           // that no longer matches what the cashier sees.
           unitId: unitId ?? null,
           category,
+          // Set explicitly for the filtered barcode index (an AFTER trigger is too late on INSERT).
+          isCosmeticBarcode: isCosmeticCategory(row.categoryId, category),
           // A blank cell keeps an existing link; a supplied id replaces it. Creates leave it null.
           ...(row.categoryId !== undefined ? { categoryId: row.categoryId } : {}),
           // Generated codes arrive with an Item No and GTIN. A direct POST without them leaves an

@@ -58,6 +58,33 @@ describe('catalogStore item master CRUD', () => {
     expect(() => catalog.getState().addItem({ ...draft, barcode: '111111', gtin: '06281007320014' })).toThrow(/already used/i);
   });
 
+  it('allows a shared primary barcode for two cosmetics but not for a drug', () => {
+    const shared = '6281007000099';
+    const first = catalog.getState().addItem({
+      ...draft,
+      barcode: shared,
+      nameEn: 'Day Cream',
+      category: 'Cosmetics',
+      categoryId: 4,
+    });
+    const second = catalog.getState().addItem({
+      ...draft,
+      barcode: shared,
+      nameEn: 'Night Cream',
+      category: 'Facial Cream',
+      categoryId: 39,
+    });
+
+    expect(first.barcode).toBe(shared);
+    expect(second.barcode).toBe(shared);
+    expect(catalog.getState().items.filter((i) => i.barcode === shared)).toHaveLength(2);
+
+    // A drug still cannot take the shared cosmetic code.
+    expect(() =>
+      catalog.getState().addItem({ ...draft, barcode: shared, nameEn: 'Amoxicillin', category: 'Antibiotics', categoryId: 1 })
+    ).toThrow(/already used/i);
+  });
+
   it('updates every field except the identity/number', () => {
     const before = catalog.getState().itemById('itm-1')!;
     catalog.getState().updateItem('itm-1', {
@@ -132,6 +159,32 @@ describe('catalogStore item master CRUD', () => {
     expect(after.nameEn).toBe('Imported Name');
     expect(after.basePrice).toBe(9);
     expect(catalog.getState().items.filter((i) => i.barcode === existing.barcode)).toHaveLength(1);
+  });
+
+  it('keeps a second cosmetic sharing a barcode as a new imported item', () => {
+    const shared = '6281007000099';
+    const first = catalog.getState().addItem({
+      ...draft,
+      barcode: shared,
+      nameEn: 'Day Cream',
+      category: 'Cosmetics',
+      categoryId: 4,
+    });
+
+    catalog.getState().upsertImportedItems([{
+      ...draft,
+      id: 'imp-night-cream',
+      barcode: shared,
+      nameEn: 'Night Cream',
+      category: 'Medicated Cosmetics',
+      categoryId: 44,
+    }]);
+
+    const owners = catalog.getState().items.filter((item) => item.barcode === shared);
+    expect(owners).toHaveLength(2);
+    expect(owners.map((item) => item.nameEn).sort()).toEqual(['Day Cream', 'Night Cream']);
+    expect(catalog.getState().itemById(first.id)?.nameEn).toBe('Day Cream');
+    expect(catalog.getState().items.some((item) => item.id === 'imp-night-cream')).toBe(true);
   });
 
   it('assigns a local item number to a genuinely new imported item', () => {

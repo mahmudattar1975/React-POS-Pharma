@@ -248,9 +248,35 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   };
 }
 
+// Cosmetics may legally share a printed primary barcode (the same manufacturer often prints one
+// code on several products). Drugs and every other category must stay unique. Keep this allowlist in
+// sync with src/utils/itemCategories.ts and the SQL migration's barcode flag.
+const COSMETIC_CATEGORY_IDS = new Set([4, 39, 44]);
+const COSMETIC_CATEGORY_LABELS = new Set([
+  'cosmetics',
+  'medicated cosmetics',
+  'facial cream',
+  'مستحضرات تجميل',
+  'مستحضرات تجميل طبية',
+  'كريمات الوجه',
+]);
+
+export function isCosmeticCategory(
+  categoryId: number | null | undefined,
+  category: string,
+): boolean {
+  if (categoryId != null && COSMETIC_CATEGORY_IDS.has(categoryId)) return true;
+  const label = category.trim().toLowerCase().replace(/\s+/g, ' ');
+  return COSMETIC_CATEGORY_LABELS.has(label);
+}
+
+export function isCosmeticImport(item: ItemImportInput): boolean {
+  return isCosmeticCategory(item.categoryId, item.category);
+}
+
 // Anything the client sends must pass here before a single write happens. Duplicate codes are
-// rejected rather than "last row wins": a code must resolve to exactly one item, whether it is a
-// main barcode or an alias on another row.
+// rejected rather than "last row wins" - except repeated PRIMARY barcodes on cosmetic items.
+// GTIN and extra/alias codes remain globally unique in every category.
 export function validateItemImportBody(body: unknown): { items: ItemImportInput[] } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new Error('Expected an object with an items array.');
@@ -261,15 +287,31 @@ export function validateItemImportBody(body: unknown): { items: ItemImportInput[
   if (rows.length > MAX_ROWS) throw new Error(`An import can contain at most ${MAX_ROWS} rows.`);
 
   const items = rows.map(validateRow);
-  const seen = new Set<string>();
+  // Blank barcodes are placeholder values; the server assigns the real code in SQL preflight.
+  const primary = new Map<string, ItemImportInput[]>();
   for (const item of items) {
-    // Blank barcodes are placeholder values; the server assigns the real code in SQL preflight.
-    for (const code of [item.barcode, ...(item.barcodes ?? [])].filter(Boolean)) {
+    if (!item.barcode) continue;
+    const key = item.barcode.toLowerCase();
+    const owners = primary.get(key) ?? [];
+    owners.push(item);
+    primary.set(key, owners);
+  }
+
+  const extras = new Set<string>();
+  for (const item of items) {
+    for (const code of item.barcodes ?? []) {
       const key = code.toLowerCase();
-      if (seen.has(key)) {
+      // An alias is never shared: it must resolve to exactly one item.
+      if (primary.has(key) || extras.has(key)) {
         throw new Error(`Barcode ${code} appears more than once in this import (as a main or extra code).`);
       }
-      seen.add(key);
+      extras.add(key);
+    }
+  }
+
+  for (const [code, owners] of primary) {
+    if (owners.length > 1 && !owners.every(isCosmeticImport)) {
+      throw new Error(`Barcode ${code} appears more than once in this import; only cosmetics may share a primary barcode.`);
     }
   }
   return { items };

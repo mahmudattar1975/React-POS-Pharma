@@ -304,6 +304,67 @@ describe('itemImport planning', () => {
     expect(plan.apply).toHaveLength(1);
   });
 
+  it('lets different cosmetic products share one printed barcode in the same file', () => {
+    const categoryColumns = detectItemColumns([...headers, 'CategoryID']);
+    const shared = '6281007000099';
+    const plan = planItemImport([
+      row({ Barcode: shared, 'Item Name': 'Day Cream', CategoryID: '4', Category: 'Cosmetics' }),
+      row({ Barcode: shared, 'Item Name': 'Night Cream', CategoryID: '44', Category: 'Medicated Cosmetics' }),
+    ], categoryColumns, []);
+
+    expect(plan.errors).toBe(0);
+    expect(plan.create).toBe(2);
+    expect(plan.apply.map((entry) => entry.categoryId)).toEqual([4, 44]);
+    expect(plan.apply.map((entry) => entry.barcode)).toEqual([shared, shared]);
+  });
+
+  it('still blocks a drug from sharing a barcode with another drug', () => {
+    const categoryColumns = detectItemColumns([...headers, 'CategoryID']);
+    const plan = planItemImport([
+      row({ Barcode: '6281007000099', 'Item Name': 'Drug A', CategoryID: '1', Category: 'Medicines' }),
+      row({ Barcode: '6281007000099', 'Item Name': 'Drug B', CategoryID: '1', Category: 'Medicines' }),
+    ], categoryColumns, []);
+
+    expect(plan.errors).toBe(1);
+    expect(plan.rows[1].note).toMatch(/already used on row/i);
+  });
+
+  it('creates a new cosmetic item when the shared code already belongs to a cosmetic', () => {
+    const categoryColumns = detectItemColumns([...headers, 'CategoryID']);
+    const shared = '6281007000099';
+    const local: Item = {
+      ...item(shared, 'Existing Cream'),
+      category: 'Cosmetics',
+      categoryId: 4,
+    };
+    const plan = planItemImport([
+      row({ Barcode: shared, 'Item Name': 'New Cream', CategoryID: '4', Category: 'Cosmetics' }),
+    ], categoryColumns, [local]);
+
+    expect(plan.errors).toBe(0);
+    expect(plan.create).toBe(1);
+    expect(plan.apply[0]).toMatchObject({ barcode: shared, preferredId: undefined });
+  });
+
+  it('always rejects an extra code that already belongs to another cosmetic', () => {
+    const extraColumns = detectItemColumns([...headers, 'Extra Barcodes', 'CategoryID']);
+    const local: Item = {
+      ...item('77777770586', 'Other Cream'),
+      category: 'Cosmetics',
+      categoryId: 4,
+    };
+    const plan = planItemImport([
+      row({
+        'Extra Barcodes': '77777770586',
+        CategoryID: '4',
+        Category: 'Cosmetics',
+      }),
+    ], extraColumns, [local]);
+
+    expect(plan.errors).toBe(1);
+    expect(plan.rows[0].note).toMatch(/already belongs to Other Cream/i);
+  });
+
   it('rejects a bad VAT rate instead of silently importing it', () => {
     const plan = planItemImport([row({ 'VAT %': '150' })], columns, []);
     expect(plan.errors).toBe(1);

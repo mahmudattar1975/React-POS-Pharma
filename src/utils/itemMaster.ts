@@ -8,7 +8,7 @@
 // Item Master reads them through itemMovementTotals below rather than storing a denormalised
 // balance that could drift away from the batches.
 import type { Batch, ControlledStatus, Item, ItemCategory, PackConfig, PackLevel } from '../types/catalog';
-import { itemCategoryLabel, resolveItemCategory } from './itemCategories';
+import { isCosmeticItem, itemCategoryLabel, resolveItemCategory } from './itemCategories';
 import { seedItemCategories } from './seedData';
 import { tabletsPerBox } from './packUnits';
 import { isValidNupcoCode, nupcoCodeConflictMessage, normaliseNupcoCode } from './wasfaty';
@@ -242,21 +242,66 @@ export function itemCodes(item: Pick<Item, 'barcode' | 'gtin' | 'barcodes'>): st
     .filter((code, index, all) => code !== '' && all.indexOf(code) === index);
 }
 
-// The item (other than the one being edited) that already owns `code`, if any.
-export function duplicateCodeOwner(items: Item[], code: string, editingId?: string): Item | undefined {
+// The items (other than the one being edited) that already answer to `code`, whether it is their
+// primary barcode, GTIN or an alias. Role matters below: only the PRIMARY barcode of two cosmetic
+// items may repeat; every other code stays globally unique.
+function codeOwners(items: Item[], code: string, editingId?: string): Item[] {
   const key = code.trim().toLowerCase();
-  if (!key) return undefined;
-  return items.find((i) => i.id !== editingId && itemCodes(i).some((c) => c.toLowerCase() === key));
+  if (!key) return [];
+  return items.filter((i) => i.id !== editingId && itemCodes(i).some((c) => c.toLowerCase() === key));
+}
+
+// The first item (other than the one being edited) that already owns `code`, if any.
+export function duplicateCodeOwner(items: Item[], code: string, editingId?: string): Item | undefined {
+  return codeOwners(items, code, editingId)[0];
+}
+
+function sameCode(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+// Shared printed barcode rule. Both items must be cosmetics and the code must be the OWNER'S
+// PRIMARY barcode (not a GTIN or extra code). Aliases/GTIN never become shared: the POS resolves
+// them to exactly one product.
+function sharedCosmeticOwners(
+  owners: Item[],
+  incoming: Pick<Item, 'categoryId' | 'category'> | undefined,
+  code: string,
+): boolean {
+  if (!incoming || owners.length === 0) return false;
+  if (!isCosmeticItem(incoming)) return false;
+  return owners.every((owner) => sameCode(owner.barcode, code) && isCosmeticItem(owner));
+}
+
+// A shared code that is allowed, returned so the form can explain why it is not red. Undefined when
+// the code is free or when the usual conflict rules apply.
+export function sharedCosmeticBarcodeOwner(
+  items: Item[],
+  code: string,
+  editingId?: string,
+  incoming?: Pick<Item, 'categoryId' | 'category'>,
+): Item | undefined {
+  const owners = codeOwners(items, code, editingId);
+  return sharedCosmeticOwners(owners, incoming, code) ? owners[0] : undefined;
 }
 
 // As-you-type guard for the barcode list: returns the message the Item Master shows under a code
 // that is already printed on a different item. Surfacing it immediately means the owner never has
 // to press Save to discover the clash - and sees WHY the save would be refused.
-export function codeConflictMessage(items: Item[], code: string, editingId?: string): string | undefined {
+// `isPrimary` is true only for row 0: a cosmetic main barcode may be shared, an alias may not.
+export function codeConflictMessage(
+  items: Item[],
+  code: string,
+  editingId?: string,
+  incoming?: Pick<Item, 'categoryId' | 'category'>,
+  isPrimary = false,
+): string | undefined {
   const trimmed = code.trim();
   if (!trimmed) return undefined;
-  const owner = duplicateCodeOwner(items, trimmed, editingId);
-  if (!owner) return undefined;
+  const owners = codeOwners(items, trimmed, editingId);
+  if (owners.length === 0) return undefined;
+  if (isPrimary && sharedCosmeticOwners(owners, incoming, trimmed)) return undefined;
+  const owner = owners[0];
   return `Already used by ${owner.nameEn} (${itemNumberOf(owner) ?? owner.id}).`;
 }
 
@@ -269,22 +314,29 @@ export function duplicateIdentityErrors(
   barcode: string,
   gtin: string,
   editingId?: string,
-  extraCodes: string[] = []
+  extraCodes: string[] = [],
+  incoming?: Pick<Item, 'categoryId' | 'category'>,
 ): { barcode?: string; gtin?: string } {
   const errors: { barcode?: string; gtin?: string } = {};
-  const clashOf = (code: string) => duplicateCodeOwner(items, code, editingId);
-  const clash = clashOf(barcode);
-  if (clash) errors.barcode = `Barcode already used by ${clash.nameEn} (${itemNumberOf(clash) ?? clash.id}).`;
+  const ownersOf = (code: string) => codeOwners(items, code, editingId);
+  const clashMessage = (owner: Item) =>
+    `Barcode already used by ${owner.nameEn} (${itemNumberOf(owner) ?? owner.id}).`;
+
+  const barcodeOwners = ownersOf(barcode);
+  if (barcodeOwners.length > 0 && !sharedCosmeticOwners(barcodeOwners, incoming, barcode)) {
+    errors.barcode = clashMessage(barcodeOwners[0]);
+  }
   if (gtin.trim()) {
-    const gtinClash = clashOf(gtin);
-    if (gtinClash) errors.gtin = `Barcode already used by ${gtinClash.nameEn} (${itemNumberOf(gtinClash) ?? gtinClash.id}).`;
+    // A GTIN is a real GS1 key, never a shared cosmetic code.
+    const gtinOwners = ownersOf(gtin);
+    if (gtinOwners.length > 0) errors.gtin = clashMessage(gtinOwners[0]);
   }
   // Extras are validated field-by-field in validateItemForm; here we only need the store-side
-  // guarantee that none of them collides with another product.
+  // guarantee that none of them collides with another product - not even another cosmetic item.
   for (const code of extraCodes) {
-    const extraClash = clashOf(code);
-    if (extraClash) {
-      errors.barcode = errors.barcode ?? `Barcode already used by ${extraClash.nameEn} (${itemNumberOf(extraClash) ?? extraClash.id}).`;
+    const extraOwner = ownersOf(code)[0];
+    if (extraOwner) {
+      errors.barcode = errors.barcode ?? clashMessage(extraOwner);
       break;
     }
   }
@@ -292,15 +344,17 @@ export function duplicateIdentityErrors(
 }
 
 // Store-side guard: the dialog validates field-by-field first, but a direct call from elsewhere
-// (tests, a future import) must never be able to create two items sharing a code.
+// (tests, a future import) must never be able to create two items sharing a code, except the
+// cosmetic primary-barcode case above.
 export function assertItemIdentityUnique(
   items: Item[],
   barcode: string,
   gtin: string,
   editingId?: string,
-  extraCodes: string[] = []
+  extraCodes: string[] = [],
+  incoming?: Pick<Item, 'categoryId' | 'category'>,
 ): void {
-  const errors = duplicateIdentityErrors(items, barcode, gtin, editingId, extraCodes);
+  const errors = duplicateIdentityErrors(items, barcode, gtin, editingId, extraCodes, incoming);
   const first = errors.barcode ?? errors.gtin;
   if (first) throw new Error(first);
 }
@@ -331,6 +385,13 @@ export function validateItemForm(
   editingId?: string
 ): ItemFormErrors {
   const errors: ItemFormErrors = {};
+  // The row being edited is classified from the form, not from the saved item: switching an item
+  // into a cosmetic category is what unlocks a shared main barcode.
+  const parsedCategoryId = Number(values.categoryId);
+  const incoming = {
+    category: values.category,
+    categoryId: Number.isInteger(parsedCategoryId) && parsedCategoryId > 0 ? parsedCategoryId : undefined,
+  };
 
   if (!values.nameEn.trim()) errors.nameEn = 'English name is required.';
 
@@ -363,7 +424,7 @@ export function validateItemForm(
   }
 
   if (!errors.barcode) {
-    const duplicates = duplicateIdentityErrors(items, barcode, '', editingId);
+    const duplicates = duplicateIdentityErrors(items, barcode, '', editingId, [], incoming);
     if (duplicates.barcode) errors.barcode = duplicates.barcode;
   }
 

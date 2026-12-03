@@ -5,6 +5,7 @@ import { tenantOf } from '../tenant.js';
 import { RequestError, conflict } from '../validation/common.js';
 import { validateReceiving, validateReversal } from '../validation/receiving.js';
 import { ensureItemId, resolveItemId } from '../items/ids.js';
+import { isCosmeticCategory } from '../items/import.js';
 
 // Best-effort backup of a receiving event (vendor or head-office) - mirrors what
 // store/catalogStore.ts's receiveStock() already did to the browser's local copy. Without this,
@@ -61,6 +62,7 @@ receivingRouter.post('/', async (req, res) => {
         nameEn: input.itemNameEn,
         unit: input.unit ?? '',
         category: input.category ?? '',
+        isCosmeticBarcode: isCosmeticCategory(undefined, input.category ?? ''),
         basePrice: input.basePrice,
         vatRate: input.vatRate,
         requiresBatchTracking: input.requiresBatchTracking,

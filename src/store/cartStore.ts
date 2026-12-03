@@ -9,8 +9,9 @@ import { isWasfatyCoveredItem, wasfatyPricingBatch, wasfatyPricingItem } from '.
 import { useCatalogStore } from './catalogStore';
 import { useCustomerStore } from './customerStore';
 import { seedCustomers } from '../utils/seedData';
-import { gtinCandidates, looksLikeGs1, normalizeGtin, parseGs1, serialKey } from '../utils/gs1';
+import { gtinCandidates, looksLikeGs1, normalizeGtin, parseGs1, serialKey, type ParsedGs1 } from '../utils/gs1';
 import { fefoSort, isExpired } from '../utils/fefo';
+import { isCosmeticItem } from '../utils/itemCategories';
 import {
   priceCartLine,
   computeCartTotals,
@@ -35,6 +36,9 @@ export type ScanResult =
   // Every batch on this terminal is expired. Distinct from out-of-stock: stock exists, but none of
   // it may be sold, and the cashier can still check the other branches.
   | { type: 'all-batches-expired'; item: Item }
+  // More than one product answers to the scanned code (allowed for cosmetics). The cashier must
+  // choose the pack in front of them; the till must never silently sell the first match.
+  | { type: 'choose-item'; items: Item[]; scan: string }
   | { type: 'choose-batch'; item: Item; batches: Batch[]; expiredBatches?: Batch[] };
 
 interface CartState {
@@ -49,6 +53,9 @@ interface CartState {
   setCustomer: (c: Customer) => void;
   totals: () => CartTotals;
   scan: (rawScan: string) => Promise<ScanResult>;
+  // Resolves the item the cashier picked from a choose-item scan. Re-parses the original scan so
+  // a GS1 DataMatrix still targets its named batch/serial instead of falling back to FEFO.
+  chooseItem: (item: Item, rawScan?: string) => ScanResult;
   pickItem: (item: Item) => ScanResult;
   // packLevel defaults to 'box' for a packed item and is ignored for an item without a pack ladder.
   // `serial` is one physical unit read from its GS1 DataMatrix: it is appended to the line and the
@@ -183,6 +190,58 @@ function maxSellableQty(
   return item.pack ? sellableQty(item.pack, level, remaining) : remaining;
 }
 
+function resolveScannedItem(
+  get: () => CartState,
+  item: Item,
+  gs1: ParsedGs1 | undefined,
+): ScanResult {
+  // A GS1 scan names a specific batch - go straight to it instead of asking the cashier to pick.
+  // The batch number is the match key: an expiry-only match can silently land on a different lot
+  // with the same date, which would decrement the wrong stock and report the wrong lot to RSD.
+  // Expiry is only a fallback for the older GS1 payloads that carry no batch AI at all.
+  if (gs1?.batchNo || gs1?.expiryDate) {
+    const { batchesForItem } = useCatalogStore.getState();
+    const onHand = fefoSort(batchesForItem(item.id));
+    if (onHand.length === 0) return { type: 'out-of-stock', item };
+    const matchesNamedBatch = (b: Batch) =>
+      gs1.batchNo ? b.batchNo === gs1.batchNo : b.expiryDate === gs1.expiryDate;
+    // Match against the full shelf first. If the scanned lot exists but has passed its date, say
+    // so instead of falling through to another batch with the same expiry (or to "not found").
+    const named = onHand.find(matchesNamedBatch);
+    if (named && isExpired(named.expiryDate)) {
+      return { type: 'expired-batch', itemNameEn: item.nameEn, batchNo: named.batchNo };
+    }
+    const available = onHand.filter((b) => !isExpired(b.expiryDate));
+    if (available.length === 0) return { type: 'all-batches-expired', item };
+    const matched = available.find(matchesNamedBatch);
+    if (!matched) return { type: 'no-batch-matched', itemNameEn: item.nameEn };
+
+    if (gs1.serialNo) {
+      const gtin = normalizeGtin(gs1.gtin);
+      if (!gtin) return { type: 'no-batch-matched', itemNameEn: item.nameEn };
+      const serial: DrugSerial = {
+        gtin,
+        serialNo: gs1.serialNo,
+        // The matched batch is the shelf record that will actually be decremented; the scan's
+        // batch number is the same string (that is what matched). Expiry prefers the pack's own
+        // print because that is what RSD validates against, with the batch record as fallback.
+        batchNo: matched.batchNo,
+        expiryDate: gs1.expiryDate ?? matched.expiryDate,
+      };
+      if (findSerialInCart(get().lines, serial)) {
+        return { type: 'duplicate-serial', itemNameEn: item.nameEn, serialNo: serial.serialNo };
+      }
+      const added = get().addLineForBatch(item, matched, 1, undefined, serial);
+      return added ? { type: 'added', item } : { type: 'out-of-stock', item };
+    }
+
+    const added = get().addLineForBatch(item, matched, 1);
+    return added ? { type: 'added', item } : { type: 'out-of-stock', item };
+  }
+
+  return get().pickItem(item);
+}
+
 export const useCartStore = create<CartState>()((set, get) => ({
   lines: [],
   customer: walkInCustomer(),
@@ -231,17 +290,23 @@ export const useCartStore = create<CartState>()((set, get) => ({
     // because the master kept the shorter form.
     const lookupCodes = gs1?.gtin ? gtinCandidates(gs1.gtin) : [scan];
 
+    // Candidates in encounter order. A cosmetic primary barcode may be printed on more than one
+    // product, so the local lookup keeps every match instead of collapsing to the first one.
+    const candidates: Item[] = [];
+    const addCandidate = (candidate: Item | undefined) => {
+      if (candidate && !candidates.some((c) => c.id === candidate.id)) candidates.push(candidate);
+    };
+
     // Try the live XPH catalog first - a POS should show real inventory when it's reachable, not
     // only the local seed data. If the server's down, not onboarded, or the code just isn't a real
     // XPH barcode, this falls through to the local-only lookup below rather than failing the scan -
     // same "keep selling" principle as the ZATCA submission fallback in POSPage.tsx.
-    let item: Item | undefined;
     for (const code of lookupCodes) {
       try {
         const erpResult = await erpApi.getErpItemByBarcode(code);
         if (erpResult) {
           const itemId = useCatalogStore.getState().upsertErpItem(erpResult.item, erpResult.batches);
-          item = useCatalogStore.getState().itemById(itemId);
+          addCandidate(useCatalogStore.getState().itemById(itemId));
           break;
         }
       } catch {
@@ -251,62 +316,35 @@ export const useCartStore = create<CartState>()((set, get) => ({
       }
     }
 
-    const { batchesForItem, findItemByBarcode } = useCatalogStore.getState();
-    // findItemByBarcode covers the primary code plus every extra code listed on the item, so a
+    const { findItemsByBarcode } = useCatalogStore.getState();
+    // findItemsByBarcode covers the primary code plus every extra code listed on the item, so a
     // strip or old-pack barcode still resolves to the same product.
-    if (!item) {
-      for (const code of lookupCodes) {
-        item = findItemByBarcode(code);
-        if (item) break;
-      }
+    for (const code of lookupCodes) {
+      for (const local of findItemsByBarcode(code)) addCandidate(local);
     }
-    if (!item) item = findItemByBarcode(scan);
-    if (!item) return { type: 'not-found' };
+    for (const local of findItemsByBarcode(scan)) addCandidate(local);
 
-    // A GS1 scan names a specific batch - go straight to it instead of asking the cashier to pick.
-    // The batch number is the match key: an expiry-only match can silently land on a different lot
-    // with the same date, which would decrement the wrong stock and report the wrong lot to RSD.
-    // Expiry is only a fallback for the older GS1 payloads that carry no batch AI at all.
-    if (gs1?.batchNo || gs1?.expiryDate) {
-      const onHand = fefoSort(batchesForItem(item.id));
-      if (onHand.length === 0) return { type: 'out-of-stock', item };
-      const matchesNamedBatch = (b: Batch) =>
-        gs1.batchNo ? b.batchNo === gs1.batchNo : b.expiryDate === gs1.expiryDate;
-      // Match against the full shelf first. If the scanned lot exists but has passed its date, say
-      // so instead of falling through to another batch with the same expiry (or to "not found").
-      const named = onHand.find(matchesNamedBatch);
-      if (named && isExpired(named.expiryDate)) {
-        return { type: 'expired-batch', itemNameEn: item.nameEn, batchNo: named.batchNo };
-      }
-      const available = onHand.filter((b) => !isExpired(b.expiryDate));
-      if (available.length === 0) return { type: 'all-batches-expired', item };
-      const matched = available.find(matchesNamedBatch);
-      if (!matched) return { type: 'no-batch-matched', itemNameEn: item.nameEn };
-
-      if (gs1.serialNo) {
-        const gtin = normalizeGtin(gs1.gtin);
-        if (!gtin) return { type: 'no-batch-matched', itemNameEn: item.nameEn };
-        const serial: DrugSerial = {
-          gtin,
-          serialNo: gs1.serialNo,
-          // The matched batch is the shelf record that will actually be decremented; the scan's
-          // batch number is the same string (that is what matched). Expiry prefers the pack's own
-          // print because that is what RSD validates against, with the batch record as fallback.
-          batchNo: matched.batchNo,
-          expiryDate: gs1.expiryDate ?? matched.expiryDate,
-        };
-        if (findSerialInCart(get().lines, serial)) {
-          return { type: 'duplicate-serial', itemNameEn: item.nameEn, serialNo: serial.serialNo };
-        }
-        const added = get().addLineForBatch(item, matched, 1, undefined, serial);
-        return added ? { type: 'added', item } : { type: 'out-of-stock', item };
-      }
-
-      const added = get().addLineForBatch(item, matched, 1);
-      return added ? { type: 'added', item } : { type: 'out-of-stock', item };
+    if (candidates.length === 0) return { type: 'not-found' };
+    if (candidates.length > 1) {
+      // Only a shared cosmetic primary barcode is a legitimate multi-match. Anything else (an
+      // ERP/local refresh of the same product, for instance) keeps the old single-item behaviour.
+      const sharedCode = candidates[0].barcode.trim().toLowerCase();
+      const sharedCosmetic =
+        sharedCode !== '' &&
+        candidates.every(
+          (c) => c.barcode.trim().toLowerCase() === sharedCode && isCosmeticItem(c),
+        );
+      if (sharedCosmetic) return { type: 'choose-item', items: candidates, scan };
     }
+    return resolveScannedItem(get, candidates[0], gs1);
+  },
 
-    return get().pickItem(item);
+  // A cosmetic barcode can point at several products. The picker sends the chosen item back here;
+  // re-parsing the original scan keeps a GS1 batch/serial target instead of falling back to FEFO.
+  chooseItem: (item, rawScan) => {
+    const scan = (rawScan ?? '').trim();
+    const gs1 = scan && looksLikeGs1(scan) ? parseGs1(scan) : undefined;
+    return resolveScannedItem(get, item, gs1);
   },
 
   // Resolves a known item straight to a cart line - the shared tail end of a barcode scan once

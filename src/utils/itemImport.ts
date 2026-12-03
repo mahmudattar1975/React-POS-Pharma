@@ -6,7 +6,7 @@
 // writes anything: every row becomes a reviewable `create`, `update` or `error` before Apply.
 import type { ControlledStatus, Item, ItemCategory } from '../types/catalog';
 import { isValidBarcode, itemCodes } from './itemMaster';
-import { isIgnoredItemCategoryValue, itemCategoryLabel, resolveItemCategory } from './itemCategories';
+import { isCosmeticItem, isIgnoredItemCategoryValue, itemCategoryLabel, resolveItemCategory } from './itemCategories';
 import { seedItemCategories } from './seedData';
 
 export type ItemImportField =
@@ -411,12 +411,28 @@ function parseControlled(value: string): ControlledStatus | undefined {
   return undefined;
 }
 
-function localItemsByCode(items: Item[]): Map<string, Item> {
-  const map = new Map<string, Item>();
+// Several items can legitimately share a primary barcode when they are cosmetics, so the lookup
+// keeps every owner instead of silently keeping the last one.
+function localItemsByCode(items: Item[]): Map<string, Item[]> {
+  const map = new Map<string, Item[]>();
   for (const item of items) {
-    for (const code of itemCodes(item)) map.set(code.trim().toLowerCase(), item);
+    for (const code of itemCodes(item)) {
+      const key = code.trim().toLowerCase();
+      const owners = map.get(key) ?? [];
+      if (!owners.some((owner) => owner.id === item.id)) owners.push(item);
+      map.set(key, owners);
+    }
   }
   return map;
+}
+
+// A shared code is legal only when every holder (including the incoming row) is a cosmetic and the
+// code is the PRIMARY barcode of each. GTIN/alias codes never become shared.
+function sharedCosmeticPrimary(owners: Item[], incomingCosmetic: boolean, code: string): boolean {
+  if (!incomingCosmetic || owners.length === 0) return false;
+  return owners.every(
+    (owner) => owner.barcode.trim().toLowerCase() === code && isCosmeticItem(owner),
+  );
 }
 
 function rowError(row: number, note: string, barcode: string): ItemImportRow {
@@ -449,7 +465,14 @@ export function planItemImport(
   categories: ItemCategory[] = seedItemCategories,
 ): ItemImportPlan {
   const byCode = localItemsByCode(items);
-  const seen = new Map<string, number>();
+  const byLocalName = new Map<string, Item>();
+  for (const item of items) {
+    const nameKey = itemNameKey(item.nameEn);
+    if (nameKey && !byLocalName.has(nameKey)) byLocalName.set(nameKey, item);
+  }
+  // Primary codes claimed by this file. A repeated primary is only legal when every claimant is a
+  // cosmetic (the shared printed-code case); a drug conflict is always an error.
+  const seen = new Map<string, Array<{ row: number; cosmetic: boolean; nameKey: string }>>();
   // Alternate codes claim a barcode too: a file must never make two items answer to the same code,
   // whether it is printed as a main barcode or in the extra-barcode column.
   const seenExtras = new Map<string, number>();
@@ -483,17 +506,11 @@ export function planItemImport(
         rows.push(rowError(row, 'Barcode must be 4-32 letters, digits, dots, dashes, @ or underscores.', barcode));
         return;
       }
-      const firstRow = seen.get(key);
-      if (firstRow !== undefined) {
-        rows.push(rowError(row, `Barcode already used on row ${firstRow}.`, barcode));
-        return;
-      }
       const extraRow = seenExtras.get(key);
       if (extraRow !== undefined) {
         rows.push(rowError(row, `Barcode already used as an extra code on row ${extraRow}.`, barcode));
         return;
       }
-      seen.set(key, row);
     }
 
     const itemNo = parseItemNumber(cell(sheetRow, columns.itemNo));
@@ -507,7 +524,103 @@ export function planItemImport(
       return;
     }
 
-    const existing = autoBarcode ? undefined : byCode.get(key);
+    const nameEn = cell(sheetRow, columns.nameEn);
+    const nameAr = cell(sheetRow, columns.nameAr);
+    if (!nameEn) {
+      rows.push(rowError(row, 'English name is missing (map the Name column).', barcode));
+      return;
+    }
+    if (nameEn.length > 150 || nameAr.length > 150) {
+      rows.push(rowError(row, 'A name is longer than 150 characters.', barcode));
+      return;
+    }
+    const nameKey = itemNameKey(nameEn);
+
+    // Category resolves before duplicate checks: whether two rows may share a printed code depends
+    // on the incoming item's classification.
+    const itemCategoriesCell = cell(sheetRow, columns.itemCategories);
+    const matchedCategory = resolveItemCategory(itemCategoriesCell, categories);
+    if (itemCategoriesCell && !matchedCategory && !isIgnoredItemCategoryValue(itemCategoriesCell)) {
+      rows.push(rowError(
+        row,
+        `CategoryID value "${itemCategoriesCell}" is not in the category master.`,
+        barcode,
+      ));
+      return;
+    }
+    const category = matchedCategory
+      ? itemCategoryLabel(matchedCategory)
+      : cell(sheetRow, columns.category) || ITEM_IMPORT_NONE;
+    if (category.length > 100) {
+      rows.push(rowError(row, 'Category is longer than 100 characters.', barcode));
+      return;
+    }
+    const incomingCosmetic = isCosmeticItem({
+      categoryId: matchedCategory?.categoryId,
+      category,
+    });
+
+    if (!autoBarcode) {
+      const claims = seen.get(key) ?? [];
+      // Different names sharing a primary code need two cosmetics. A repeated name is the SAME item
+      // and is handled by the merge step below, which rejects a repeated code explicitly.
+      const clash = claims.find(
+        (claim) => claim.nameKey !== nameKey && (!claim.cosmetic || !incomingCosmetic),
+      );
+      if (clash) {
+        rows.push(rowError(row, `Barcode already used on row ${clash.row}.`, barcode));
+        return;
+      }
+      claims.push({ row, cosmetic: incomingCosmetic, nameKey });
+      seen.set(key, claims);
+    }
+
+    // Resolve the local item this row updates. A normal code has one owner. A shared cosmetic
+    // primary can have several: the same English name (or Item No) identifies which one is being
+    // edited, otherwise the row is a new cosmetic item that prints the same code.
+    const owners = autoBarcode ? [] : byCode.get(key) ?? [];
+    const matchedOwner = owners.find(
+      (owner) =>
+        (byLocalName.get(nameKey)?.id === owner.id) ||
+        (itemNo !== undefined && owner.itemNo === itemNo),
+    );
+    let existing: Item | undefined;
+    if (owners.length === 1) {
+      const owner = owners[0];
+      // A cosmetic product may print the same primary code as another product. When the names
+      // differ, this row is a new product, not a rename of the existing one.
+      const sharedPrimary =
+        owner.barcode.trim().toLowerCase() === key &&
+        isCosmeticItem(owner) &&
+        incomingCosmetic &&
+        itemNameKey(owner.nameEn) !== nameKey;
+      existing = sharedPrimary ? undefined : owner;
+    } else if (owners.length > 1) {
+      if (matchedOwner) {
+        existing = matchedOwner;
+      } else if (!sharedCosmeticPrimary(owners, incomingCosmetic, key)) {
+        rows.push(rowError(
+          row,
+          `Barcode ${barcode} is already used by more than one item and cannot be resolved safely.`,
+          barcode,
+        ));
+        return;
+      }
+    }
+    // Editing one of several cosmetic holders must not turn it into a drug while another cosmetic
+    // still prints the same primary code.
+    if (existing) {
+      const otherOwners = owners.filter((owner) => owner.id !== existing!.id);
+      if (otherOwners.length > 0 && !sharedCosmeticPrimary(otherOwners, incomingCosmetic, key)) {
+        rows.push(rowError(
+          row,
+          `Barcode ${barcode} is shared with another cosmetic item; keep both items cosmetics or give this one a unique code.`,
+          barcode,
+        ));
+        return;
+      }
+    }
+
     const barcodes = extraBarcodesFromCell(cell(sheetRow, columns.extraBarcodes));
     const claimed = new Set<string>(autoBarcode ? [] : [key]);
     for (const extra of barcodes) {
@@ -528,29 +641,20 @@ export function planItemImport(
         ));
         return;
       }
-      const ownerRow = seen.get(extraKey) ?? seenExtras.get(extraKey);
+      const claim = seen.get(extraKey)?.[0];
+      const ownerRow = claim?.row ?? seenExtras.get(extraKey);
       if (ownerRow !== undefined) {
         rows.push(rowError(row, `Barcode "${extra}" is already used on row ${ownerRow}.`, barcode));
         return;
       }
-      const owner = byCode.get(extraKey);
-      if (owner && owner.id !== existing?.id) {
-        rows.push(rowError(row, `Extra barcode "${extra}" already belongs to ${owner.nameEn}.`, barcode));
+      // Extra codes are never shared, not even between cosmetics.
+      const foreignOwner = (byCode.get(extraKey) ?? []).find((owner) => owner.id !== existing?.id);
+      if (foreignOwner) {
+        rows.push(rowError(row, `Extra barcode "${extra}" already belongs to ${foreignOwner.nameEn}.`, barcode));
         return;
       }
       claimed.add(extraKey);
       seenExtras.set(extraKey, row);
-    }
-
-    const nameEn = cell(sheetRow, columns.nameEn);
-    const nameAr = cell(sheetRow, columns.nameAr);
-    if (!nameEn) {
-      rows.push(rowError(row, 'English name is missing (map the Name column).', barcode));
-      return;
-    }
-    if (nameEn.length > 150 || nameAr.length > 150) {
-      rows.push(rowError(row, 'A name is longer than 150 characters.', barcode));
-      return;
     }
 
     const registrationNo = cell(sheetRow, columns.registrationNo);
@@ -611,29 +715,8 @@ export function planItemImport(
       return;
     }
 
-    // CategoryID is an explicit lookup column: a value must resolve to one seeded/SQL row, or the
-    // whole file is blocked. Known scope flags ("All", "Saleable / PoS") are treated as unlinked.
-    // Free-text Category remains usable on its own for legacy sheets.
-    const itemCategoriesCell = cell(sheetRow, columns.itemCategories);
-    const matchedCategory = resolveItemCategory(itemCategoriesCell, categories);
-    if (itemCategoriesCell && !matchedCategory && !isIgnoredItemCategoryValue(itemCategoriesCell)) {
-      rows.push(rowError(
-        row,
-        `CategoryID value "${itemCategoriesCell}" is not in the category master.`,
-        barcode,
-      ));
-      return;
-    }
-    const category = matchedCategory
-      ? itemCategoryLabel(matchedCategory)
-      : cell(sheetRow, columns.category) || ITEM_IMPORT_NONE;
-    if (category.length > 100) {
-      rows.push(rowError(row, 'Category is longer than 100 characters.', barcode));
-      return;
-    }
-
     const priceNote = rawPrice ? undefined : 'No price column/value — imported at 0.';
-    const target = byName.get(itemNameKey(nameEn));
+    const target = byName.get(nameKey);
     if (target) {
       // A repeated name is not a second item. Its data fields are ignored; only its codes are
       // attached to the first row, which keeps one item master and one stock ledger per product.
@@ -651,9 +734,11 @@ export function planItemImport(
           rows.push(rowError(row, `Barcode ${code} is already listed on row ${target.row}.`, barcode));
           return;
         }
-        const owner = byCode.get(codeKey);
-        if (owner && (!target.preferredId || owner.id !== target.preferredId)) {
-          rows.push(rowError(row, `Barcode ${code} already belongs to ${owner.nameEn}.`, barcode));
+        const foreignOwner = (byCode.get(codeKey) ?? []).find(
+          (owner) => !target.preferredId || owner.id !== target.preferredId,
+        );
+        if (foreignOwner) {
+          rows.push(rowError(row, `Barcode ${code} already belongs to ${foreignOwner.nameEn}.`, barcode));
           return;
         }
         claimed.add(codeKey);
@@ -711,7 +796,7 @@ export function planItemImport(
       note: appendNote(priceNote, autoNote),
     };
     rows.push(newRow);
-    byName.set(itemNameKey(nameEn), newRow);
+    byName.set(nameKey, newRow);
   });
 
   const apply = rows

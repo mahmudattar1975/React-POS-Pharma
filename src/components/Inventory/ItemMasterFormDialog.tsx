@@ -40,7 +40,8 @@ import type { Brand } from '../../types/brand';
 import type { ReceivingEvent } from '../../store/catalogStore';
 import {
   EMPTY_ITEM_FORM, ITEM_VAT_RATES, codeConflictMessage, formPack, formToItemInput, isValidBarcode,
-  itemMovementTotals, itemNumberOf, itemToForm, validateItemForm, type ItemMasterFormValues,
+  itemMovementTotals, itemNumberOf, itemToForm, sharedCosmeticBarcodeOwner, validateItemForm,
+  type ItemMasterFormValues,
 } from '../../utils/itemMaster';
 import { activeItemCategories, itemCategoryLabel, itemCategoryOptionLabel } from '../../utils/itemCategories';
 import { matchesUnitText } from '../../utils/units';
@@ -216,13 +217,25 @@ export default function ItemMasterFormDialog({
   // at the same product, and one item cannot repeat a code in its own list either.
   const barcodeRows = [values.barcode, ...values.barcodes];
   const codeCount = barcodeRows.filter((code) => code.trim() !== '').length;
+  // The form's category, not the saved item's, decides whether a shared code is allowed: switching
+  // an item into a cosmetic category is exactly what unlocks the duplicate.
+  const parsedCategoryId = Number(values.categoryId);
+  const incomingCategory = {
+    category: values.category,
+    categoryId: Number.isInteger(parsedCategoryId) && parsedCategoryId > 0 ? parsedCategoryId : undefined,
+  };
   function barcodeRowIssue(index: number): string | undefined {
     const code = barcodeRows[index]?.trim() ?? '';
     if (!code) return undefined;
-    const conflict = codeConflictMessage(items, code, item?.id);
+    const conflict = codeConflictMessage(items, code, item?.id, incomingCategory, index === 0);
     if (conflict) return conflict;
     const repeats = barcodeRows.filter((row) => row.trim().toLowerCase() === code.toLowerCase()).length;
     return repeats > 1 ? 'This code is already listed above for this item.' : undefined;
+  }
+  function sharedCosmeticOwner(index: number) {
+    const code = barcodeRows[index]?.trim() ?? '';
+    if (!code) return undefined;
+    return sharedCosmeticBarcodeOwner(items, code, item?.id, incomingCategory);
   }
 
   const totals = item ? itemMovementTotals(item, batches, receivingLog, saleLines) : null;
@@ -333,7 +346,9 @@ export default function ItemMasterFormDialog({
                     ? code.trim() === ''
                       ? tr("Main scannable code — usually the box barcode")
                       : isValidBarcode(code)
-                        ? tr("Available — no other item uses this code.")
+                        ? sharedCosmeticOwner(index)
+                          ? tr('Shared cosmetic barcode — duplicates are allowed for cosmetics.')
+                          : tr("Available — no other item uses this code.")
                         : tr("Use 4-32 letters, digits, dots, dashes, @ or underscores.")
                     : undefined);
                 return (

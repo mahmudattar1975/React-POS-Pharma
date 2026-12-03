@@ -208,8 +208,10 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
             <T>Choose the spreadsheet, check the detected columns, then review every row before
             applying. New codes are created; existing barcodes are updated. Rows with the same
             English name become one item: the first barcode is the main code and the others are
-            aliases. The import writes to both the POS catalogue and the .NET item master — no
-            batches or stock are created.</T>
+            aliases. Cosmetic items may share a primary barcode (the same manufacturer can print the
+            same code on several products); drugs and alias/GTIN codes must stay unique. The import
+            writes to both the POS catalogue and the .NET item master — no batches or stock are
+            created.</T>
           </Typography>
 
           <Stack direction="row" spacing={1} sx={{ alignSelf: 'flex-start', flexWrap: 'wrap' }}>

@@ -278,6 +278,52 @@ describe('item validation', () => {
     expect(validateItemForm(form({ barcode: '6281007320014' }), [item()], 'itm-1')).toEqual({});
   });
 
+  it('allows a shared primary barcode only when both items are cosmetics', () => {
+    const cosmetic = item({
+      id: 'itm-cream-1',
+      barcode: '6281007000099',
+      nameEn: 'Day Cream',
+      category: 'Cosmetics',
+      categoryId: 4,
+    });
+    const cosmeticForm = form({
+      barcode: '6281007000099',
+      category: 'Cosmetics',
+      categoryId: '4',
+    });
+
+    // Both sides cosmetic: the manufacturer can print the same code on two products.
+    expect(validateItemForm(cosmeticForm, [cosmetic])).toEqual({});
+
+    // The incoming item is a drug: the code must stay unique.
+    expect(
+      validateItemForm(form({ barcode: '6281007000099', category: 'Analgesics', categoryId: '1' }), [cosmetic]).barcode,
+    ).toContain('Day Cream');
+
+    // The existing owner is a drug: a cosmetic cannot claim its printed code.
+    expect(
+      validateItemForm(cosmeticForm, [item({ id: 'itm-drug', barcode: '6281007000099' })]).barcode,
+    ).toContain('Paracetamol');
+  });
+
+  it('never shares a GTIN or an extra code, even between cosmetics', () => {
+    const cosmetic = item({
+      id: 'itm-cream-1',
+      barcode: '6281007000099',
+      nameEn: 'Day Cream',
+      category: 'Cosmetics',
+      categoryId: 4,
+    });
+    const cosmeticForm = form({
+      barcode: '6281007000123',
+      barcodes: ['6281007000099'],
+      category: 'Cosmetics',
+      categoryId: '4',
+    });
+
+    expect(validateItemForm(cosmeticForm, [cosmetic]).barcodes).toContain('Day Cream');
+  });
+
   it('validates and de-duplicates extra barcodes', () => {
     expect(validateItemForm(form({ barcodes: ['12'] }), [item()]).barcodes).toBeDefined();
     expect(validateItemForm(form({ barcodes: ['6281007000011', '6281007000011'] }), [item()]).barcodes).toContain('twice');
