@@ -5,6 +5,10 @@
 --
 -- Writers must set isCosmeticBarcode on INSERT/UPDATE because an AFTER trigger runs too late for the
 -- unique index; items_sync_cosmetic_barcode then keeps the flag in agreement with category/categoryId.
+--
+-- SQL Server compiles a batch before executing it, so statements that reference the column added in
+-- step 2 must run through sp_executesql. In one plain batch they fail with
+-- "Invalid column name 'isCosmeticBarcode'" even though the column is added by the same script.
 
 BEGIN TRY
 
@@ -31,16 +35,18 @@ IF COL_LENGTH(N'dbo.items', N'isCosmeticBarcode') IS NULL
             CONSTRAINT [DF_items_isCosmeticBarcode] DEFAULT (0);
 
 -- 3. Backfill existing rows from the category master id or the canonical bilingual label.
+EXEC sp_executesql N'
 UPDATE [dbo].[items]
 SET [isCosmeticBarcode] =
     CASE
         WHEN [categoryId] IN (4, 39, 44) THEN 1
         WHEN LOWER(LTRIM(RTRIM([category]))) IN (
-            N'cosmetics', N'medicated cosmetics', N'facial cream',
-            N'مستحضرات تجميل', N'مستحضرات تجميل طبية', N'كريمات الوجه'
+            N''cosmetics'', N''medicated cosmetics'', N''facial cream'',
+            N''مستحضرات تجميل'', N''مستحضرات تجميل طبية'', N''كريمات الوجه''
         ) THEN 1
         ELSE 0
     END;
+';
 
 -- 4. Exact-match lookup still needs an index now that the old unique constraint is gone.
 IF NOT EXISTS (
@@ -56,9 +62,11 @@ IF NOT EXISTS (
     WHERE [name] = N'items_barcode_noncosmetic_key'
       AND [object_id] = OBJECT_ID(N'[dbo].[items]')
 )
-    CREATE UNIQUE NONCLUSTERED INDEX [items_barcode_noncosmetic_key]
-        ON [dbo].[items]([barcode])
-        WHERE [isCosmeticBarcode] = 0;
+    EXEC sp_executesql N'
+        CREATE UNIQUE NONCLUSTERED INDEX [items_barcode_noncosmetic_key]
+            ON [dbo].[items]([barcode])
+            WHERE [isCosmeticBarcode] = 0;
+    ';
 
 -- 6. Keep the flag in sync for callers that only supply category/categoryId. The recreated trigger
 --    is idempotent across re-runs.

@@ -93,7 +93,10 @@ export default function App() {
   useEffect(() => {
     if (!authToken) return;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
+    // The full item master is a few MB once the shared catalogue is seeded (6,900+ RATEEL rows),
+    // so this one sync gets a longer budget than the small lookup masters below; aborting it would
+    // silently strand the till on its old catalogue until the next boot.
+    const timeout = setTimeout(() => controller.abort(), 15_000);
     getSharedCatalog(controller.signal)
       .then((rows) => {
         if (rows.length === 0) return;

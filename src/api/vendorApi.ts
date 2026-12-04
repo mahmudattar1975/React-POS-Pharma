@@ -16,7 +16,7 @@ interface VendorRow {
   phone: string;
   vatNumber: string | null;
   category: string | null;
-  creditLimit: number | null;
+  creditLimit: number | string | null;
   settlementDays: number | null;
   vatType: number | null;
   glnNo: string | null;
@@ -41,7 +41,7 @@ export async function getVendors(signal?: AbortSignal): Promise<Vendor[]> {
     phone: row.phone,
     vatNumber: row.vatNumber ?? undefined,
     category: row.category ?? undefined,
-    creditLimit: row.creditLimit ?? undefined,
+    creditLimit: row.creditLimit === null ? undefined : Number(row.creditLimit),
     settlementDays: row.settlementDays ?? undefined,
     vatType: row.vatType ?? undefined,
     glnNo: row.glnNo ?? undefined,
