@@ -8,14 +8,15 @@
 // drift away from what is physically on the shelf.
 import { useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
-  IconButton, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, Tab, Tabs, TextField, Typography,
+  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText,
+  DialogTitle, IconButton, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableContainer,
+  TableHead, TableRow, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import SearchIcon from '@mui/icons-material/Search';
+import SyncIcon from '@mui/icons-material/Sync';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { useCatalogStore } from '../../store/catalogStore';
@@ -34,6 +35,7 @@ import { manufacturerDisplayName } from '../../utils/manufacturers';
 import { formatPackShort } from '../../utils/packUnits';
 import { CONTROLLED_STATUS_LABEL } from '../../utils/controlledSubstances';
 import { formatMoney, formatQty } from '../../utils/format';
+import { syncSharedCatalog } from '../../utils/catalogSync';
 import ItemMasterFormDialog from './ItemMasterFormDialog';
 import ItemImportDialog from './ItemImportDialog';
 import ItemMastersPage from './ItemMastersPage';
@@ -68,6 +70,8 @@ export default function ItemMasterPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Item | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{ severity: 'success' | 'warning' | 'error'; message: string } | null>(null);
 
   const saleLines = useMemo(() => invoices.flatMap((inv) => inv.lines), [invoices]);
 
@@ -132,6 +136,32 @@ export default function ItemMasterPage() {
     setDialog({ open: true, item });
   }
 
+  // Pull the shared SQL catalogue into this terminal on demand. The boot sync runs only once per app
+  // start, so a row added/imported straight into dotnet_pos.dbo.items would otherwise stay invisible
+  // in this open tab until a reload. A failed sync is reported here and never blocks the till.
+  async function syncFromServer() {
+    setSyncing(true);
+    setSyncNotice(null);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const count = await syncSharedCatalog(controller.signal);
+      setSyncNotice(
+        count === 0
+          ? { severity: 'warning', message: tr('The server returned no items.') }
+          : { severity: 'success', message: `${tr('Synced items from the server')}: ${count}` },
+      );
+    } catch (err) {
+      setSyncNotice({
+        severity: 'error',
+        message: `${tr('Could not sync from the server')}: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      clearTimeout(timeout);
+      setSyncing(false);
+    }
+  }
+
   function save(input: Omit<Item, 'id' | 'itemNo'>, stockFactor?: number) {
     try {
       if (dialog.item) {
@@ -192,6 +222,15 @@ export default function ItemMasterPage() {
         <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
           <Button
             variant="outlined"
+            startIcon={syncing ? <CircularProgress size={16} color="inherit" /> : <SyncIcon />}
+            onClick={() => void syncFromServer()}
+            disabled={syncing}
+            sx={{ whiteSpace: 'nowrap' }}
+          >
+            {syncing ? <T>Syncing…</T> : <T>Sync from server</T>}
+          </Button>
+          <Button
+            variant="outlined"
             startIcon={<UploadFileIcon />}
             onClick={() => setImportOpen(true)}
             sx={{ whiteSpace: 'nowrap' }}
@@ -203,6 +242,12 @@ export default function ItemMasterPage() {
           </Button>
         </Stack>
       </Stack>
+
+      {syncNotice && (
+        <Alert severity={syncNotice.severity} sx={{ mb: 2 }} onClose={() => setSyncNotice(null)}>
+          {syncNotice.message}
+        </Alert>
+      )}
 
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
         <T>بيانات المخزون — item number, names, price, pack, stock and movements</T>

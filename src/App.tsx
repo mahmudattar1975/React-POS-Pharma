@@ -4,21 +4,19 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { usePendingSyncStore } from './store/pendingSyncStore';
 import { useRsdOutboxStore } from './store/rsdOutboxStore';
 import { getBranchContext } from './api/branchApi';
-import { getSharedCatalog } from './api/catalogApi';
 import { getItemCategories } from './api/itemCategoryApi';
 import { getUnits } from './api/unitApi';
 import { getLocations } from './api/locationApi';
 import { getBrands } from './api/brandApi';
 import { getManufacturers } from './api/manufacturerApi';
 import { getVendors } from './api/vendorApi';
-import { useCatalogStore } from './store/catalogStore';
 import { useItemCategoryStore } from './store/itemCategoryStore';
 import { useUnitStore } from './store/unitStore';
 import { useLocationStore } from './store/locationStore';
 import { useBrandStore } from './store/brandStore';
 import { useManufacturerStore } from './store/manufacturerStore';
 import { usePurchasingStore } from './store/purchasingStore';
-import type { Item } from './types/catalog';
+import { syncSharedCatalog } from './utils/catalogSync';
 import AppLayout from './components/Layout/AppLayout';
 import LoginPage from './components/Auth/LoginPage';
 import RequireAuth from './components/Auth/RequireAuth';
@@ -97,47 +95,7 @@ export default function App() {
     // so this one sync gets a longer budget than the small lookup masters below; aborting it would
     // silently strand the till on its old catalogue until the next boot.
     const timeout = setTimeout(() => controller.abort(), 15_000);
-    getSharedCatalog(controller.signal)
-      .then((rows) => {
-        if (rows.length === 0) return;
-        const items: Item[] = rows.map((row) => ({
-          id: row.id,
-          barcode: row.barcode,
-          // Server-generated cosmetic codes and their Item No are shared master identity.
-          itemNo: row.itemNo ?? undefined,
-          itemCode: row.itemCode ?? undefined,
-          gtin: row.gtin ?? undefined,
-          nameAr: row.nameAr,
-          nameEn: row.nameEn,
-          unit: row.unit,
-          unitId: row.unitId,
-          category: row.category,
-          categoryId: row.categoryId,
-          brandId: row.brandId ?? undefined,
-          basePrice: row.basePrice,
-          costPrice: row.costPrice ?? undefined,
-          vatRate: row.vatRate,
-          requiresBatchTracking: row.requiresBatchTracking,
-          hasExpiry: row.hasExpiry,
-          reorderLevel: row.reorderLevel,
-          controlledStatus: row.controlledStatus ?? undefined,
-          // Item-master flags are SQL-backed; SQL is authoritative for every terminal.
-          requiresPrescription: row.requiresPrescription,
-          isControlledDrug: row.isControlledDrug,
-          isTaxable: row.isTaxable,
-          isTemperatureSensitive: row.isTemperatureSensitive,
-          requiresSerialNumber: row.requiresSerialNumber,
-          isNarcotic: row.isNarcotic,
-          // Aliases and the optional registration/vendor/manufacturer keys are shared master data.
-          barcodes: row.barcodes,
-          registrationNo: row.registrationNo ?? undefined,
-          vendorNo: row.vendorNo ?? undefined,
-          manufacturerNo: row.manufacturerNo ?? undefined,
-          // isActive is local to each terminal; upsertImportedItems keeps the existing flag and
-          // only defaults genuinely new rows to active.
-        }));
-        useCatalogStore.getState().upsertImportedItems(items);
-      })
+    syncSharedCatalog(controller.signal)
       .catch(() => {
         // No till-facing alert: the local catalogue is still valid, and the next boot retries.
       })

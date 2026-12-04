@@ -1,0 +1,58 @@
+// One place that turns the shared SQL catalogue (GET /api/items) into offline-store rows and adopts
+// them. App.tsx runs this on boot; the Item Master "Sync from server" button runs it on demand, so a
+// row inserted or imported straight into dotnet_pos.dbo.items can appear without a full page reload.
+import { getSharedCatalog, type SharedCatalogItem } from '../api/catalogApi';
+import { useCatalogStore } from '../store/catalogStore';
+import type { Item } from '../types/catalog';
+
+// The wire row carries the SQL identity plus the shared master fields; the offline store keeps
+// branch-local data (isActive, pack ladders, directions, Wasfaty mapping) from the merge in
+// upsertImportedItems, so this mapping must only supply what SQL actually owns.
+export function sharedCatalogRowsToItems(rows: SharedCatalogItem[]): Item[] {
+  return rows.map((row) => ({
+    id: row.id,
+    barcode: row.barcode,
+    // Server-generated cosmetic codes and their Item No are shared master identity.
+    itemNo: row.itemNo ?? undefined,
+    itemCode: row.itemCode ?? undefined,
+    gtin: row.gtin ?? undefined,
+    nameAr: row.nameAr,
+    nameEn: row.nameEn,
+    unit: row.unit,
+    unitId: row.unitId,
+    category: row.category,
+    categoryId: row.categoryId,
+    brandId: row.brandId ?? undefined,
+    basePrice: row.basePrice,
+    costPrice: row.costPrice ?? undefined,
+    vatRate: row.vatRate,
+    requiresBatchTracking: row.requiresBatchTracking,
+    hasExpiry: row.hasExpiry,
+    reorderLevel: row.reorderLevel,
+    controlledStatus: row.controlledStatus ?? undefined,
+    // Item-master flags are SQL-backed; SQL is authoritative for every terminal.
+    requiresPrescription: row.requiresPrescription,
+    isControlledDrug: row.isControlledDrug,
+    isTaxable: row.isTaxable,
+    isTemperatureSensitive: row.isTemperatureSensitive,
+    requiresSerialNumber: row.requiresSerialNumber,
+    isNarcotic: row.isNarcotic,
+    // Aliases and the optional registration/vendor/manufacturer keys are shared master data.
+    barcodes: row.barcodes,
+    registrationNo: row.registrationNo ?? undefined,
+    vendorNo: row.vendorNo ?? undefined,
+    manufacturerNo: row.manufacturerNo ?? undefined,
+    // isActive is intentionally absent: upsertImportedItems keeps this terminal's own flag and
+    // only defaults genuinely new rows to active.
+  }));
+}
+
+// Fetch the full shared catalogue and merge it into this terminal's offline store. Returns the
+// number of rows the server sent; 0 means the server has an empty catalogue, which leaves the
+// local copy untouched rather than wiping it.
+export async function syncSharedCatalog(signal?: AbortSignal): Promise<number> {
+  const rows = await getSharedCatalog(signal);
+  if (rows.length === 0) return 0;
+  useCatalogStore.getState().upsertImportedItems(sharedCatalogRowsToItems(rows));
+  return rows.length;
+}
