@@ -49,6 +49,8 @@ interface PurchasingState {
   // share this array and its vendor-file fields. Kept under the historical `vendors` name so the
   // persisted localStorage shape needs no migration; read it through utils/party.ts.
   vendors: Vendor[];
+  // Adopt the SQL party master list after a successful boot sync; an empty list keeps the offline fallback.
+  replaceVendors: (vendors: Vendor[]) => void;
   invoices: PurchaseInvoice[];
   // Same satisfied-by-recording pattern as salesStore's simplified/standard counters - nextPurchaseNo
   // only previews the next number; receivePurchaseInvoice bumps it.
@@ -281,6 +283,11 @@ export const usePurchasingStore = create<PurchasingState>()(
   persist(
     (set, get) => ({
       vendors: seedVendors,
+      replaceVendors: (vendors) => {
+        // An empty SQL master must not wipe the offline fallback.
+        if (vendors.length === 0) return;
+        set({ vendors });
+      },
       invoices: [],
       invoiceCounter: 0,
       returnCounter: 0,

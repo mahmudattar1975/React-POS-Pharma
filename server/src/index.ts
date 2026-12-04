@@ -17,6 +17,8 @@ import { itemCategoriesRouter } from './routes/itemCategories.js';
 import { unitsRouter } from './routes/units.js';
 import { locationsRouter } from './routes/locations.js';
 import { brandsRouter } from './routes/brands.js';
+import { manufacturersRouter } from './routes/manufacturers.js';
+import { vendorsRouter } from './routes/vendors.js';
 import { initRsdSettings } from './rsd/settings.js';
 import { assertSecretStoreConfigured } from './store/secretFile.js';
 import { terminalBranch } from './branch.js';
@@ -70,6 +72,8 @@ async function main(): Promise<void> {
   app.use('/api/units', unitsRouter);
   app.use('/api/locations', locationsRouter);
   app.use('/api/brands', brandsRouter);
+  app.use('/api/manufacturers', manufacturersRouter);
+  app.use('/api/vendors', vendorsRouter);
 
   // Loopback by default; a staging/production proxy must explicitly opt in to another interface.
   const bindHost = process.env.BIND_HOST ?? '127.0.0.1';

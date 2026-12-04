@@ -18,6 +18,8 @@ export interface ManufacturerInput {
 
 interface ManufacturerState {
   manufacturers: Manufacturer[];
+  // Adopt the SQL master list after a successful boot sync; an empty list keeps the offline fallback.
+  replaceManufacturers: (manufacturers: Manufacturer[]) => void;
   // Preview of the code the next company will get ("اخر رقم" + 1). addManufacturer assigns it.
   nextCompanyNo: () => string;
   addManufacturer: (input: ManufacturerInput) => Manufacturer;
@@ -57,6 +59,12 @@ export const useManufacturerStore = create<ManufacturerState>()(
   persist(
     (set, get) => ({
       manufacturers: seedManufacturers,
+
+      replaceManufacturers: (manufacturers) => {
+        // An empty SQL master must not wipe the offline fallback.
+        if (manufacturers.length === 0) return;
+        set({ manufacturers });
+      },
 
       nextCompanyNo: () => nextCompanyNo(get().manufacturers),
 

@@ -9,11 +9,15 @@ import { getItemCategories } from './api/itemCategoryApi';
 import { getUnits } from './api/unitApi';
 import { getLocations } from './api/locationApi';
 import { getBrands } from './api/brandApi';
+import { getManufacturers } from './api/manufacturerApi';
+import { getVendors } from './api/vendorApi';
 import { useCatalogStore } from './store/catalogStore';
 import { useItemCategoryStore } from './store/itemCategoryStore';
 import { useUnitStore } from './store/unitStore';
 import { useLocationStore } from './store/locationStore';
 import { useBrandStore } from './store/brandStore';
+import { useManufacturerStore } from './store/manufacturerStore';
+import { usePurchasingStore } from './store/purchasingStore';
 import type { Item } from './types/catalog';
 import AppLayout from './components/Layout/AppLayout';
 import LoginPage from './components/Auth/LoginPage';
@@ -203,6 +207,43 @@ export default function App() {
       .then((rows) => useBrandStore.getState().replaceBrands(rows))
       .catch(() => {
         // Advisory only: the persisted/seeded brand list remains authoritative offline.
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [authToken]);
+
+  // The Manufacturers master is shared like the item catalogue, brands and categories. The seeded
+  // rows keep the Item Master / Manufacturers screens usable before this finishes or while the till
+  // has no connection; a failed sync never blocks the till.
+  useEffect(() => {
+    if (!authToken) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    getManufacturers(controller.signal)
+      .then((rows) => useManufacturerStore.getState().replaceManufacturers(rows))
+      .catch(() => {
+        // Advisory only: the persisted/seeded manufacturer list remains authoritative offline.
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [authToken]);
+
+  // The purchasing party master (vendors + business customers) is shared like the other masters. The
+  // persisted/seeded vendor list keeps the Purchases screen usable offline; a failed sync keeps it.
+  useEffect(() => {
+    if (!authToken) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    getVendors(controller.signal)
+      .then((rows) => usePurchasingStore.getState().replaceVendors(rows))
+      .catch(() => {
+        // Advisory only: the persisted/seeded vendor list remains authoritative offline.
       })
       .finally(() => clearTimeout(timeout));
     return () => {
