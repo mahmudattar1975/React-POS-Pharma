@@ -142,6 +142,13 @@ describe('item import server validation', () => {
     });
   });
 
+  it('keeps an explicitly empty extra barcode list empty so aliases can be cleared', () => {
+    const result = validateItemImportBody({
+      items: [row({ barcode: '77777770585', barcodes: [] })],
+    });
+    expect(result.items[0]?.barcodes).toEqual([]);
+  });
+
   it('rejects a malformed or repeated extra barcode', () => {
     expect(() => validateItemImportBody({
       items: [row({ barcodes: ['bad code'] })],

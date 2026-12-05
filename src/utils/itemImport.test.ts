@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../types/catalog';
 import {
-  detectItemColumns, MAX_ITEM_NO, normaliseBarcodeCell, planItemImport, type ItemColumnMapping,
+  detectItemColumns, importedRecordToItem, itemToImportPayload, MAX_ITEM_NO, normaliseBarcodeCell,
+  planItemImport, type ItemColumnMapping,
 } from './itemImport';
 import {
   buildItemImportSampleWorkbook, ITEM_IMPORT_FIELD_MAPPING_ROWS, ITEM_IMPORT_SAMPLE_HEADERS,
@@ -671,5 +672,71 @@ describe('Excel barcode normalisation', () => {
   it('leaves ordinary alphanumeric barcodes and apostrophe-prefixed text untouched', () => {
     expect(normaliseBarcodeCell('SAMPLE-0001')).toBe('SAMPLE-0001');
     expect(normaliseBarcodeCell("'6944200000000")).toBe('6944200000000');
+  });
+});
+
+describe('item sync-out payload', () => {
+  it('maps a local item to an import payload with alias replacement semantics', () => {
+    const local = {
+      ...item('06285112000030', '*ARAPENTA 0.5ML VIAL'),
+      id: 'imp-1746e356-faa5-4a6e-b698-79c4639af872',
+      itemNo: 100026,
+      gtin: '06285112000030',
+      barcodes: [' 06285112000031 '],
+      vatRate: 0.15,
+      categoryId: 1,
+    };
+
+    const payload = itemToImportPayload(local, local.id);
+
+    expect(payload).toMatchObject({
+      preferredId: local.id,
+      barcode: '06285112000030',
+      itemNo: 100026,
+      gtin: '06285112000030',
+      barcodes: ['06285112000031'],
+      isTaxable: true,
+      isActive: true,
+    });
+  });
+
+  it('keeps an explicit empty alias list empty (clear-all syncs) but omits unknown lists', () => {
+    const base = item('6281007320999', 'No Aliases');
+    expect(itemToImportPayload({ ...base, barcodes: [] }).barcodes).toEqual([]);
+    expect(itemToImportPayload(base).barcodes).toBeUndefined();
+  });
+
+  it('marks a blank barcode for server assignment and derives taxability from VAT', () => {
+    const payload = itemToImportPayload({ ...item('', 'Blank Code'), vatRate: 0 });
+    expect(payload.autoBarcode).toBe(true);
+    expect(payload.isTaxable).toBe(false);
+    expect(payload.preferredId).toBeUndefined();
+  });
+
+  it('maps a server record back to a local item with the server identity', () => {
+    const mapped = importedRecordToItem({
+      id: 'imp-1',
+      barcode: '06285112000030',
+      itemNo: 100026,
+      gtin: '06285112000030',
+      barcodes: ['06285112000031'],
+      nameEn: '*ARAPENTA 0.5ML VIAL',
+      nameAr: 'لقاح',
+      unit: 'Buttl',
+      category: 'Drug',
+      categoryId: 1,
+      basePrice: 10,
+      vatRate: 0,
+      requiresBatchTracking: true,
+      reorderLevel: 0,
+      isTaxable: false,
+      isActive: true,
+    });
+    expect(mapped).toMatchObject({
+      id: 'imp-1',
+      itemNo: 100026,
+      barcode: '06285112000030',
+      barcodes: ['06285112000031'],
+    });
   });
 });

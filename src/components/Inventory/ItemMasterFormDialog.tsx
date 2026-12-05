@@ -13,7 +13,7 @@
 // automation keep working.
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
+  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   FormHelperText, IconButton, InputAdornment, InputLabel, MenuItem, Paper, Select, Stack, Switch,
   TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
@@ -74,6 +74,9 @@ interface Props {
   onSave: (input: Omit<Item, 'id' | 'itemNo'>, stockFactor?: number) => void;
   onClose: () => void;
   error?: string | null;
+  // True while the page posts the row through the import writer; disables the footer
+  // actions so a slow server cannot be double-submitted.
+  saving?: boolean;
 }
 
 // Two reusable field grids: most sections read best at three short columns on a wide dialog,
@@ -90,7 +93,7 @@ const PAIR_GRID = {
 };
 
 export default function ItemMasterFormDialog({
-  open, item, items, itemCategories, units, locations, brands, vendors, manufacturers, batches, receivingLog, saleLines, onSave, onClose, error,
+  open, item, items, itemCategories, units, locations, brands, vendors, manufacturers, batches, receivingLog, saleLines, onSave, onClose, error, saving,
 }: Props) {
   const tr = useT();
   const [values, setValues] = useState<ItemMasterFormValues>(() =>
@@ -167,6 +170,7 @@ export default function ItemMasterFormDialog({
   }
 
   function save() {
+    if (saving) return;
     setSubmitted(true);
     if (hasErrors) {
       // The form is taller than the viewport, so the first problem could be off-screen after the
@@ -1126,16 +1130,17 @@ export default function ItemMasterFormDialog({
             </Typography>
           )}
         </Box>
-        <Button onClick={onClose} color="inherit" sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+        <Button onClick={onClose} color="inherit" disabled={saving} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           <T>Cancel</T>
         </Button>
         <Button
           variant="contained"
           onClick={save}
-          startIcon={<SaveOutlinedIcon />}
+          disabled={saving}
+          startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <SaveOutlinedIcon />}
           sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
         >
-          {item ? tr("Save Changes") : tr("Create Item")}
+          {saving ? tr('Saving…') : item ? tr("Save Changes") : tr("Create Item")}
         </Button>
       </DialogActions>
     </Dialog>

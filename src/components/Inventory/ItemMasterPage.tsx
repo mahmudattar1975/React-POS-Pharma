@@ -36,6 +36,9 @@ import { formatPackShort } from '../../utils/packUnits';
 import { CONTROLLED_STATUS_LABEL } from '../../utils/controlledSubstances';
 import { formatMoney, formatQty } from '../../utils/format';
 import { syncSharedCatalog } from '../../utils/catalogSync';
+import { usePendingSyncStore } from '../../store/pendingSyncStore';
+import { importItems } from '../../api/itemImportApi';
+import { importedRecordToItem, itemToImportPayload } from '../../utils/itemImport';
 import ItemMasterFormDialog from './ItemMasterFormDialog';
 import ItemImportDialog from './ItemImportDialog';
 import ItemMastersPage from './ItemMastersPage';
@@ -63,11 +66,11 @@ export default function ItemMasterPage() {
   const items = useCatalogStore((s) => s.items);
   const batches = useBranchBatches();
   const receivingLog = useBranchReceivingLog();
-  const addItem = useCatalogStore((s) => s.addItem);
-  const updateItem = useCatalogStore((s) => s.updateItem);
   const convertStockToBase = useCatalogStore((s) => s.convertStockToBase);
   const deleteItem = useCatalogStore((s) => s.deleteItem);
   const upsertImportedItems = useCatalogStore((s) => s.upsertImportedItems);
+  const pendingItemSyncCount = usePendingSyncStore((s) => s.queue.filter((q) => q.kind === 'item').length);
+  const [savingItem, setSavingItem] = useState(false);
   const invoices = useBranchSales();
   const vendors = usePurchasingStore((s) => s.vendors);
   const manufacturers = useManufacturerStore((s) => s.manufacturers);
@@ -263,22 +266,44 @@ export default function ItemMasterPage() {
     }
   }
 
-  function save(input: Omit<Item, 'id' | 'itemNo'>, stockFactor?: number) {
+  // Save exactly like an Excel import row: the row goes through the import writer at save
+  // time (SQL validation, identity resolution, alias replacement, legacy master sync), the
+  // returned row is adopted locally, and any server error keeps the dialog open with the
+  // message while the local catalogue stays untouched. This replaces the old local-only
+  // save, under which extra barcodes edited here never reached dbo.ItemBarcodes.
+  async function save(input: Omit<Item, 'id' | 'itemNo'>, stockFactor?: number) {
+    if (savingItem) return;
+    setSavingItem(true);
+    setSaveError(null);
     try {
-      if (dialog.item) {
-        updateItem(dialog.item.id, input);
-        // Enabling a ladder converts the item to tablet stock: the batches must follow, otherwise
-        // "138 strips" would be re-read as 138 tablets. Runs after the item row exists with its pack.
-        if (stockFactor && stockFactor > 1) convertStockToBase(dialog.item.id, stockFactor, input.pack);
-      } else {
-        addItem(input);
-      }
+      const payloadItem: Item = {
+        ...input,
+        id: dialog.item?.id ?? '',
+        itemNo: dialog.item?.itemNo,
+      };
+      const response = await importItems([itemToImportPayload(payloadItem, dialog.item?.id)]);
+      const imported = response.items[0];
+      if (!imported) throw new Error(tr('The server returned no saved item.'));
+      const adopted = importedRecordToItem(imported);
+      upsertImportedItems([adopted]);
+      // Adoption unions alias lists and takes the import result's isActive=true; a form save
+      // carries the full alias list plus the branch-local Active flag, so restore exactly
+      // those two from the form input after adoption.
+      useCatalogStore.setState((s) => ({
+        items: s.items.map((i) => (i.id === adopted.id
+          ? { ...i, barcodes: [...(adopted.barcodes ?? [])], isActive: input.isActive ?? i.isActive }
+          : i)),
+      }));
+      // Enabling a ladder converts the item to tablet stock: the batches must follow, otherwise
+      // "138 strips" would be re-read as 138 tablets. Runs after the item row exists with its pack.
+      if (dialog.item && stockFactor && stockFactor > 1) convertStockToBase(adopted.id, stockFactor, input.pack);
       setDialog({ open: false, item: null });
-      setSaveError(null);
     } catch (err) {
-      // Store-level guards (duplicate barcode/GTIN) surface here; the dialog stays open so the
-      // user can correct the value rather than losing the rest of the form.
+      // Server validation/conflict errors surface here; the dialog stays open so the user can
+      // correct the value rather than losing the rest of the form.
       setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingItem(false);
     }
   }
 
@@ -347,6 +372,12 @@ export default function ItemMasterPage() {
       {syncNotice && (
         <Alert severity={syncNotice.severity} sx={{ mb: 2 }} onClose={() => setSyncNotice(null)}>
           {syncNotice.message}
+        </Alert>
+      )}
+
+      {pendingItemSyncCount > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {pendingItemSyncCount} <T>item change(s) waiting to sync to the server (retries automatically).</T>
         </Alert>
       )}
 
@@ -576,6 +607,7 @@ export default function ItemMasterPage() {
           onSave={save}
           onClose={() => setDialog({ open: false, item: null })}
           error={saveError}
+          saving={savingItem}
         />
       )}
 

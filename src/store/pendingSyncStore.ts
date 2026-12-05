@@ -4,6 +4,8 @@ import { tenantJSONStorage } from '../utils/tenantStorage';
 import { backupSale, backupReturn, type ReturnBackupPayload } from '../api/salesApi';
 import { backupReceiving, type ReceivingBackupPayload } from '../api/receivingApi';
 import { createWasfatyDispense } from '../api/wasfatyApi';
+import { importItems } from '../api/itemImportApi';
+import { importedRecordToItem, type ItemImportPayloadRow } from '../utils/itemImport';
 import type { SaleHeader } from '../types/sales';
 import type { WasfatyManualDispenseInput } from '../types/wasfaty';
 
@@ -27,13 +29,17 @@ type PendingSyncItem =
       payload: { invoiceId: string; input: WasfatyManualDispenseInput };
       createdAt: string;
       attempts: number;
-    };
+    }
+  // An Item Master add/edit whose SQL write failed (or has not been attempted yet). The local
+  // edit already applied; this only mirrors the master row + aliases into dbo.items.
+  | { id: string; kind: 'item'; payload: ItemImportPayloadRow; createdAt: string; attempts: number };
 
 type NewPendingSyncItem =
   | { kind: 'sale'; payload: SaleHeader }
   | { kind: 'return'; payload: ReturnBackupPayload }
   | { kind: 'receiving'; payload: ReceivingBackupPayload }
-  | { kind: 'wasfatyDispense'; payload: { invoiceId: string; input: WasfatyManualDispenseInput } };
+  | { kind: 'wasfatyDispense'; payload: { invoiceId: string; input: WasfatyManualDispenseInput } }
+  | { kind: 'item'; payload: ItemImportPayloadRow };
 
 interface PendingSyncState {
   queue: PendingSyncItem[];
@@ -46,6 +52,18 @@ async function runOne(item: PendingSyncItem): Promise<void> {
   if (item.kind === 'sale') return backupSale(item.payload);
   if (item.kind === 'return') return backupReturn(item.payload);
   if (item.kind === 'receiving') return backupReceiving(item.payload);
+  if (item.kind === 'item') {
+    const result = await importItems([item.payload]);
+    const imported = result.items[0];
+    if (imported) {
+      // Adopt the server-assigned identity (legacy id / ITM code / generated barcode) like the
+      // Excel import does. Dynamic import avoids a cycle: catalogStore does not import this
+      // module, but ItemMasterPage (which enqueues) imports both.
+      const { useCatalogStore } = await import('./catalogStore');
+      useCatalogStore.getState().upsertImportedItems([importedRecordToItem(imported)]);
+    }
+    return;
+  }
 
   const result = await createWasfatyDispense(item.payload.input);
   // Dynamic import on purpose: salesStore imports this module to queue failures, so a static

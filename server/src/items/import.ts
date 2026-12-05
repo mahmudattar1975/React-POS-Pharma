@@ -132,7 +132,10 @@ function extraBarcodes(value: unknown, barcode: string, at: (label: string) => s
     seen.add(key);
     codes.push(code);
   }
-  return codes.length > 0 ? codes : undefined;
+  // An explicitly empty list stays [] so the route replaces (clears) the item's aliases;
+  // only an absent field (undefined) leaves existing aliases untouched. The Item Master
+  // sync-out sends [] when the user removed every extra barcode in the form.
+  return codes;
 }
 
 function validateRow(raw: unknown, index: number): ItemImportInput {

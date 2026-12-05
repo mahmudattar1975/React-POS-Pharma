@@ -845,3 +845,84 @@ export function planItemImport(
     apply,
   };
 }
+
+// Local item -> import payload for the Item Master sync-out queue. The Item Master form used
+// to save only into this terminal's localStorage, so extra barcodes never reached
+// dbo.ItemBarcodes (or any other terminal). The queued payload goes through the same
+// POST /api/items/import writer as the Excel dialog, so validation, alias replacement,
+// legacy dbo.item sync and conflict checks all behave identically. `preferredId` is the
+// existing legacy id for edits of SQL-backed items; new items leave it undefined and adopt
+// the server-assigned identity from the response (see importedRecordToItem).
+export function itemToImportPayload(item: Item, preferredId?: string): ItemImportPayloadRow {
+  const barcode = item.barcode.trim();
+  return {
+    preferredId,
+    barcode,
+    autoBarcode: barcode === '' || undefined,
+    itemNo: item.itemNo !== undefined && item.itemNo > 0 ? Math.trunc(item.itemNo) : undefined,
+    gtin: item.gtin?.trim() || undefined,
+    // Present (possibly empty) whenever the local item carries an alias list, so removing
+    // every extra barcode in the form clears the SQL aliases instead of leaving them stale.
+    // Items predating alias support have no list and keep their server aliases untouched.
+    barcodes: item.barcodes ? item.barcodes.map((code) => code.trim()).filter(Boolean) : undefined,
+    nameEn: item.nameEn,
+    nameAr: item.nameAr ?? '',
+    unit: item.unit ?? '',
+    unitId: item.unitId ?? undefined,
+    category: item.category ?? '',
+    categoryId: item.categoryId ?? undefined,
+    basePrice: item.basePrice ?? 0,
+    costPrice: item.costPrice ?? undefined,
+    vatRate: item.vatRate ?? 0,
+    requiresBatchTracking: item.requiresBatchTracking ?? true,
+    hasExpiry: item.hasExpiry,
+    requiresSerialNumber: item.requiresSerialNumber,
+    requiresPrescription: item.requiresPrescription,
+    isControlledDrug: item.isControlledDrug,
+    isNarcotic: item.isNarcotic,
+    isTemperatureSensitive: item.isTemperatureSensitive,
+    reorderLevel: item.reorderLevel ?? 0,
+    controlledStatus: item.controlledStatus ?? null,
+    isTaxable: isTaxableFromVatRate(item.vatRate ?? 0),
+    isActive: true,
+    registrationNo: item.registrationNo || undefined,
+    vendorNo: item.vendorNo || undefined,
+    manufacturerNo: item.manufacturerNo || undefined,
+  };
+}
+
+// Server-returned import row -> local catalogue item. The server owns the generated cosmetic
+// code and its Item No, so adopting its identity keeps every terminal on the same row.
+export function importedRecordToItem(record: ItemImportPayloadRow & { id: string }): Item {
+  return {
+    id: record.id,
+    barcode: record.barcode,
+    itemNo: record.itemNo,
+    gtin: record.gtin,
+    barcodes: record.barcodes ?? [],
+    nameAr: record.nameAr,
+    nameEn: record.nameEn,
+    unit: record.unit,
+    category: record.category,
+    categoryId: record.categoryId,
+    basePrice: record.basePrice,
+    costPrice: record.costPrice ?? undefined,
+    vatRate: record.vatRate,
+    requiresBatchTracking: record.requiresBatchTracking,
+    // The server is authoritative for these item-master switches; blank cells come back
+    // undefined and the store keeps the existing local default instead of inventing a value.
+    hasExpiry: record.hasExpiry,
+    requiresSerialNumber: record.requiresSerialNumber,
+    requiresPrescription: record.requiresPrescription,
+    isControlledDrug: record.isControlledDrug,
+    isNarcotic: record.isNarcotic,
+    isTaxable: record.isTaxable,
+    isTemperatureSensitive: record.isTemperatureSensitive,
+    reorderLevel: record.reorderLevel,
+    controlledStatus: record.controlledStatus ?? undefined,
+    isActive: record.isActive,
+    registrationNo: record.registrationNo ?? undefined,
+    vendorNo: record.vendorNo ?? undefined,
+    manufacturerNo: record.manufacturerNo ?? undefined,
+  };
+}

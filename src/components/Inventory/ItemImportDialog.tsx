@@ -14,9 +14,9 @@ import {
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import DownloadIcon from '@mui/icons-material/Download';
 import type { Item } from '../../types/catalog';
-import { importItems, type ImportedItemRecord, type ItemImportResult } from '../../api/itemImportApi';
+import { importItems, type ItemImportResult } from '../../api/itemImportApi';
 import {
-  detectItemColumns, ITEM_IMPORT_ALIASES, ITEM_IMPORT_FIELDS, ITEM_IMPORT_REQUIRED,
+  detectItemColumns, importedRecordToItem, ITEM_IMPORT_ALIASES, ITEM_IMPORT_FIELDS, ITEM_IMPORT_REQUIRED,
   planItemImport, type ItemColumnMapping, type ItemImportField, type ItemImportStatus,
 } from '../../utils/itemImport';
 import { downloadItemImportSample } from '../../utils/itemImportSample';
@@ -76,38 +76,6 @@ interface SheetState {
   headers: string[];
   rows: Record<string, unknown>[];
   rowNumbers: number[];
-}
-
-function toImportedItem(record: ImportedItemRecord): Item {
-  return {
-    id: record.id,
-    barcode: record.barcode,
-    // The server owns the generated cosmetic code and its Item No, so other terminals get the same
-    // identity on boot sync instead of inventing a new one from their local catalogue.
-    itemNo: record.itemNo,
-    gtin: record.gtin,
-    nameAr: record.nameAr,
-    nameEn: record.nameEn,
-    unit: record.unit,
-    category: record.category,
-    categoryId: record.categoryId,
-    basePrice: record.basePrice,
-    vatRate: record.vatRate,
-    requiresBatchTracking: record.requiresBatchTracking,
-    // The server is authoritative for these item-master switches; blank cells come back undefined
-    // and the store keeps the existing local default instead of inventing a value.
-    hasExpiry: record.hasExpiry,
-    requiresSerialNumber: record.requiresSerialNumber,
-    requiresPrescription: record.requiresPrescription,
-    isControlledDrug: record.isControlledDrug,
-    isNarcotic: record.isNarcotic,
-    isTaxable: record.isTaxable,
-    isTemperatureSensitive: record.isTemperatureSensitive,
-    reorderLevel: record.reorderLevel,
-    controlledStatus: record.controlledStatus ?? undefined,
-    isActive: record.isActive,
-    registrationNo: record.registrationNo ?? undefined,
-  };
 }
 
 export default function ItemImportDialog({ open, items, onClose, onImported }: Props) {
@@ -221,7 +189,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
     try {
       const response = await importItems(plan.apply);
       setResult(response);
-      onImported(response.items.map(toImportedItem));
+      onImported(response.items.map(importedRecordToItem));
     } catch (err) {
       setApplyError(err instanceof Error ? err.message : String(err));
     } finally {
