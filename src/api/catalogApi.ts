@@ -89,6 +89,17 @@ export interface SharedCatalogOptions {
   force?: boolean;
 }
 
+// Normalise the wire shape so a malformed row can never push a non-array into the
+// offline catalogue and break barcode lookup (shared by full sync, search and lookup).
+function normalizeSharedItems(rows: Array<SharedCatalogItem & { barcodes?: unknown }>): SharedCatalogItem[] {
+  return rows.map((row) => ({
+    ...row,
+    barcodes: Array.isArray(row.barcodes)
+      ? row.barcodes.filter((code): code is string => typeof code === 'string')
+      : [],
+  }));
+}
+
 function catalogueCount(res: Response): number | null {
   const raw = res.headers.get('X-Catalogue-Count');
   if (raw === null) return null;
@@ -129,13 +140,86 @@ export async function getSharedCatalog(
   }
   // The caller commits the version after the merge/persist succeeds (see catalogSync); a malformed
   // response never reaches that point.
-  // Alias codes are part of the shared master. Normalise the wire shape here so an older server (or
-  // a malformed row) cannot push a non-array into the offline catalogue and break barcode lookup.
-  const items = (body.items as Array<SharedCatalogItem & { barcodes?: unknown }>).map((row) => ({
-    ...row,
-    barcodes: Array.isArray(row.barcodes)
-      ? row.barcodes.filter((code): code is string => typeof code === 'string')
-      : [],
-  }));
+  const items = normalizeSharedItems(body.items as Array<SharedCatalogItem & { barcodes?: unknown }>);
   return { items, notModified: false, version, total };
+}
+
+export interface ItemSearchOptions {
+  page?: number;
+  pageSize?: number;
+  signal?: AbortSignal;
+}
+
+export interface ItemSearchResult {
+  items: SharedCatalogItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+// One page of server-side search instead of downloading the whole catalogue. Code-shaped
+// queries seek the barcode/itemCode/GTIN/ItemNo/alias indexes; free text falls back to a
+// name contains scan on the server. Callers should debounce keystrokes (~250 ms) and abort
+// the superseded request via `signal` — see searchItemsDebounced.
+export async function searchItems(q: string, options: ItemSearchOptions = {}): Promise<ItemSearchResult> {
+  const params = new URLSearchParams({
+    q,
+    page: String(options.page ?? 1),
+    pageSize: String(options.pageSize ?? 50),
+  });
+  const res = await fetch(`${BASE_URL}/api/items/search?${params}`, {
+    cache: 'no-store',
+    signal: options.signal,
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Item search failed (${res.status})`);
+  }
+  const body = await res.json().catch(() => ({}));
+  const rows = Array.isArray(body.items) ? (body.items as Array<SharedCatalogItem & { barcodes?: unknown }>) : [];
+  return {
+    items: normalizeSharedItems(rows),
+    total: Number(body.total ?? 0),
+    page: Number(body.page ?? options.page ?? 1),
+    pageSize: Number(body.pageSize ?? options.pageSize ?? 50),
+  };
+}
+
+export const ITEM_SEARCH_DEBOUNCE_MS = 250;
+
+// Debounce + cancellation for type-ahead search: waits `delayMs` (250 ms by default) and
+// rejects with AbortError if the caller's signal fires meanwhile, so a superseded keystroke
+// never reaches the network. The caller aborts the previous controller per keystroke.
+export async function searchItemsDebounced(
+  q: string,
+  options: ItemSearchOptions & { delayMs?: number } = {},
+): Promise<ItemSearchResult> {
+  const delayMs = options.delayMs ?? ITEM_SEARCH_DEBOUNCE_MS;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, delayMs);
+    options.signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    }, { once: true });
+  });
+  return searchItems(q, options);
+}
+
+// Exact scan lookup against SQL (primary barcode, GTIN or alias code). Returns [] when the
+// code is unknown; more than one row is only possible for a shared cosmetic primary code.
+export async function getItemByBarcode(code: string, signal?: AbortSignal): Promise<SharedCatalogItem[]> {
+  const res = await fetch(`${BASE_URL}/api/items/by-barcode/${encodeURIComponent(code)}`, {
+    cache: 'no-store',
+    signal,
+    headers: authHeaders(),
+  });
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Barcode lookup failed (${res.status})`);
+  }
+  const body = await res.json().catch(() => ({}));
+  const rows = Array.isArray(body.items) ? (body.items as Array<SharedCatalogItem & { barcodes?: unknown }>) : [];
+  return normalizeSharedItems(rows);
 }

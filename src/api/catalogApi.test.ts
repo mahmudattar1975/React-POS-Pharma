@@ -2,7 +2,9 @@
 // A forced fetch is how a terminal repairs a catalogue whose rows never persisted, so it must parse
 // the body even when the server answers with the very version the terminal already holds.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getSharedCatalog, readCatalogCount, writeCatalogVersion } from './catalogApi';
+import {
+  getItemByBarcode, getSharedCatalog, readCatalogCount, searchItems, searchItemsDebounced, writeCatalogVersion,
+} from './catalogApi';
 
 const memory = new Map<string, string>();
 
@@ -115,5 +117,50 @@ describe('getSharedCatalog', () => {
     expect(result.notModified).toBe(false);
     expect(result.version).toBe('v2');
     expect(result.total).toBe(5);
+  });
+});
+
+describe('searchItems / getItemByBarcode', () => {
+  it('requests one paginated search page and normalizes malformed alias lists', async () => {
+    const controller = new AbortController();
+    fetchMock.mockResolvedValue(new Response(
+      JSON.stringify({ items: [{ ...row, barcodes: 'not-an-array' }], total: 51, page: 2, pageSize: 50 }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+
+    const result = await searchItems('lote', { page: 2, pageSize: 50, signal: controller.signal });
+
+    const url = String(fetchMock.mock.calls[0]?.[0] ?? '');
+    expect(url).toContain('/api/items/search?');
+    expect(url).toContain('q=lote');
+    expect(url).toContain('page=2');
+    expect(url).toContain('pageSize=50');
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    expect(result.total).toBe(51);
+    expect(result.page).toBe(2);
+    expect(result.items[0]?.barcodes).toEqual([]);
+  });
+
+  it('returns [] for an unknown barcode and the matched row for a known one', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'item_not_found' }), { status: 404 }));
+    await expect(getItemByBarcode('0000000000000')).resolves.toEqual([]);
+
+    fetchMock.mockResolvedValue(new Response(
+      JSON.stringify({ items: [row] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+    const found = await getItemByBarcode(row.barcode);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.barcode).toBe(row.barcode);
+    expect(String(fetchMock.mock.calls[1]?.[0] ?? '')).toContain(`/api/items/by-barcode/${row.barcode}`);
+  });
+
+  it('debounced search rejects without fetching when aborted during the wait', async () => {
+    const controller = new AbortController();
+    const pending = searchItemsDebounced('lote', { delayMs: 5_000, signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toThrow(/Aborted/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

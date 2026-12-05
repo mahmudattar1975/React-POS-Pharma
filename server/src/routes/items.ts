@@ -104,6 +104,86 @@ async function allAliases(): Promise<Map<number, string[]>> {
   return result;
 }
 
+// Shared row shape for the full catalogue, the paginated search and the exact barcode
+// lookup. One mapper keeps the wire format identical across all three read paths.
+const catalogueSelect = {
+  id: true, legacyId: true, barcode: true, itemNo: true, itemCode: true, gtin: true, nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
+  categoryId: true, brandId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
+  requiresBatchTracking: true, requiresExpiryDate: true, reorderLevel: true,
+  requiresPrescription: true, isControlledDrug: true, isTaxable: true,
+  isTemperatureSensitive: true, requiresSerialNumber: true, isNarcotic: true,
+  sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
+} as const;
+
+type CatalogueRow = Prisma.ItemGetPayload<{ select: typeof catalogueSelect }>;
+
+function toSharedCatalogItem(row: CatalogueRow, aliases: string[]) {
+  return {
+    // SQL uses a numeric row number; terminals keep their existing string id via legacyId.
+    id: browserItemId(row),
+    barcode: row.barcode,
+    itemNo: row.itemNo === null ? null : Number(row.itemNo),
+    itemCode: row.itemCode,
+    gtin: row.gtin,
+    barcodes: aliases,
+    nameAr: row.nameAr,
+    nameEn: row.nameEn,
+    unit: row.unit,
+    unitId: row.unitId,
+    category: row.category,
+    categoryId: row.categoryId,
+    brandId: row.brandId,
+    basePrice: row.basePrice.toNumber(),
+    costPrice: row.costPrice?.toNumber() ?? null,
+    vatRate: row.vatRate.toNumber(),
+    requiresBatchTracking: row.requiresBatchTracking,
+    // The form uses hasExpiry (positive), SQL stores requiresExpiryDate (inverse).
+    hasExpiry: row.requiresExpiryDate,
+    reorderLevel: row.reorderLevel,
+    controlledStatus: row.controlledStatus,
+    requiresPrescription: row.requiresPrescription,
+    isControlledDrug: row.isControlledDrug,
+    isTaxable: row.isTaxable,
+    isTemperatureSensitive: row.isTemperatureSensitive,
+    requiresSerialNumber: row.requiresSerialNumber,
+    isNarcotic: row.isNarcotic,
+    // Item Master alias for dbo.items.sfdaRegistrationNo; every terminal sees the same value.
+    registrationNo: row.sfdaRegistrationNo,
+    vendorNo: row.vendorNo,
+    manufacturerNo: row.manufacturerNo,
+    // isActive is branch-local pharmacy data (the SQL mirror has no column for it), so it is
+    // intentionally omitted: the browser keeps its own flag and defaults new rows to active.
+  };
+}
+
+// Alias codes for one page of items, instead of loading the whole alias table. Chunked
+// like the import conflict checks above.
+async function aliasesForItemIds(ids: number[]): Promise<Map<number, string[]>> {
+  const result = new Map<number, string[]>();
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    const rows = await prisma.$queryRaw<AliasRow[]>`
+      SELECT [Id], [ItemId], [Barcode] FROM [dbo].[ItemBarcodes]
+      WHERE [ItemId] IN (${Prisma.join(chunk)}) ORDER BY [Id]
+    `;
+    for (const row of rows) {
+      const key = itemIdToNumber(row.ItemId);
+      result.set(key, [...(result.get(key) ?? []), row.Barcode]);
+    }
+  }
+  return result;
+}
+
+// Escape LIKE wildcards in user search text; the backslash escape char is declared in SQL.
+function escapeLikePattern(value: string): string {
+  return value.replace(/[%_[\]\\]/g, (ch) => `\\${ch}`);
+}
+
+// Short-lived search-result cache keyed by catalogue version: any item write bumps the
+// version (CatalogueVersion trigger), so a cached page can never outlive a write.
+const searchCache = new Map<string, string>();
+
 async function aliasOwners(codes: string[]): Promise<AliasRow[]> {
   const all: AliasRow[] = [];
   for (let i = 0; i < codes.length; i += 500) {
@@ -275,58 +355,194 @@ itemsRouter.get('/', async (req, res) => {
 
     const rows = await prisma.item.findMany({
       orderBy: { nameEn: 'asc' },
-      select: {
-        id: true, legacyId: true, barcode: true, itemNo: true, itemCode: true, gtin: true, nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
-        categoryId: true, brandId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
-        requiresBatchTracking: true, requiresExpiryDate: true, reorderLevel: true,
-        requiresPrescription: true, isControlledDrug: true, isTaxable: true,
-        isTemperatureSensitive: true, requiresSerialNumber: true, isNarcotic: true,
-        sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
-      },
+      select: catalogueSelect,
     });
     // Alternate codes are part of the shared catalogue too: a branch that never imported the file
     // must still recognise a scanned alias on boot.
     const aliases = await allAliases();
     const body = JSON.stringify({
-      items: rows.map((row) => ({
-        // SQL uses a numeric row number; terminals keep their existing string id via legacyId.
-        id: browserItemId(row),
-        barcode: row.barcode,
-        itemNo: row.itemNo === null ? null : Number(row.itemNo),
-        itemCode: row.itemCode,
-        gtin: row.gtin,
-        barcodes: aliases.get(itemIdToNumber(row.id)) ?? [],
-        nameAr: row.nameAr,
-        nameEn: row.nameEn,
-        unit: row.unit,
-        unitId: row.unitId,
-        category: row.category,
-        categoryId: row.categoryId,
-        brandId: row.brandId,
-        basePrice: row.basePrice.toNumber(),
-        costPrice: row.costPrice?.toNumber() ?? null,
-        vatRate: row.vatRate.toNumber(),
-        requiresBatchTracking: row.requiresBatchTracking,
-        // The form uses hasExpiry (positive), SQL stores requiresExpiryDate (inverse).
-        hasExpiry: row.requiresExpiryDate,
-        reorderLevel: row.reorderLevel,
-        controlledStatus: row.controlledStatus,
-        requiresPrescription: row.requiresPrescription,
-        isControlledDrug: row.isControlledDrug,
-        isTaxable: row.isTaxable,
-        isTemperatureSensitive: row.isTemperatureSensitive,
-        requiresSerialNumber: row.requiresSerialNumber,
-        isNarcotic: row.isNarcotic,
-        // Item Master alias for dbo.items.sfdaRegistrationNo; every terminal sees the same value.
-        registrationNo: row.sfdaRegistrationNo,
-        vendorNo: row.vendorNo,
-        manufacturerNo: row.manufacturerNo,
-        // isActive is branch-local pharmacy data (the SQL mirror has no column for it), so it is
-        // intentionally omitted: the browser keeps its own flag and defaults new rows to active.
-      })),
+      items: rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [])),
     });
     if (version) catalogueCache = { version, body };
     res.type('application/json').send(body);
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Paginated server-side search for screens that only need one page of the catalogue
+// instead of the full multi-MB download. Code-shaped queries (barcode / itemCode / GTIN /
+// Item No / alias prefixes) seek existing indexes; free-text queries fall back to a name
+// contains scan, which is still far cheaper than transferring the whole catalogue.
+// Results are cached per catalogue version, so any item write invalidates every page.
+itemsRouter.get('/search', async (req, res) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const pageParsed = Number.parseInt(String(req.query.page ?? '1'), 10);
+    const sizeParsed = Number.parseInt(String(req.query.pageSize ?? '50'), 10);
+    const page = Number.isFinite(pageParsed) && pageParsed >= 1 ? pageParsed : 1;
+    const pageSize = Number.isFinite(sizeParsed) ? Math.min(200, Math.max(1, sizeParsed)) : 50;
+
+    const fingerprint = await catalogueFingerprint();
+    const cacheKey = `${fingerprint?.version ?? 'nocache'}|${q}|${page}|${pageSize}`;
+    if (fingerprint) {
+      res.set('ETag', `"${fingerprint.version}"`).set('X-Catalogue-Version', fingerprint.version);
+      res.set('X-Catalogue-Count', String(fingerprint.count));
+      const cached = searchCache.get(cacheKey);
+      if (cached) {
+        res.type('application/json').send(cached);
+        return;
+      }
+    }
+
+    const escaped = escapeLikePattern(q);
+    const prefixPattern = `${escaped}%`;
+    const containsPattern = `%${escaped}%`;
+    // A parameterized LIKE pattern cannot seek (the optimizer cannot see it is prefix-anchored),
+    // so the pattern is embedded as a quote-escaped literal; wildcards were already escaped
+    // above, and single quotes are doubled so user text can never break out of the literal.
+    const likeLiteral = (pattern: string) => Prisma.raw(`N'${pattern.replace(/'/g, "''")}'`);
+    const prefixSql = likeLiteral(prefixPattern);
+    const containsSql = likeLiteral(containsPattern);
+    const isNumeric = /^\d+$/.test(q);
+    const isCodeLike = q.length >= 2 && !/\s/.test(q) && /^[0-9A-Za-z@._-]+$/.test(q);
+
+    // Resolve alias-prefix matches up front (one seek over the tiny alias table) and pass
+    // the resulting id list as a plain IN condition: an IN (SELECT ...) branch inside the
+    // OR made the optimizer scan (measured ~1.4 s for the count vs ~3 ms without it).
+    const aliasMatchRows = q
+      ? await prisma.$queryRaw<Array<{ ItemId: Prisma.Decimal }>>`
+          SELECT [ItemId] FROM [dbo].[ItemBarcodes] WHERE [Barcode] LIKE ${prefixSql} ESCAPE '\\'`
+      : [];
+    const aliasIds = [...new Set(aliasMatchRows.map((row) => itemIdToNumber(row.ItemId)))];
+
+    // Same treatment for Item No digit prefixes: resolve them with seekable ranges in a
+    // pre-query (CAST(itemNo) LIKE and in-OR ranges both forced scans). Digit prefixes are
+    // exact ranges per total length (6281, 62810-62819, ... up to DECIMAL(8,0) width).
+    const itemNoIds: number[] = [];
+    if (isNumeric && q.length <= 8) {
+      const base = Number(q);
+      const ranges: Prisma.Sql[] = [];
+      for (let digits = q.length; digits <= 8; digits++) {
+        const multiplier = 10 ** (digits - q.length);
+        const lo = base * multiplier;
+        ranges.push(Prisma.sql`i.itemNo BETWEEN ${lo} AND ${lo + multiplier - 1}`);
+      }
+      const rangeRows = await prisma.$queryRaw<Array<{ id: Prisma.Decimal }>>`
+        SELECT i.id FROM dbo.items i WHERE ${Prisma.join(ranges, ' OR ')}`;
+      itemNoIds.push(...rangeRows.map((row) => itemIdToNumber(row.id)));
+    } else if (isNumeric) {
+      const exactRows = await prisma.$queryRaw<Array<{ id: Prisma.Decimal }>>`
+        SELECT i.id FROM dbo.items i WHERE i.itemNo = CAST(${q} AS DECIMAL(18,0))`;
+      itemNoIds.push(...exactRows.map((row) => itemIdToNumber(row.id)));
+    }
+    const extraIds = [...new Set([...aliasIds, ...itemNoIds])];
+
+    const runSearch = async (withNames: boolean) => {
+      // One UNION branch per search field so each predicate keeps its own index seek;
+      // a single OR over the same predicates collapsed to heap scans in practice.
+      // Phase 1 resolves the ordered page of ids (+nameEn for ordering) only, phase 2
+      // fetches full rows for those ids alone instead of every match.
+      const idBranches: Prisma.Sql[] = [];
+      if (q) {
+        const branchConds: Prisma.Sql[] = [
+          Prisma.sql`i.barcode LIKE ${prefixSql} ESCAPE '\\'`,
+          Prisma.sql`i.itemCode LIKE ${prefixSql} ESCAPE '\\'`,
+          Prisma.sql`(i.gtin LIKE ${prefixSql} ESCAPE '\\' AND i.gtin <> N'None')`,
+        ];
+        if (extraIds.length > 0) branchConds.push(Prisma.sql`i.id IN (${Prisma.join(extraIds)})`);
+        if (withNames) {
+          branchConds.push(
+            Prisma.sql`i.nameEn LIKE ${containsSql} ESCAPE '\\'`,
+            Prisma.sql`i.nameAr LIKE ${containsSql} ESCAPE '\\'`,
+          );
+        }
+        for (const cond of branchConds) {
+          idBranches.push(Prisma.sql`SELECT i.id, i.nameEn FROM dbo.items i WHERE ${cond}`);
+        }
+      } else {
+        idBranches.push(Prisma.sql`SELECT i.id, i.nameEn FROM dbo.items i`);
+      }
+      const idUnionSql = Prisma.join(idBranches, ' UNION ');
+      const countRows = await prisma.$queryRaw<Array<{ total: bigint }>>`
+        SELECT COUNT_BIG(*) AS total FROM (${idUnionSql}) u`;
+      const total = Number(countRows[0]?.total ?? 0);
+      const offset = (page - 1) * pageSize;
+      const pageIdRows: Array<{ id: Prisma.Decimal }> = total === 0 ? [] : await prisma.$queryRaw<Array<{ id: Prisma.Decimal }>>`
+        SELECT u.id FROM (${idUnionSql}) u
+        ORDER BY u.nameEn ASC, u.id ASC
+        OFFSET ${offset} ROWS FETCH NEXT ${pageSize} ROWS ONLY`;
+      const pageIds = pageIdRows.map((row) => itemIdToNumber(row.id));
+      const fetched = pageIds.length === 0 ? [] : await prisma.item.findMany({
+        where: { id: { in: pageIds.map((id) => itemIdToDecimal(id)) } },
+        select: catalogueSelect,
+      });
+      const byNumericId = new Map(fetched.map((row) => [itemIdToNumber(row.id), row]));
+      const rows = pageIds.flatMap((id) => {
+        const row = byNumericId.get(id);
+        return row ? [row] : [];
+      });
+      return { rows, total };
+    };
+
+    let result = q && !isCodeLike ? await runSearch(true) : await runSearch(false);
+    if (q && isCodeLike && result.total === 0) result = await runSearch(true);
+
+    const aliases = await aliasesForItemIds(result.rows.map((row) => itemIdToNumber(row.id)));
+    const body = JSON.stringify({
+      items: result.rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [])),
+      total: result.total,
+      page,
+      pageSize,
+      q,
+    });
+    if (fingerprint) {
+      if (searchCache.size >= 200) {
+        const oldest = searchCache.keys().next().value;
+        if (oldest !== undefined) searchCache.delete(oldest);
+      }
+      searchCache.set(cacheKey, body);
+    }
+    res.type('application/json').send(body);
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Exact scan lookup: primary barcode, GTIN (the imported placeholder "None" never matches)
+// or an alias code in ItemBarcodes, resolved through the existing indexes. More than one
+// row is only possible for a cosmetic primary barcode shared across products.
+itemsRouter.get('/by-barcode/:code', async (req, res) => {
+  try {
+    const code = req.params.code.trim();
+    if (!code) {
+      res.status(400).json({ error: 'Barcode is required.' });
+      return;
+    }
+    const [primaryRows, aliasRows] = await Promise.all([
+      prisma.item.findMany({
+        where: { OR: [{ barcode: code }, { gtin: { equals: code, not: 'None' } }] },
+        select: catalogueSelect,
+      }),
+      aliasOwners([code]),
+    ]);
+    const byNumericId = new Map<number, CatalogueRow>();
+    for (const row of primaryRows) byNumericId.set(itemIdToNumber(row.id), row);
+    const aliasIds = [...new Set(aliasRows.map((row) => itemIdToNumber(row.ItemId)))].filter((id) => !byNumericId.has(id));
+    if (aliasIds.length > 0) {
+      const aliasItems = await prisma.item.findMany({
+        where: { id: { in: aliasIds.map((id) => itemIdToDecimal(id)) } },
+        select: catalogueSelect,
+      });
+      for (const row of aliasItems) byNumericId.set(itemIdToNumber(row.id), row);
+    }
+    if (byNumericId.size === 0) {
+      res.status(404).json({ error: 'item_not_found' });
+      return;
+    }
+    const rows = [...byNumericId.values()];
+    const aliases = await aliasesForItemIds(rows.map((row) => itemIdToNumber(row.id)));
+    res.json({ items: rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [])) });
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }
