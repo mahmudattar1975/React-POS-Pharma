@@ -545,7 +545,10 @@ export function formToItemInput(
   const unitId = Number(values.unitId);
   return {
     barcode,
-    barcodes: barcodes.length > 0 ? barcodes : undefined,
+    // Always the full list, even when empty: the form list is authoritative, and an empty
+    // list must reach the server as [] so removing every extra barcode clears the SQL
+    // aliases instead of being read as "field absent, leave aliases untouched".
+    barcodes,
     nameAr: values.nameAr.trim(),
     nameEn: values.nameEn.trim(),
     unit: values.unit.trim(),

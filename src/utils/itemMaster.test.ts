@@ -139,6 +139,12 @@ describe('item form conversion', () => {
     expect(formToItemInput(itemToForm(source))).toEqual(expected);
   });
 
+  it('keeps an explicitly empty extra-barcode list empty so removals reach the server', () => {
+    expect(formToItemInput(form({ barcodes: [] })).barcodes).toEqual([]);
+    expect(formToItemInput(form({ barcodes: [''] })).barcodes).toEqual([]);
+    expect(formToItemInput(form({ barcodes: ['6281007000011'] })).barcodes).toEqual(['6281007000011']);
+  });
+
   it('turns blank optional text into undefined instead of empty strings', () => {
     const input = formToItemInput(form());
     expect(input.gtin).toBeUndefined();
