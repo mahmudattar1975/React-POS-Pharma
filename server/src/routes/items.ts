@@ -86,20 +86,20 @@ interface AliasSnapshot {
 // owner which code to fix instead of silently reassigning a scannable identity.
 class ImportConflict extends Error {}
 
-async function aliasesForItems(itemIds: number[]): Promise<Map<number, string[]>> {
+// The alias table is small (it holds only extra codes, not primary barcodes). Reading it once is
+// far cheaper than passing 6,900 ids to SQL Server: a chunked IN(...) list took ~2.4s to compile
+// even when the table was empty.
+async function allAliases(): Promise<Map<number, string[]>> {
   const result = new Map<number, string[]>();
-  for (let i = 0; i < itemIds.length; i += 500) {
-    const rows = await prisma.$queryRaw<AliasRow[]>`
-      SELECT [Id], [ItemId], [Barcode] FROM [dbo].[ItemBarcodes]
-      WHERE [ItemId] IN (${Prisma.join(itemIds.slice(i, i + 500))})
-      ORDER BY [Id]
-    `;
-    for (const row of rows) {
-      const key = itemIdToNumber(row.ItemId);
-      const codes = result.get(key) ?? [];
-      codes.push(row.Barcode);
-      result.set(key, codes);
-    }
+  const rows = await prisma.$queryRaw<AliasRow[]>`
+    SELECT [Id], [ItemId], [Barcode] FROM [dbo].[ItemBarcodes]
+    ORDER BY [Id]
+  `;
+  for (const row of rows) {
+    const key = itemIdToNumber(row.ItemId);
+    const codes = result.get(key) ?? [];
+    codes.push(row.Barcode);
+    result.set(key, codes);
   }
   return result;
 }
@@ -185,11 +185,63 @@ function sharedCosmeticPrimary<T extends { barcode: string; category: string; ca
   );
 }
 
+// Rebuilding the catalogue costs ~2s (6,900 Prisma rows + JSON encoding), but it only changes when
+// an import runs or someone edits SQL directly. A cheap row checksum gives a version token: unchanged
+// catalogues are served from this in-process cache, and a terminal that already has that version
+// sends ?v=<token> and receives 304 before any rows are read. The checksum is only an optimisation,
+// so a failure falls back to a normal rebuild rather than failing the read.
+interface CatalogueCache {
+  version: string;
+  body: string;
+}
+
+interface TableFingerprint {
+  n: bigint;
+  v: number | null;
+}
+
+let catalogueCache: CatalogueCache | null = null;
+
+async function catalogueVersion(): Promise<string | null> {
+  try {
+    const [items, aliases] = await Promise.all([
+      prisma.$queryRaw<TableFingerprint[]>`
+        SELECT COUNT_BIG(*) AS n, CHECKSUM_AGG(BINARY_CHECKSUM(*)) AS v FROM [dbo].[items]
+      `,
+      prisma.$queryRaw<TableFingerprint[]>`
+        SELECT COUNT_BIG(*) AS n, CHECKSUM_AGG(BINARY_CHECKSUM(*)) AS v FROM [dbo].[ItemBarcodes]
+      `,
+    ]);
+    const part = (row: TableFingerprint | undefined) => `${row?.n ?? 0}-${row?.v ?? 'null'}`;
+    return `${part(items[0])}.${part(aliases[0])}`;
+  } catch {
+    return null;
+  }
+}
+
 // Shared item catalogue for branch terminals. The browser is offline-first and keeps its own copy
 // in localStorage; this read-only endpoint lets a terminal adopt master rows that another branch
 // imported without copying that branch's stock (batches are never returned here).
-itemsRouter.get('/', async (_req, res) => {
+itemsRouter.get('/', async (req, res) => {
   try {
+    const version = await catalogueVersion();
+    const requested = typeof req.query.v === 'string' ? req.query.v : null;
+    if (version) {
+      // The version doubles as a quoted ETag so the browser's own cache can revalidate too.
+      res.set('ETag', `"${version}"`).set('X-Catalogue-Version', version);
+    }
+    res.set('Cache-Control', 'no-cache');
+    if (version && requested === version) {
+      // This terminal already has this exact catalogue. Sending 304 here avoids the rows, the JSON
+      // encode and the client-side merge entirely.
+      res.status(304).end();
+      return;
+    }
+    if (version && catalogueCache?.version === version) {
+      res.type('application/json').send(catalogueCache.body);
+      return;
+    }
+
     const rows = await prisma.item.findMany({
       orderBy: { nameEn: 'asc' },
       select: {
@@ -203,8 +255,8 @@ itemsRouter.get('/', async (_req, res) => {
     });
     // Alternate codes are part of the shared catalogue too: a branch that never imported the file
     // must still recognise a scanned alias on boot.
-    const aliases = await aliasesForItems(rows.map((row) => itemIdToNumber(row.id)));
-    res.json({
+    const aliases = await allAliases();
+    const body = JSON.stringify({
       items: rows.map((row) => ({
         // SQL uses a numeric row number; terminals keep their existing string id via legacyId.
         id: browserItemId(row),
@@ -242,6 +294,8 @@ itemsRouter.get('/', async (_req, res) => {
         // intentionally omitted: the browser keeps its own flag and defaults new rows to active.
       })),
     });
+    if (version) catalogueCache = { version, body };
+    res.type('application/json').send(body);
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }

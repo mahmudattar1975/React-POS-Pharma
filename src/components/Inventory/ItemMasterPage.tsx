@@ -6,11 +6,11 @@
 // Unlike the legacy screen, the balance and movement totals are never stored on the item - they are
 // derived from Batch rows and the receiving/sales logs on every render, so the master page can't
 // drift away from what is physically on the shelf.
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText,
   DialogTitle, IconButton, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, Tab, Tabs, TextField, Typography,
+  TableHead, TablePagination, TableRow, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -31,7 +31,7 @@ import { useDosageStore } from '../../store/dosageStore';
 import type { Item } from '../../types/catalog';
 import { itemCodes, itemMovementTotals, itemNumberOf, nextItemNumber } from '../../utils/itemMaster';
 import { buildDosageText } from '../../utils/dosages';
-import { manufacturerDisplayName } from '../../utils/manufacturers';
+import { manufacturerItemKeys } from '../../utils/manufacturers';
 import { formatPackShort } from '../../utils/packUnits';
 import { CONTROLLED_STATUS_LABEL } from '../../utils/controlledSubstances';
 import { formatMoney, formatQty } from '../../utils/format';
@@ -42,6 +42,21 @@ import ItemMastersPage from './ItemMastersPage';
 
 import { T, useT } from '../../i18n';
 type StatusFilter = 'all' | 'active' | 'inactive';
+
+// Grouping the movement logs by item once per data change turns the per-row totals from
+// O(items x movements) into O(items + movements). Without it a search keystroke re-scanned every
+// batch/sale line for all 6,900+ RATEEL rows.
+function groupByItem<T extends { itemId: string }>(rows: T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.itemId);
+    if (list) list.push(row);
+    else grouped.set(row.itemId, [row]);
+  }
+  return grouped;
+}
+
+const EMPTY_ROWS: never[] = [];
 
 export default function ItemMasterPage() {
   const tr = useT();
@@ -65,6 +80,11 @@ export default function ItemMasterPage() {
   const [view, setView] = useState<'items' | 'masters'>('items');
   const [filter, setFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  // Filtering + re-rendering the catalogue takes longer than a keystroke. Deferring the table update
+  // lets the search box and the rest of the page react immediately while React schedules the new
+  // row set at a lower priority (and can abandon an intermediate result if typing continues).
+  const deferredFilter = useDeferredValue(filter);
+  const deferredStatusFilter = useDeferredValue(statusFilter);
   const [dialog, setDialog] = useState<{ open: boolean; item: Item | null }>({ open: false, item: null });
   const [importOpen, setImportOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -72,54 +92,133 @@ export default function ItemMasterPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<{ severity: 'success' | 'warning' | 'error'; message: string } | null>(null);
+  // Rendering every catalogue row is what made this screen crawl once the RATEEL master arrived
+  // (6,900+ MUI rows). Paginate the DOM while the filter still runs over the full catalogue.
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(50);
 
   const saleLines = useMemo(() => invoices.flatMap((inv) => inv.lines), [invoices]);
 
-  const rows = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    return items
-      .filter((i) => {
-        if (statusFilter === 'active' && i.isActive === false) return false;
-        if (statusFilter === 'inactive' && i.isActive !== false) return false;
-        if (!q) return true;
-        const number = String(itemNumberOf(i) ?? '');
-        // Directions are searchable too: "after food", "5 days" or an Arabic phrase should find the
-        // products whose linked instructions say it.
-        const dosageText = (i.dosageIds ?? [])
-          .map((id) => {
-            const dosage = dosages.find((d) => d.id === id);
-            if (!dosage) return '';
-            const text = buildDosageText(dosage);
-            return `${text.textEn} ${text.textAr}`;
-          })
-          .join(' ');
-        return [
-          i.nameEn, i.nameAr, ...itemCodes(i), i.itemCode ?? '', i.scientificName ?? '', i.category,
-          i.manufacturerNo ?? '', manufacturerDisplayName(manufacturers, i.manufacturerNo) ?? '', number,
-          vendors.find((v) => v.vendorNo === i.vendorNo)?.nameEn ?? '', dosageText,
-        ]
-          .some((value) => value.toLowerCase().includes(q));
-      })
-      .map((item) => ({
-        item,
-        itemNo: itemNumberOf(item),
-        totals: itemMovementTotals(item, batches, receivingLog, saleLines),
-      }))
-      .sort(
-        (a, b) =>
-          (a.itemNo ?? Number.MAX_SAFE_INTEGER) - (b.itemNo ?? Number.MAX_SAFE_INTEGER) ||
-          a.item.nameEn.localeCompare(b.item.nameEn)
-      );
-  }, [items, batches, receivingLog, saleLines, filter, statusFilter, manufacturers, vendors, dosages]);
+  // Lookup maps replace per-item `.find()` calls. With 6,900 items a single keystroke used to make
+  // ~2M vendor/manufacturer/dosage comparisons before the table even started rendering.
+  const manufacturerNamesByKey = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const company of manufacturers) {
+      for (const key of manufacturerItemKeys(company)) {
+        names.set(key.trim().toLowerCase(), company.nameEn);
+      }
+    }
+    return names;
+  }, [manufacturers]);
 
-  const activeCount = items.filter((i) => i.isActive !== false).length;
+  const vendorNamesByNo = useMemo(
+    () => new Map(vendors.map((vendor) => [vendor.vendorNo, vendor.nameEn])),
+    [vendors],
+  );
+
+  const dosageById = useMemo(() => new Map(dosages.map((dosage) => [dosage.id, dosage])), [dosages]);
+
+  // Build the searchable text for each item once per catalogue/master change, not once per
+  // keystroke. The filter then only does a substring test.
+  const searchTextByItem = useMemo(() => {
+    const index = new Map<string, string>();
+    for (const item of items) {
+      // Directions are searchable too: "after food", "5 days" or an Arabic phrase should find the
+      // products whose linked instructions say it.
+      const dosageText = (item.dosageIds ?? [])
+        .map((id) => {
+          const dosage = dosageById.get(id);
+          if (!dosage) return '';
+          const text = buildDosageText(dosage);
+          return `${text.textEn} ${text.textAr}`;
+        })
+        .join(' ');
+      const manufacturerName = item.manufacturerNo
+        ? manufacturerNamesByKey.get(item.manufacturerNo.trim().toLowerCase()) ?? item.manufacturerNo
+        : '';
+      const vendorName = item.vendorNo ? vendorNamesByNo.get(item.vendorNo) ?? item.vendorNo : '';
+      index.set(
+        item.id,
+        [
+          item.nameEn, item.nameAr, ...itemCodes(item), item.itemCode ?? '', item.scientificName ?? '',
+          item.category, item.manufacturerNo ?? '', manufacturerName,
+          String(itemNumberOf(item) ?? ''), vendorName, dosageText,
+        ]
+          .join(' ')
+          .toLowerCase(),
+      );
+    }
+    return index;
+  }, [items, dosageById, manufacturerNamesByKey, vendorNamesByNo]);
+
+  // Group the movement logs by item once and compute each row's totals once per data change. The
+  // old code re-filtered every batch, receiving row and sale line for every item on every render.
+  const movementByItem = useMemo(
+    () => ({
+      batches: groupByItem(batches),
+      received: groupByItem(receivingLog),
+      sales: groupByItem(saleLines),
+    }),
+    [batches, receivingLog, saleLines],
+  );
+
+  const totalsByItem = useMemo(() => {
+    const totals = new Map<string, ReturnType<typeof itemMovementTotals>>();
+    for (const item of items) {
+      totals.set(
+        item.id,
+        itemMovementTotals(
+          item,
+          movementByItem.batches.get(item.id) ?? EMPTY_ROWS,
+          movementByItem.received.get(item.id) ?? EMPTY_ROWS,
+          movementByItem.sales.get(item.id) ?? EMPTY_ROWS,
+        ),
+      );
+    }
+    return totals;
+  }, [items, movementByItem]);
+
+  const rows = useMemo(() => {
+    const q = deferredFilter.trim().toLowerCase();
+    const matched: Array<{
+      item: Item;
+      itemNo: number | undefined;
+      totals: ReturnType<typeof itemMovementTotals>;
+    }> = [];
+    for (const item of items) {
+      if (deferredStatusFilter === 'active' && item.isActive === false) continue;
+      if (deferredStatusFilter === 'inactive' && item.isActive !== false) continue;
+      if (q && !(searchTextByItem.get(item.id) ?? '').includes(q)) continue;
+      matched.push({ item, itemNo: itemNumberOf(item), totals: totalsByItem.get(item.id)! });
+    }
+    matched.sort(
+      (a, b) =>
+        (a.itemNo ?? Number.MAX_SAFE_INTEGER) - (b.itemNo ?? Number.MAX_SAFE_INTEGER) ||
+        a.item.nameEn.localeCompare(b.item.nameEn)
+    );
+    return matched;
+  }, [items, deferredFilter, deferredStatusFilter, searchTextByItem, totalsByItem]);
+
+  const pageCount = Math.max(1, Math.ceil(rows.length / rowsPerPage));
+  const safePage = Math.min(page, pageCount - 1);
+  const visibleRows = useMemo(
+    () => rows.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage),
+    [rows, safePage, rowsPerPage],
+  );
+
+  const activeCount = useMemo(() => items.filter((i) => i.isActive !== false).length, [items]);
   // Same header as the company master: the last local item number in use and the number a new
   // item will receive. ERP imports keep their own XPH key (e.g. 101682) and are deliberately
   // excluded here, matching nextItemNumber() so the two numbers always continue one sequence.
-  const nextNumber = nextItemNumber(items);
-  const lastNumber = items.reduce(
-    (max, item) => (item.id.startsWith('erp-') ? max : Math.max(max, itemNumberOf(item) ?? 0)),
-    0
+  const { nextNumber, lastNumber } = useMemo(
+    () => ({
+      nextNumber: nextItemNumber(items),
+      lastNumber: items.reduce(
+        (max, item) => (item.id.startsWith('erp-') ? max : Math.max(max, itemNumberOf(item) ?? 0)),
+        0
+      ),
+    }),
+    [items],
   );
   const lowStockCount = useMemo(
     () => rows.filter((r) => r.totals.onHandQty <= r.item.reorderLevel).length,
@@ -147,9 +246,11 @@ export default function ItemMasterPage() {
     try {
       const count = await syncSharedCatalog(controller.signal);
       setSyncNotice(
-        count === 0
-          ? { severity: 'warning', message: tr('The server returned no items.') }
-          : { severity: 'success', message: `${tr('Synced items from the server')}: ${count}` },
+        count === null
+          ? { severity: 'success', message: tr('Catalogue is already up to date.') }
+          : count === 0
+            ? { severity: 'warning', message: tr('The server returned no items.') }
+            : { severity: 'success', message: `${tr('Synced items from the server')}: ${count}` },
       );
     } catch (err) {
       setSyncNotice({
@@ -265,7 +366,7 @@ export default function ItemMasterPage() {
           size="small"
           label={tr('Scan barcode or search item no / name / category / manufacturer / vendor')}
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => { setFilter(e.target.value); setPage(0); }}
           slotProps={{
             input: {
               startAdornment: <SearchIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} />,
@@ -276,7 +377,7 @@ export default function ItemMasterPage() {
           size="small"
           inputProps={{ 'aria-label': 'Filter items' }}
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+          onChange={(e) => { setStatusFilter(e.target.value as StatusFilter); setPage(0); }}
           sx={{ minWidth: 170 }}
         >
           <MenuItem value="all"><T>All items</T></MenuItem>
@@ -311,7 +412,7 @@ export default function ItemMasterPage() {
                 </TableCell>
               </TableRow>
             )}
-            {rows.map(({ item, itemNo, totals }) => {
+            {visibleRows.map(({ item, itemNo, totals }) => {
               const low = totals.onHandQty <= item.reorderLevel;
               return (
                 <TableRow key={item.id} hover sx={{ cursor: 'pointer' }} onClick={() => openEdit(item)}>
@@ -339,10 +440,10 @@ export default function ItemMasterPage() {
                       {item.itemCode ?? '—'} · #{itemNo ?? '—'} · {item.nameAr || '—'}
                       {item.scientificName ? ` · ${item.scientificName}` : ''}
                       {item.manufacturerNo
-                        ? `${tr(" · Mfr ")}${manufacturerDisplayName(manufacturers, item.manufacturerNo)}`
+                        ? `${tr(" · Mfr ")}${manufacturerNamesByKey.get(item.manufacturerNo.trim().toLowerCase()) ?? item.manufacturerNo}`
                         : ''}
                       {item.vendorNo
-                        ? `${tr(" · Vendor ")}${vendors.find((v) => v.vendorNo === item.vendorNo)?.nameEn ?? item.vendorNo}`
+                        ? `${tr(" · Vendor ")}${vendorNamesByNo.get(item.vendorNo) ?? item.vendorNo}`
                         : ''}
                     </Typography>
                   </TableCell>
@@ -432,6 +533,20 @@ export default function ItemMasterPage() {
           </TableBody>
         </Table>
       </TableContainer>
+      <TablePagination
+        component="div"
+        count={rows.length}
+        page={safePage}
+        onPageChange={(_, next) => setPage(next)}
+        rowsPerPage={rowsPerPage}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(Number(event.target.value));
+          setPage(0);
+        }}
+        rowsPerPageOptions={[25, 50, 100, 250]}
+        labelRowsPerPage={tr('Rows per page')}
+        labelDisplayedRows={({ from, to, count }) => `${from}–${to} / ${count}`}
+      />
 
       {importOpen && (
         <ItemImportDialog

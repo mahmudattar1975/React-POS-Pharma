@@ -12,13 +12,16 @@ export default defineConfig({
       output: {
         // Split stable libraries from app code: a settings change should not invalidate the
         // cached MUI/React vendor bundles, and the 500 kB single-chunk warning goes away.
+        // React must come before the `@mui`/`@emotion` rule and match only real React packages:
+        // a loose `includes('react')` above the MUI rule pulled React's runtime into the MUI chunk
+        // as well, leaving two React copies and a blank production screen (t is not a function).
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
           if (id.includes('xlsx')) return 'xlsx'
           if (id.includes('qrcode')) return 'qrcode'
-          if (id.includes('@mui') || id.includes('@emotion')) return 'mui'
+          if (/(^|[\\/])node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react'
           if (id.includes('react-router')) return 'router'
-          if (id.includes('react') || id.includes('scheduler')) return 'react'
+          if (id.includes('@mui') || id.includes('@emotion')) return 'mui'
           return 'vendor'
         },
       },

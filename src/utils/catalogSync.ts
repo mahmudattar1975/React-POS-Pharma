@@ -49,10 +49,12 @@ export function sharedCatalogRowsToItems(rows: SharedCatalogItem[]): Item[] {
 
 // Fetch the full shared catalogue and merge it into this terminal's offline store. Returns the
 // number of rows the server sent; 0 means the server has an empty catalogue, which leaves the
-// local copy untouched rather than wiping it.
-export async function syncSharedCatalog(signal?: AbortSignal): Promise<number> {
-  const rows = await getSharedCatalog(signal);
-  if (rows.length === 0) return 0;
-  useCatalogStore.getState().upsertImportedItems(sharedCatalogRowsToItems(rows));
-  return rows.length;
+// local copy untouched rather than wiping it. `null` means the server's ETag matched the copy this
+// terminal already has, so nothing was downloaded, parsed, merged or rewritten.
+export async function syncSharedCatalog(signal?: AbortSignal): Promise<number | null> {
+  const { items, notModified } = await getSharedCatalog(signal);
+  if (notModified) return null;
+  if (items.length === 0) return 0;
+  useCatalogStore.getState().upsertImportedItems(sharedCatalogRowsToItems(items));
+  return items.length;
 }

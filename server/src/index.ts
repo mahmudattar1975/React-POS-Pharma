@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import { config } from './config.js';
 import { onboardingRouter } from './routes/onboarding.js';
 import { invoicesRouter } from './routes/invoices.js';
@@ -37,7 +38,12 @@ async function main(): Promise<void> {
   const authConfig = await loadAuthConfig();
 
   const app = express();
-  app.use(cors());
+  // Expose ETag so the browser catalogue sync can skip parsing an unchanged multi-MB response, and
+  // cache the CORS preflight so the bearer-token calls do not pay for it on every request.
+  app.use(cors({ exposedHeaders: ['ETag', 'X-Catalogue-Version'], maxAge: 600 }));
+  // The shared item catalogue is ~4.6 MB of JSON before compression. gzip brings it under ~600 KB,
+  // which matters for branch terminals on anything slower than localhost.
+  app.use(compression());
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/health', (_req, res) => res.json({ ok: true, zatcaEnv: config.zatcaEnv }));

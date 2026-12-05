@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { tenantJSONStorage } from '../utils/tenantStorage';
+import { tenantPersistStorage } from '../utils/tenantStorage';
 import type { Item, Batch, Offer, ControlledStatus, PackLevel, PackConfig } from '../types/catalog';
 import { seedItems, seedBatches, seedOffers, seedUnits } from '../utils/seedData';
 import { findUnitByText } from '../utils/units';
@@ -826,7 +826,9 @@ export const useCatalogStore = create<CatalogState>()(
     }),
     {
       name: 'pharmacy-catalog',
-      storage: tenantJSONStorage(),
+      // Split persistence: the multi-MB item master is only rewritten when items change, so a sale
+      // that decrements a batch no longer re-serializes the whole catalogue (see tenantPersistStorage).
+      storage: tenantPersistStorage<CatalogState>(),
       // Without this, zustand's default merge just spreads persistedState over the freshly-built
       // initial state - so items/batches/offers from localStorage (a returning browser session)
       // fully REPLACE the current seedItems/seedBatches/seedOffers arrays, silently hiding any new

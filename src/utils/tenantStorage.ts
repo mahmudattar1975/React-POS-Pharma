@@ -2,7 +2,12 @@
 // sharing one profile. Persisted business data is namespaced by the company claim in the current
 // JWT. The token stays in sessionStorage (SEC-11); only its non-secret claim payload is decoded here.
 // Legacy untagged keys are adopted once for the default company only - never for another tenant.
-import { createJSONStorage, type StateStorage } from 'zustand/middleware';
+import {
+  createJSONStorage,
+  type PersistStorage,
+  type StateStorage,
+  type StorageValue,
+} from 'zustand/middleware';
 
 export const DEFAULT_TENANT_COMPANY_ID = 'cc-co-001';
 export const LEGACY_TENANT_BRANCH_ID = 'cc-br-001';
@@ -95,4 +100,117 @@ export function tenantStateStorage(): StateStorage {
 
 export function tenantJSONStorage<T>() {
   return createJSONStorage<T>(() => tenantStateStorage());
+}
+
+interface SliceCacheEntry {
+  ref: unknown;
+  json: string | undefined;
+}
+
+// The catalogue is the one persisted store that grows to thousands of rows and several MB. Writing
+// it as one JSON blob on every set() meant a sale (which decrements a batch) re-stringified and
+// re-wrote the entire item master synchronously, blocking the main thread. This PersistStorage keeps
+// the large `items` slice in its own key and rewrites it only when that array's identity changes;
+// every other slice is small and still written on each set. The old single-blob layout is read once
+// and replaced on the first write, so existing terminals keep their data.
+export function tenantPersistStorage<S>(): PersistStorage<S> {
+  const stateStorage = tenantStateStorage();
+  const caches = new Map<string, Map<string, SliceCacheEntry>>();
+
+  function cacheFor(name: string): Map<string, SliceCacheEntry> {
+    let cache = caches.get(name);
+    if (!cache) {
+      cache = new Map();
+      caches.set(name, cache);
+    }
+    return cache;
+  }
+
+  function parse<T>(raw: string | null): T | undefined {
+    if (raw === null || raw === undefined) return undefined;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // localStorage is synchronous here; the StateStorage type also permits a Promise for async
+  // backends, which this wrapper never uses.
+  function read(key: string): string | null {
+    const value = stateStorage.getItem(key);
+    return typeof value === 'string' ? value : null;
+  }
+
+  function write(key: string, value: string) {
+    try {
+      stateStorage.setItem(key, value);
+    } catch (err) {
+      // A quota failure must not make an unrelated stock or cart action throw. The in-memory store
+      // stays authoritative for this tab; the next successful write catches storage up.
+      console.warn(`[catalog] could not persist ${key}`, err);
+    }
+  }
+
+  return {
+    getItem: (name) => {
+      const itemsKey = `${name}:items`;
+      const rawItems = read(itemsKey);
+      if (rawItems !== null) {
+        const items = parse<unknown>(rawItems);
+        const rest = parse<{ state?: Record<string, unknown>; version?: number }>(
+          read(`${name}:rest`),
+        ) ?? {};
+        if (items !== undefined) {
+          // Seed the cache so the first set() after hydration does not rewrite a multi-MB array
+          // that has not changed.
+          cacheFor(name).set('items', { ref: items, json: rawItems });
+        }
+        return {
+          state: { ...(rest.state ?? {}), ...(items !== undefined ? { items } : {}) } as S,
+          version: rest.version ?? 0,
+        } satisfies StorageValue<S>;
+      }
+      // One-time read of the pre-split layout. The first set() writes the split keys and removes it.
+      const legacy = read(name);
+      if (legacy === null) return null;
+      return parse<StorageValue<S>>(legacy) ?? null;
+    },
+    setItem: (name, value) => {
+      const state = (value.state ?? {}) as Record<string, unknown>;
+      const cache = cacheFor(name);
+      const itemsRef = state.items;
+      const cachedItems = cache.get('items');
+      if (!cachedItems || cachedItems.ref !== itemsRef) {
+        const json = JSON.stringify(itemsRef ?? []);
+        write(`${name}:items`, json);
+        cache.set('items', { ref: itemsRef, json });
+      }
+      const parts: string[] = [];
+      for (const key of Object.keys(state)) {
+        if (key === 'items') continue;
+        const ref = state[key];
+        let entry = cache.get(key);
+        if (!entry || entry.ref !== ref) {
+          entry = { ref, json: JSON.stringify(ref) };
+          cache.set(key, entry);
+        }
+        if (entry.json === undefined) continue;
+        parts.push(`${JSON.stringify(key)}:${entry.json}`);
+      }
+      write(
+        `${name}:rest`,
+        `{"state":{${parts.join(',')}},"version":${JSON.stringify(value.version ?? 0)}}`,
+      );
+      // The single blob duplicates the whole catalogue, so free its quota now that the split keys
+      // are written.
+      stateStorage.removeItem(name);
+    },
+    removeItem: (name) => {
+      stateStorage.removeItem(name);
+      stateStorage.removeItem(`${name}:items`);
+      stateStorage.removeItem(`${name}:rest`);
+      caches.delete(name);
+    },
+  };
 }
