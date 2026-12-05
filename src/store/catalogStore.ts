@@ -229,6 +229,10 @@ interface CatalogState {
   upsertErpItem: (item: ErpItem, batches: ErpBatch[]) => string;
 }
 
+// The logical persist name, exported so the catalogue sync can tell whether the large items slice
+// actually reached storage before committing its version token.
+export const CATALOG_STORE_NAME = 'pharmacy-catalog';
+
 export const useCatalogStore = create<CatalogState>()(
   persist(
     (set, get) => ({
@@ -825,7 +829,7 @@ export const useCatalogStore = create<CatalogState>()(
       },
     }),
     {
-      name: 'pharmacy-catalog',
+      name: CATALOG_STORE_NAME,
       // Split persistence: the multi-MB item master is only rewritten when items change, so a sale
       // that decrements a batch no longer re-serializes the whole catalogue (see tenantPersistStorage).
       storage: tenantPersistStorage<CatalogState>(),

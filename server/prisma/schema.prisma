@@ -276,6 +276,13 @@ model Item {
   isTaxable              Boolean @default(true)
   isTemperatureSensitive Boolean @default(false)
 
+  // Legacy NOT NULL columns that predate this model but were never declared in it, so every
+  // Prisma insert into dbo.items failed with a null-constraint violation. All existing rows
+  // carry the single-space placeholder the legacy app writes; the client defaults send the
+  // same value explicitly. Neither column is exposed by the API (selects stay explicit).
+  locationCode   String @default(" ") @map("LocationCode") @db.NVarChar(50)
+  registratioNo  String @default(" ") @map("RegistratioNo") @db.NVarChar(50)
+
   // NoAction on both sides keeps this relation out of Prisma's cyclic referential-action chain
   // (Item -> ItemCategory -> Item). A category still in use is rejected instead of silently
   // rewriting item rows.

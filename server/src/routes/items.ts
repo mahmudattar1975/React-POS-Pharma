@@ -185,11 +185,13 @@ function sharedCosmeticPrimary<T extends { barcode: string; category: string; ca
   );
 }
 
-// Rebuilding the catalogue costs ~2s (6,900 Prisma rows + JSON encoding), but it only changes when
-// an import runs or someone edits SQL directly. A cheap row checksum gives a version token: unchanged
-// catalogues are served from this in-process cache, and a terminal that already has that version
-// sends ?v=<token> and receives 304 before any rows are read. The checksum is only an optimisation,
-// so a failure falls back to a normal rebuild rather than failing the read.
+// Rebuilding the catalogue costs seconds (rows + JSON encoding), but it only changes when
+// an import runs or someone edits SQL directly. A trigger-maintained singleton version row
+// (dbo.CatalogueVersion, bumped by AFTER triggers on dbo.items/ItemBarcodes) gives an O(1)
+// version token: unchanged catalogues are served from this in-process cache, and a terminal
+// that already has that version sends ?v=<token> and receives 304 before any rows are read.
+// Databases without the version table fall back to the full-table checksum scan, and any
+// failure falls back to a normal rebuild rather than failing the read.
 interface CatalogueCache {
   version: string;
   body: string;
@@ -202,20 +204,44 @@ interface TableFingerprint {
 
 let catalogueCache: CatalogueCache | null = null;
 
-async function catalogueVersion(): Promise<string | null> {
+interface CatalogueFingerprint {
+  version: string;
+  // Number of dbo.items rows, returned so the browser can verify that the count it committed
+  // alongside a version still matches the server. A version whose multi-MB row write never
+  // persisted is repaired on the next boot instead of answering 304 forever.
+  count: number;
+}
+
+async function catalogueFingerprint(): Promise<CatalogueFingerprint | null> {
   try {
-    const [items, aliases] = await Promise.all([
-      prisma.$queryRaw<TableFingerprint[]>`
-        SELECT COUNT_BIG(*) AS n, CHECKSUM_AGG(BINARY_CHECKSUM(*)) AS v FROM [dbo].[items]
-      `,
-      prisma.$queryRaw<TableFingerprint[]>`
-        SELECT COUNT_BIG(*) AS n, CHECKSUM_AGG(BINARY_CHECKSUM(*)) AS v FROM [dbo].[ItemBarcodes]
-      `,
-    ]);
-    const part = (row: TableFingerprint | undefined) => `${row?.n ?? 0}-${row?.v ?? 'null'}`;
-    return `${part(items[0])}.${part(aliases[0])}`;
+    const rows = await prisma.$queryRaw<Array<{ version: bigint; itemsCount: bigint; aliasesCount: bigint }>>`
+      SELECT [Version] AS version, [ItemsCount] AS itemsCount, [AliasesCount] AS aliasesCount
+      FROM [dbo].[CatalogueVersion] WHERE [Id] = 1
+    `;
+    const row = rows[0];
+    if (!row) throw new Error('catalogue version row missing');
+    return {
+      version: `cv${row.version}-i${row.itemsCount}-a${row.aliasesCount}`,
+      count: Number(row.itemsCount),
+    };
   } catch {
-    return null;
+    try {
+      const [items, aliases] = await Promise.all([
+        prisma.$queryRaw<TableFingerprint[]>`
+          SELECT COUNT_BIG(*) AS n, CHECKSUM_AGG(BINARY_CHECKSUM(*)) AS v FROM [dbo].[items]
+        `,
+        prisma.$queryRaw<TableFingerprint[]>`
+          SELECT COUNT_BIG(*) AS n, CHECKSUM_AGG(BINARY_CHECKSUM(*)) AS v FROM [dbo].[ItemBarcodes]
+        `,
+      ]);
+      const part = (row: TableFingerprint | undefined) => `${row?.n ?? 0}-${row?.v ?? 'null'}`;
+      return {
+        version: `${part(items[0])}.${part(aliases[0])}`,
+        count: Number(items[0]?.n ?? 0),
+      };
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -224,11 +250,16 @@ async function catalogueVersion(): Promise<string | null> {
 // imported without copying that branch's stock (batches are never returned here).
 itemsRouter.get('/', async (req, res) => {
   try {
-    const version = await catalogueVersion();
+    const fingerprint = await catalogueFingerprint();
+    const version = fingerprint?.version ?? null;
     const requested = typeof req.query.v === 'string' ? req.query.v : null;
-    if (version) {
+    if (fingerprint) {
       // The version doubles as a quoted ETag so the browser's own cache can revalidate too.
-      res.set('ETag', `"${version}"`).set('X-Catalogue-Version', version);
+      res.set('ETag', `"${fingerprint.version}"`).set('X-Catalogue-Version', fingerprint.version);
+      // Sent on 304 too: the sync only trusts a token when the count it recorded with that token
+      // still matches the server, so a previous multi-MB write that never persisted forces a
+      // refetch instead of an endless 304.
+      res.set('X-Catalogue-Count', String(fingerprint.count));
     }
     res.set('Cache-Control', 'no-cache');
     if (version && requested === version) {

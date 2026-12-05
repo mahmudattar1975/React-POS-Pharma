@@ -38,9 +38,13 @@ async function main(): Promise<void> {
   const authConfig = await loadAuthConfig();
 
   const app = express();
-  // Expose ETag so the browser catalogue sync can skip parsing an unchanged multi-MB response, and
+  // Expose ETag so the browser catalogue sync can skip parsing an unchanged multi-MB response, the
+  // version/count headers so it can verify that the rows it holds really match that version, and
   // cache the CORS preflight so the bearer-token calls do not pay for it on every request.
-  app.use(cors({ exposedHeaders: ['ETag', 'X-Catalogue-Version'], maxAge: 600 }));
+  app.use(cors({
+    exposedHeaders: ['ETag', 'X-Catalogue-Version', 'X-Catalogue-Count'],
+    maxAge: 600,
+  }));
   // The shared item catalogue is ~4.6 MB of JSON before compression. gzip brings it under ~600 KB,
   // which matters for branch terminals on anything slower than localhost.
   app.use(compression());

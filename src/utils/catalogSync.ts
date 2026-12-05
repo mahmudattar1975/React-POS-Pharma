@@ -1,8 +1,15 @@
 // One place that turns the shared SQL catalogue (GET /api/items) into offline-store rows and adopts
 // them. App.tsx runs this on boot; the Item Master "Sync from server" button runs it on demand, so a
 // row inserted or imported straight into dotnet_pos.dbo.items can appear without a full page reload.
-import { getSharedCatalog, type SharedCatalogItem } from '../api/catalogApi';
-import { useCatalogStore } from '../store/catalogStore';
+import {
+  getSharedCatalog,
+  readCatalogCount,
+  writeCatalogVersion,
+  type SharedCatalogItem,
+  type SharedCatalogOptions,
+} from '../api/catalogApi';
+import { CATALOG_STORE_NAME, useCatalogStore } from '../store/catalogStore';
+import { itemsPersistError } from './tenantStorage';
 import type { Item } from '../types/catalog';
 
 // The wire row carries the SQL identity plus the shared master fields; the offline store keeps
@@ -51,10 +58,28 @@ export function sharedCatalogRowsToItems(rows: SharedCatalogItem[]): Item[] {
 // number of rows the server sent; 0 means the server has an empty catalogue, which leaves the
 // local copy untouched rather than wiping it. `null` means the server's ETag matched the copy this
 // terminal already has, so nothing was downloaded, parsed, merged or rewritten.
-export async function syncSharedCatalog(signal?: AbortSignal): Promise<number | null> {
-  const { items, notModified } = await getSharedCatalog(signal);
-  if (notModified) return null;
-  if (items.length === 0) return 0;
-  useCatalogStore.getState().upsertImportedItems(sharedCatalogRowsToItems(items));
-  return items.length;
+export async function syncSharedCatalog(
+  signal?: AbortSignal,
+  options: SharedCatalogOptions = {},
+): Promise<number | null> {
+  let result = await getSharedCatalog(signal, options);
+  // A terminal can hold a version token whose rows never persisted (a quota failure during the
+  // multi-MB write). The count committed with the version makes one cheap 304 enough to prove the
+  // local copy is complete; when it is missing (a pre-fix terminal) or no longer matches the
+  // server, fetch the body once without ?v= instead of reporting "already up to date" forever.
+  if (result.notModified && !options.force) {
+    const committedCount = readCatalogCount();
+    if (result.total !== null && committedCount !== result.total) {
+      result = await getSharedCatalog(signal, { force: true });
+    }
+  }
+  if (result.notModified) return null;
+  if (result.items.length === 0) return 0;
+  useCatalogStore.getState().upsertImportedItems(sharedCatalogRowsToItems(result.items));
+  // Commit the version and its row count only once the rows are in storage. If the write hit the
+  // quota, leave the previous pair (or nothing) so the next boot refetches and the check above heals.
+  if (result.version && itemsPersistError(CATALOG_STORE_NAME) === null) {
+    writeCatalogVersion(result.version, result.total);
+  }
+  return result.items.length;
 }

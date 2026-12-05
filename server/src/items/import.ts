@@ -113,7 +113,10 @@ function optionalBoolean(value: unknown, label: string): boolean | undefined {
 function extraBarcodes(value: unknown, barcode: string, at: (label: string) => string): string[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) throw new Error(`${at('extra barcodes')} must be an array of codes.`);
-  if (value.length > 10) throw new Error(`${at('extra barcodes')} can contain at most 10 codes.`);
+  // The browser planner merges every row sharing an English name into one item's alias list
+  // with no cap (e.g. 60 nail-polish shades under one name), so the server guard must allow
+  // the same groups instead of rejecting a file the preview accepted.
+  if (value.length > 100) throw new Error(`${at('extra barcodes')} can contain at most 100 codes.`);
 
   const seen = new Set<string>([barcode.toLowerCase()]);
   const codes: string[] = [];

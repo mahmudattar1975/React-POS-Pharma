@@ -102,6 +102,16 @@ export function tenantJSONStorage<T>() {
   return createJSONStorage<T>(() => tenantStateStorage());
 }
 
+// The catalogue's version token must only advance after its rows are actually in storage. A quota
+// failure is swallowed so an unrelated sale still works, but the sync caller must see that the
+// multi-MB `items` slice did not land - otherwise the terminal would advertise a version it does
+// not hold and every future boot would answer 304 and stay on the incomplete copy.
+const itemsPersistFailures = new Map<string, string>();
+
+export function itemsPersistError(storeName: string): string | null {
+  return itemsPersistFailures.get(storeName) ?? null;
+}
+
 interface SliceCacheEntry {
   ref: unknown;
   json: string | undefined;
@@ -142,13 +152,20 @@ export function tenantPersistStorage<S>(): PersistStorage<S> {
     return typeof value === 'string' ? value : null;
   }
 
-  function write(key: string, value: string) {
+  function write(storeName: string, key: string, value: string): boolean {
     try {
       stateStorage.setItem(key, value);
+      // A successful items write clears an earlier failure: storage is caught up again.
+      if (key === `${storeName}:items`) itemsPersistFailures.delete(storeName);
+      return true;
     } catch (err) {
       // A quota failure must not make an unrelated stock or cart action throw. The in-memory store
       // stays authoritative for this tab; the next successful write catches storage up.
+      if (key === `${storeName}:items`) {
+        itemsPersistFailures.set(storeName, err instanceof Error ? err.message : String(err));
+      }
       console.warn(`[catalog] could not persist ${key}`, err);
+      return false;
     }
   }
 
@@ -183,8 +200,11 @@ export function tenantPersistStorage<S>(): PersistStorage<S> {
       const cachedItems = cache.get('items');
       if (!cachedItems || cachedItems.ref !== itemsRef) {
         const json = JSON.stringify(itemsRef ?? []);
-        write(`${name}:items`, json);
-        cache.set('items', { ref: itemsRef, json });
+        // Remember the slice only after it really landed, so a quota failure is retried by the next
+        // set instead of being recorded as persisted.
+        if (write(name, `${name}:items`, json)) {
+          cache.set('items', { ref: itemsRef, json });
+        }
       }
       const parts: string[] = [];
       for (const key of Object.keys(state)) {
@@ -199,6 +219,7 @@ export function tenantPersistStorage<S>(): PersistStorage<S> {
         parts.push(`${JSON.stringify(key)}:${entry.json}`);
       }
       write(
+        name,
         `${name}:rest`,
         `{"state":{${parts.join(',')}},"version":${JSON.stringify(value.version ?? 0)}}`,
       );
