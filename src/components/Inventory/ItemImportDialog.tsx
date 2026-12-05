@@ -7,8 +7,8 @@
 // file so a partly mapped sheet cannot slip through.
 import { useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
-  InputLabel, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
+  Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
+  FormControlLabel, InputLabel, MenuItem, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, Typography,
 } from '@mui/material';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -118,6 +118,8 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
   const [fileError, setFileError] = useState<string | undefined>();
   const [applyError, setApplyError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [fileLoading, setFileLoading] = useState(false);
+  const [showErrorsOnly, setShowErrorsOnly] = useState(false);
   const [result, setResult] = useState<ItemImportResult | null>(null);
 
   const plan = useMemo(
@@ -126,11 +128,12 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
   );
 
   function close() {
-    if (busy) return;
+    if (busy || fileLoading) return;
     setSheet(null);
     setColumns({});
     setFileError(undefined);
     setApplyError(undefined);
+    setShowErrorsOnly(false);
     setResult(null);
     onClose();
   }
@@ -139,6 +142,10 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
     setFileError(undefined);
     setApplyError(undefined);
     setResult(null);
+    setShowErrorsOnly(false);
+    setFileLoading(true);
+    // Yield so React can paint the loading indicator before the synchronous XLSX parse blocks.
+    await new Promise((resolve) => setTimeout(resolve, 30));
     try {
       const buffer = await file.arrayBuffer();
       const XLSX = await import('xlsx');
@@ -169,6 +176,8 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
       setSheet(null);
       setColumns({});
       setFileError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setFileLoading(false);
     }
   }
 
@@ -176,6 +185,29 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
     setFileError(undefined);
     try {
       await downloadItemImportSample();
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function downloadErrors() {
+    if (!plan || plan.errors === 0) return;
+    setFileError(undefined);
+    try {
+      const errorRows = plan.rows.filter((row) => row.status === 'error');
+      const XLSX = await import('xlsx');
+      const data = errorRows.map((row) => ({
+        Row: row.row,
+        Barcode: row.barcode || '',
+        'Name (English)': row.nameEn || '',
+        'Name (Arabic)': row.nameAr || '',
+        Error: row.note || '',
+      }));
+      const worksheet = XLSX.utils.json_to_sheet(data);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Errors');
+      const stamp = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(workbook, `item-import-errors-${stamp}.xlsx`);
     } catch (err) {
       setFileError(err instanceof Error ? err.message : String(err));
     }
@@ -197,7 +229,8 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
     }
   }
 
-  const canApply = !!plan && plan.errors === 0 && plan.apply.length > 0 && !busy;
+  const canApply = !!plan && plan.errors === 0 && plan.apply.length > 0 && !busy && !fileLoading;
+  const visibleRows = plan ? (showErrorsOnly && plan.errors > 0 ? plan.rows.filter((row) => row.status === 'error') : plan.rows) : [];
 
   return (
     <Dialog open={open} onClose={close} fullWidth maxWidth="md">
@@ -214,13 +247,14 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
             created.</T>
           </Typography>
 
-          <Stack direction="row" spacing={1} sx={{ alignSelf: 'flex-start', flexWrap: 'wrap' }}>
-            <Button component="label" variant="outlined" startIcon={<UploadFileIcon />}>
-              {sheet?.fileName || tr('Choose Excel / CSV file')}
+          <Stack direction="row" spacing={1} sx={{ alignSelf: 'flex-start', flexWrap: 'wrap', alignItems: 'center' }}>
+            <Button component="label" variant="outlined" startIcon={fileLoading ? <CircularProgress size={16} color="inherit" /> : <UploadFileIcon />} disabled={fileLoading || busy}>
+              {fileLoading ? tr('Reading file…') : (sheet?.fileName || tr('Choose Excel / CSV file'))}
               <input
                 type="file"
                 accept=".xlsx,.xls,.csv"
                 hidden
+                disabled={fileLoading || busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) void handleFile(file);
@@ -228,9 +262,18 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
                 }}
               />
             </Button>
-            <Button variant="text" startIcon={<DownloadIcon />} onClick={() => void handleSample()}>
+            <Button variant="text" startIcon={<DownloadIcon />} onClick={() => void handleSample()} disabled={fileLoading || busy}>
               <T>Excel sample</T>
             </Button>
+            {fileLoading && (
+              <Alert
+                severity="info"
+                icon={<CircularProgress size={18} color="inherit" />}
+                sx={{ py: 0, alignItems: 'center' }}
+              >
+                {tr('Reading the Excel file and checking rows. Please wait…')}
+              </Alert>
+            )}
           </Stack>
           <Typography variant="caption" color="text.secondary">
             <T>Download the sample to see the exact columns (barcode, Item No, names, sale price, cost price, VAT, category, unit, reorder level, batch/expiry tracking, controlled status, REGISTRATION_NO, vendor and manufacturer). Every imported item is Active; taxable is true only when VAT is 15%, otherwise false. A blank barcode is replaced by an Item No-based cosmetic code on apply, copied to GTIN; blank text fields become &quot;None&quot;. REGISTRATION_NO fills the Item Master Registration No / dbo.items.sfdaRegistrationNo field. The &quot;Field mapping&quot; sheet shows which Item Master field and SQL column each column fills. The first sheet is imported; delete its two example rows before using your own items.</T>
@@ -277,7 +320,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
 
               {plan && (
                 <>
-                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                     <Chip size="small" color="success" label={`${plan.create} ${tr('new')}`} />
                     <Chip size="small" color="primary" variant="outlined" label={`${plan.update} ${tr('updates')}`} />
                     <Chip
@@ -286,6 +329,25 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
                       variant={plan.errors > 0 ? 'filled' : 'outlined'}
                       label={`${plan.errors} ${tr('error(s)')}`}
                     />
+                    {plan.errors > 0 && (
+                      <FormControlLabel
+                        control={(
+                          <Checkbox
+                            size="small"
+                            checked={showErrorsOnly}
+                            onChange={(e) => setShowErrorsOnly(e.target.checked)}
+                            slotProps={{ input: { 'aria-label': tr('Show errors only') } }}
+                          />
+                        )}
+                        label={<Typography variant="body2">{tr('Show errors only')}</Typography>}
+                        sx={{ ml: 0.5 }}
+                      />
+                    )}
+                    {plan.errors > 0 && (
+                      <Button size="small" startIcon={<DownloadIcon />} onClick={() => void downloadErrors()} disabled={busy || fileLoading}>
+                        {tr('Download errors')}
+                      </Button>
+                    )}
                   </Stack>
 
                   {plan.errors > 0 && (
@@ -309,7 +371,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {plan.rows.map((row) => (
+                        {visibleRows.map((row) => (
                           <TableRow key={row.row} hover>
                             <TableCell>{row.row}</TableCell>
                             <TableCell>
