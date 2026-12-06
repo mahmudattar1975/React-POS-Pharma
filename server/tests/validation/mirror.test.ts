@@ -81,6 +81,35 @@ describe('sale mirror validation (SEC-04)', () => {
     expect(validateSaleInput(sale({ status: 'returned' }), 'Cashier').status).toBe('completed');
     expect(() => validateSaleInput(sale({ lines: [{ ...sale().lines[0], vatRate: 15 }] }), 'Cashier')).toThrow(/vatRate/i);
   });
+
+  it('stores the scanned GTIN only for batch-tracked lines', () => {
+    const tracked = (serials: unknown[], requiresBatchTracking = true) =>
+      sale({ lines: [{ ...sale().lines[0], qty: 2, requiresBatchTracking, serials }] });
+    const serial = (gtin: string, serialNo: string) => ({ gtin, serialNo, batchNo: 'B1', expiryDate: '2027-01-01' });
+
+    // One pack code on both units -> the line GTIN is unambiguous (GTIN-13 is padded to 14).
+    const same = validateSaleInput(tracked([serial('6281007320014', 'SN1'), serial('06281007320014', 'SN2')]), 'Cashier');
+    expect(same.lines[0].gtin).toBe('06281007320014');
+
+    // Two different pack codes on one line -> no single truthful GTIN.
+    expect(validateSaleInput(tracked([serial('6281007320014', 'SN1'), serial('6281007320021', 'SN2')]), 'Cashier').lines[0].gtin).toBeNull();
+
+    // The item master flag is off -> never store a GTIN.
+    expect(validateSaleInput(tracked([serial('6281007320014', 'SN1'), serial('6281007320014', 'SN2')], false), 'Cashier').lines[0].gtin).toBeNull();
+
+    // Tracked but sold by plain barcode (no scanned unit) -> nothing to store.
+    const plain = { ...sale().lines[0], requiresBatchTracking: true };
+    expect(validateSaleInput(sale({ lines: [plain] }), 'Cashier').lines[0].gtin).toBeNull();
+  });
+
+  it('rejects malformed or inconsistent scanned units', () => {
+    const line = (overrides: Record<string, unknown>) => ({ ...sale().lines[0], requiresBatchTracking: true, ...overrides });
+    expect(() => validateSaleInput(sale({ lines: [line({ serials: [{ gtin: '12', serialNo: 'SN1' }] })] }), 'Cashier')).toThrow(/gtin/i);
+    expect(() => validateSaleInput(sale({ lines: [line({ serials: [{ gtin: '6281007320014', serialNo: 'SN1' }] })] }), 'Cashier')).toThrow(/serials/i);
+    expect(() =>
+      validateSaleInput(sale({ lines: [line({ serials: [{ gtin: '6281007320014', serialNo: 'SN1' }, { gtin: '6281007320014', serialNo: 'SN1' }] })] }), 'Cashier'),
+    ).toThrow(/duplicate/i);
+  });
 });
 
 describe('return mirror validation (SEC-03)', () => {

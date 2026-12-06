@@ -148,6 +148,7 @@ salesRouter.post('/', async (req, res) => {
               totalInclVat: l.totalInclVat,
               returnedQty: l.returnedQty,
               controlledStatus: l.controlledStatus,
+              gtin: l.gtin,
             })),
           },
           payments: {

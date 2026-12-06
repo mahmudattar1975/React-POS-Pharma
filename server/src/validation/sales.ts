@@ -47,6 +47,9 @@ export interface ValidatedSaleLine {
   totalInclVat: number;
   returnedQty: number;
   controlledStatus?: string;
+  // The sold pack's GTIN, or null when the line has no scanned unit identity or is not a
+  // batch-tracked item. Never derived from the item master.
+  gtin: string | null;
 }
 
 export interface ValidatedSale {
@@ -95,6 +98,43 @@ function optionalMoney(value: unknown, name: string): number | undefined {
     : money(value, name);
 }
 
+interface ValidatedSerial {
+  gtin: string;
+  serialNo: string;
+}
+
+// One sold pack's identity, as frozen by the POS from its GS1 DataMatrix. Only the fields the SQL
+// mirror needs are validated here; RSD reporting itself stays in the browser outbox.
+function serialsOf(value: unknown, prefix: string, qty: number): ValidatedSerial[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 100) {
+    throw badRequest(`${prefix}.serials must be an array of at most 100 entries.`);
+  }
+  const serials = value.map((raw, index): ValidatedSerial => {
+    const s = object(raw);
+    const p = `${prefix}.serials[${index}]`;
+    const digits = typeof s.gtin === 'string' ? s.gtin.replace(/\D/g, '') : '';
+    if (digits.length < 8 || digits.length > 14) {
+      throw badRequest(`${p}.gtin must be 8 to 14 digits.`);
+    }
+    const serialNo = text(s.serialNo, `${p}.serialNo`, 20);
+    if (serialNo.length < 2) throw badRequest(`${p}.serialNo must be 2 to 20 characters.`);
+    return { gtin: digits.padStart(14, '0'), serialNo };
+  });
+  // The POS keeps qty equal to the number of scanned packs; a mismatch means the payload is not
+  // the sale that was actually made.
+  if (serials.length > 0 && serials.length !== qty) {
+    throw badRequest(`${prefix}.serials must match the sold quantity.`);
+  }
+  const seen = new Set<string>();
+  for (const s of serials) {
+    const key = `${s.gtin}\u0000${s.serialNo}`;
+    if (seen.has(key)) throw badRequest(`${prefix}.serials contains a duplicate unit.`);
+    seen.add(key);
+  }
+  return serials;
+}
+
 export function validateSaleInput(body: unknown, authenticatedCashier: string): ValidatedSale {
   const b = object(body);
   const id = text(b.id, 'id');
@@ -134,6 +174,17 @@ export function validateSaleInput(body: unknown, authenticatedCashier: string): 
       ? oneOf(l.manualDiscountType, `${prefix}.manualDiscountType`, DISCOUNT_TYPES)
       : undefined;
 
+    const requiresBatchTracking = l.requiresBatchTracking;
+    if (requiresBatchTracking !== undefined && typeof requiresBatchTracking !== 'boolean') {
+      throw badRequest(`${prefix}.requiresBatchTracking must be a boolean.`);
+    }
+    const serials = serialsOf(l.serials, prefix, qty);
+    const serialGtins = new Set(serials.map((s) => s.gtin));
+    // One sale line can hold several packs. A single line-level GTIN is only truthful when every
+    // pack on it is the same code; otherwise it stays NULL instead of naming the wrong unit. A
+    // tracked item sold by plain barcode has no scanned GTIN, and a non-tracked line never gets one.
+    const gtin = requiresBatchTracking === true && serialGtins.size === 1 ? [...serialGtins][0] : null;
+
     return {
       id: text(l.id, `${prefix}.id`),
       itemId: text(l.itemId, `${prefix}.itemId`),
@@ -154,6 +205,7 @@ export function validateSaleInput(body: unknown, authenticatedCashier: string): 
       totalInclVat,
       returnedQty: integer(l.returnedQty ?? 0, `${prefix}.returnedQty`, 0, 1_000_000),
       controlledStatus: l.controlledStatus ? text(l.controlledStatus, `${prefix}.controlledStatus`) : undefined,
+      gtin,
     };
   });
 

@@ -97,6 +97,10 @@ model SaleLine {
   totalInclVat     Decimal @db.Decimal(12, 3)
   returnedQty      Int     @default(0)
   controlledStatus String? @db.NVarChar(100)
+  // GTIN of the sold pack, captured from the GS1 DataMatrix and frozen at sale time. Only set for
+  // batch-tracked items when every scanned unit on the line shares one GTIN; NULL otherwise. RSD
+  // uploads must use this, never items.gtin: one item can carry many pack GTINs.
+  gtin             String? @db.NVarChar(14)
 
   // ---- Incentive / profit bonus (Phase A) -------------------------------------------
   incentiveType   String? @db.NVarChar(100)
