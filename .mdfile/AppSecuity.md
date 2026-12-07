@@ -1024,9 +1024,10 @@ migrated nor staging-verified; they remain deployment blockers, not claimed as p
 - The external dotnet-pos ledger (`cashier`, `commission_item`, `pos`, `pos_item`) now has a staged
   Prisma schema, unapplied DDL and tenant-scoped `/api/incentives` code with 8 passing regression
   tests. The columns are **not live**, so the ledger must not be considered isolated until the DDL is
-  applied and staging-verified. `dbo.item` remains a deliberately global catalogue by owner decision.
-  Local read-only preflight found duplicate `pos.InvoiceNo` and `pos_item (PosId, ItemId)` groups, so
-  UNIQUE constraints are deferred; see `.mdfile/SEC07-Residual-Isolation-Design.md`.
+  applied and staging-verified. `dbo.item` has been removed: barcodes now key the commission ledger
+  (`commission_item.Barcode`/`ItemName`, `pos_item.Barcode`), so there is one item master, `dbo.items`.
+  Local read-only preflight found duplicate `pos.InvoiceNo` groups, so UNIQUE constraints are
+  deferred; see `.mdfile/SEC07-Residual-Isolation-Design.md`.
 - ZATCA/Wasfaty/RSD settings, claim/callback ledgers, invoice archives and frontend business stores
   now have local tenant-scoped implementations: default `server/data/<companyId>/...` paths with
   tagged records, one-time `cc-co-001` legacy adoption, composite idempotency, per-tenant ZATCA

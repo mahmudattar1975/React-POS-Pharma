@@ -244,7 +244,7 @@ export default function POSPage() {
   function applyScanResult(result: ScanResult) {
     if (result.type === 'not-found') notify('Item not found for that barcode.', 'warning');
     else if (result.type === 'out-of-stock') {
-      // Stock at the other pharmacies is read from the shared PharmaDB, so local catalogue items
+      // Stock at the other pharmacies is read from the shared app database, so local catalogue items
       // can be checked too - not just ERP-sourced ones.
       notify(
         `${result.item.nameEn} has no stock in any batch.`,

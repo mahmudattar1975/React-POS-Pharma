@@ -5,10 +5,10 @@ Decision: **DO NOT approve production until the ledger and JSON/file stores belo
 
 ## Implementation progress (2026-11-28, local only)
 
-- dotnet-pos Prisma client schema and staged (unapplied) DDL now include `CompanyId`/`BranchId` on `cashier`, `commission_item`, `pos` and `pos_item`; `dbo.item` remains globally shared by owner decision.
+- dotnet-pos Prisma client schema and staged (unapplied) DDL now include `CompanyId`/`BranchId` on `cashier`, `commission_item`, `pos` and `pos_item`; `dbo.item` was removed on 2026-12-07 and both ledger tables now key items by `Barcode` (`commission_item` also snapshots `ItemName`), leaving `dbo.items` as the single item master.
 - `/api/incentives` is tenant-scoped in code with 8 passing regression tests in `server/tests/incentives/tenantScope.test.ts`.
 - Frontend business stores are namespaced by the JWT company claim via `src/utils/tenantStorage.ts`; legacy untagged keys are adopted once for `cc-co-001` only. 31 targeted frontend tests pass and `npx tsc -b` is clean.
-- Local/dev read-only preflight of `dotnet_pos` found **3 duplicate `pos.InvoiceNo` groups** and **2 duplicate `pos_item (PosId, ItemId)` groups**; unique constraints are therefore deferred in the staged DDL. This was a localhost database check, **not staging validation**.
+- Local/dev read-only preflight of `dotnet_pos` found **3 duplicate `pos.InvoiceNo` groups** and **2 duplicate `pos_item (PosId, ItemId)` groups** before the barcode migration; unique constraints are therefore deferred in the staged DDL. This was a localhost database check, **not staging validation**.
 - Server-side JSON/file stores and their routes are now tenant-scoped locally: `server/data/<companyId>/<filename>` by default, with branch-scoped ZATCA state, one-time `cc-co-001` legacy adoption, fail-closed mixed/unknown tags, and composite idempotency (`companyId+branchId+invoiceNo`, `companyId+saleId`, `companyId+kind+GTIN+serialNo`). 9 targeted files / 58 tests and the full 18-file / 134-test server suite pass; `npx tsc -b` is clean. No migration has been applied and no deployment/push/commit has been performed.
 - Final integrated verification: root `npm test` **666 passed / 62 files**; root `npm run build` pass; `npm run lint` pass with pre-existing warnings only; server `npm run build` clean; both Prisma schemas validate; both staged SQL files parse with `SET PARSEONLY ON` **exit 0**. Staging validation remains outstanding.
 
@@ -51,17 +51,17 @@ No migration SQL exists for this schema in `server/prisma/migrations`; changes r
 | Table | PK | Contains | Current tenant fields | Isolation decision |
 |---|---|---|---|---|
 | `dbo.cashier` | `Id` | Cashier identity/login | none; lookups by global `Username` / `FullName` | Add `CompanyId`; preferably `BranchId`. Resolve from verified claim, not client name alone. |
-| `dbo.item` | `Id` | Legacy barcode/commission catalogue | none | Keep global only with explicit owner decision. If company-owned, add `CompanyId` and make `Code` unique per company. |
-| `dbo.commission_item` | `Id` | Incentive/commission rules | none; duplicate guard by global `ItemId` | Add `CompanyId`; possibly `BranchId`. Financial config — must isolate. |
+| `dbo.item` | `Id` | **Removed 2026-12-07.** Legacy barcode/commission catalogue. | none | Do not recreate. `dbo.items` is the single master; ledger rows key by `Barcode`. |
+| `dbo.commission_item` | `Id` | Incentive/commission rules | none; duplicate guard by global `Barcode` | Add `CompanyId`; possibly `BranchId`. Financial config — must isolate. |
 | `dbo.pos` | `Id` | Sale header, totals, shift, cashier | none | Add `CompanyId` + `BranchId`. Critical financial ledger. |
-| `dbo.pos_item` | `Id` | Sale lines, returned qty, commission grant/clawback | none | Add `CompanyId` + `BranchId` and tenant predicates on every `Id` / `(posId,itemId)` lookup. |
+| `dbo.pos_item` | `Id` | Sale lines, returned qty, commission grant/clawback | none | Add `CompanyId` + `BranchId` and tenant predicates on every `Id` / `(posId, barcode)` lookup. |
 
 Local PharmaDB legacy tables `incentive_items` / `incentive_records` still exist in `server/prisma/schema.prisma` with `branchNo` but no `companyId`. `/api/incentives` no longer uses them; they must not be reactivated without the same company-scope treatment.
 
 ### 1.2 Current dotnet-pos call sites
 
 - `server/src/routes/incentives.ts`
-  - `item` lookups: `:84-86`, `:169`, `:216`, `:433`, `:467`
+  - barcode lookups against the app item master (`prisma.item`) for display-name snapshots: `:84-90`
   - `commission_item` reads/writes: `:123-127`, `:142-146`, `:176`, `:184-194`, `:209`, `:242-246`, `:260`, `:476`
   - `cashier` global name lookup: `:303`
   - `pos` resolver/fallback create: `:293-322`, `:430`
@@ -119,7 +119,7 @@ Branch helpers: `src/utils/branchScope.ts:13-47`; legacy `cc-br-001` and `shared
 ### Must be company-scoped
 
 - `dbo.cashier`, `dbo.commission_item`, `dbo.pos`, `dbo.pos_item`.
-- `dbo.item` if the catalogue is company-owned. If genuinely global, document it as shared master data and still scope all writing/admin paths by role.
+- `dbo.items` remains the app-wide master catalogue; still scope all writing/admin paths by role.
 - Legacy `incentive_items` / `incentive_records` if ever used.
 - ZATCA invoice archive rows.
 - Wasfaty dispenses and claims.
@@ -148,9 +148,9 @@ Branch helpers: `src/utils/branchScope.ts:13-47`; legacy `cc-br-001` and `shared
 ### Phase 0 — read-only preflight (requires approval)
 
 1. Confirm live `dotnet_pos` tables/columns and absence/presence of branch/store master.
-2. Count duplicate `Username`, `ItemId`, `InvoiceNo` and `(posId,itemId)` rows.
+2. Count duplicate `Username`, `Barcode`, `InvoiceNo` and `(posId, barcode)` rows.
 3. Inspect JSON schemas/versions and whether legacy files contain mixed tenants.
-4. Decide `dbo.item` ownership: global catalogue or company-owned.
+4. Confirm `dbo.item` has been removed and every ledger row has a non-blank `Barcode`.
 
 No `DATABASE_URL` value will be printed. No data changed.
 
@@ -222,9 +222,9 @@ Examples:
 
 - `findUnique({ id })` → `findFirst({ id, companyId, branchId })`.
 - `findFirst({ invoiceNo })` → `findFirst({ invoiceNo, companyId, branchId })`.
-- `findFirst({ posId, itemId })` → include `companyId` and validate parent `pos`.
+- `findFirst({ posId, barcode })` → include `companyId` and validate parent `pos`.
 - Commission reports/joins include `companyId` (+ optional `branchId`).
-- `items.ts` import duplicate guard uses `(companyId, code)` if `dbo.item` becomes company-owned.
+- `items.ts` import writes only `dbo.items`; there is no second master to keep in sync.
 
 ### Phase 5 — add constraints after duplicate preflight
 
@@ -250,8 +250,8 @@ ALTER TABLE dbo.pos_item ADD CONSTRAINT [FK_pos_item_pos_tenant]
 CREATE UNIQUE INDEX [UX_cashier_company_username]
     ON dbo.cashier([CompanyId], [Username]) WHERE [IsActive] = 1;
 
-CREATE UNIQUE INDEX [UX_commission_item_company_item]
-    ON dbo.commission_item([CompanyId], [ItemId]) WHERE [IsActive] = 1;
+CREATE UNIQUE INDEX [UX_commission_item_company_barcode]
+    ON dbo.commission_item([CompanyId], [Barcode]) WHERE [IsActive] = 1;
 
 CREATE UNIQUE INDEX [UX_pos_company_branch_invoice]
     ON dbo.pos([CompanyId], [BranchId], [InvoiceNo]);
@@ -260,13 +260,13 @@ CREATE INDEX [IX_pos_company_branch_date]
     ON dbo.pos([CompanyId], [BranchId], [SaleDate] DESC, [Id]);
 
 CREATE INDEX [IX_pos_item_company_pos_item]
-    ON dbo.pos_item([CompanyId], [PosId], [ItemId]);
+    ON dbo.pos_item([CompanyId], [PosId], [Barcode]);
 
 CREATE INDEX [IX_pos_item_company_item]
-    ON dbo.pos_item([CompanyId], [ItemId]);
+    ON dbo.pos_item([CompanyId], [Barcode]);
 ```
 
-If `dbo.item` becomes company-owned, replace global `Code` uniqueness with `(CompanyId, Code)` and add the corresponding tenant FK.
+`dbo.item` no longer exists; do not add a tenant FK for it. Barcode uniqueness is deliberately not enforced across ledger rows because one barcode may appear on many sale lines.
 
 ### Phase 6 — JSON/file migration
 

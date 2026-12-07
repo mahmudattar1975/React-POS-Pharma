@@ -1,7 +1,8 @@
 // Originally scoped to sales/invoices/returns only (see server/README.md) - Item/Batch/Offer were
 // added afterward as a TEST catalog (see prisma/seed.ts): a mix of this app's existing fictional
 // seed data (src/utils/seedData.ts) and a real snapshot copied once from XPH, so the app can be
-// exercised against PharmaDB alone without a live ERP connection. The live, read-only XPH
+// exercised against the app database (`dotnet_pos` locally) alone without a live ERP connection.
+// The live, read-only XPH
 // integration (server/src/erp/) still exists separately and is unaffected - this is not a
 // replacement for it, and NOT the legacy ftotsalf_ph/ftrnsalf_ph tables (see erp/README.md's
 // "Multi-branch" section for why those weren't used: incomplete scaffolding, no stock decrement, no
@@ -159,7 +160,7 @@ model ReturnLine {
   @@map("return_lines")
 }
 
-// The shared branch master: ONE list in PharmaDB, editable from Settings > Branches on any
+// The shared branch master: ONE list in the app database (`dotnet_pos`), editable from Settings > Branches on any
 // terminal. A terminal's OWN branch is selected by server/config/branch.json (gitignored) - never
 // by this table alone, so a cashier cannot accidentally post a sale to another pharmacy.
 // Deactivate instead of deleting: invoice prefixes and history still reference the code.

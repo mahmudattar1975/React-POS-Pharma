@@ -1,7 +1,10 @@
 -- Run this ONCE against your SQL Server instance (the same one that hosts XPH), using an account
--- with rights to create databases (e.g. sysadmin or dbcreator). This creates a brand-new, EMPTY
--- database, completely separate from XPH's own tables - Prisma will create this app's own tables
--- inside it afterward (see server/prisma/schema.prisma + the migration step in server/README.md).
+-- with rights to create databases (e.g. sysadmin or dbcreator). On this machine the app shares the
+-- existing `dotnet_pos` database with the .NET POS (separate tables), and that database is normally
+-- created by the .NET app - so this script is a no-op there. Use it on a fresh SQL Server, or for a
+-- separate app database in staging/production (change the name below, e.g. to PharmaDB, and point
+-- DATABASE_URL at it). Prisma will create this app's own tables inside it afterward (see
+-- server/prisma/schema.prisma + the migration step in server/README.md).
 --
 -- Collation: Arabic_CI_AS (case-insensitive, accent-sensitive) - every text column Prisma
 -- generates for this schema is NVARCHAR (confirmed via `npx prisma migrate diff --from-empty
@@ -14,8 +17,8 @@
 -- Usage (sqlcmd): sqlcmd -S <host>[,<port>] -U <admin_user> -P <admin_password> -i create-database.sql
 -- Or set "Collation" to Arabic_CI_AS in SSMS/Azure Data Studio's New Database dialog instead.
 
-IF DB_ID('PharmaDB') IS NULL
+IF DB_ID('dotnet_pos') IS NULL
 BEGIN
-    CREATE DATABASE PharmaDB COLLATE Arabic_CI_AS;
+    CREATE DATABASE dotnet_pos COLLATE Arabic_CI_AS;
 END
 GO

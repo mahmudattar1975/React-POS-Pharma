@@ -65,12 +65,12 @@ pos_item |
 
 duplicate_check | duplicate_group_count
 cashier.Username |
-commission_item.ItemId |
+commission_item.Barcode |
 pos.InvoiceNo |
-pos_item(PosId,ItemId) |
+pos_item(PosId,Barcode) |
 ```
 
-Expected before DDL: `CompanyId = absent`, `BranchId = absent`, `item_table = present`.
+Expected before DDL: `CompanyId = absent`, `BranchId = absent`. `item_table` is expected `absent` once the `20261207120000_remove_legacy_item_master` script is applied; it must be backfilled and verified first.
 If a branch/store master already exists, do not create `dbo.company_branch`; map to it instead.
 
 ---

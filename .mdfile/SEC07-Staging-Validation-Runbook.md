@@ -68,9 +68,9 @@ Expected checks:
 2. `dotnet_pos`: the five known tables exist; `CompanyId`/`BranchId` are absent before DDL.
 3. Duplicate groups:
    - `dbo.cashier.Username`
-   - `dbo.commission_item.ItemId`
+   - `dbo.commission_item.Barcode`
    - `dbo.pos.InvoiceNo`
-   - `dbo.pos_item (PosId, ItemId)`
+   - `dbo.pos_item (PosId, Barcode)`
 4. Confirm whether a branch/store master already exists. Do not create
    `dbo.company_branch` if an authoritative table exists; map to it instead.
 5. JSON files: list schema versions and company tags only. Never print file contents containing PHI.
@@ -96,18 +96,32 @@ Verify columns and composite indexes afterwards.
 
 ### 2.2 dotnet_pos external ledger
 
-Staged DDL:
+Staged DDL (apply in this order):
 
 ```text
 server/prisma/dotnet-pos-migrations/20261128140000_add_company_scope/migration.sql
+server/prisma/dotnet-pos-migrations/20261207120000_remove_legacy_item_master/migration.sql
 ```
 
-Apply only after the staging duplicate preflight. This file:
+Apply only after the staging duplicate preflight. The first file:
 
 - creates `dbo.company` and `dbo.company_branch` if absent;
 - adds `CompanyId`/`BranchId` with legacy defaults;
 - adds tenant foreign keys and non-unique lookup indexes;
 - **leaves UNIQUE constraints commented out** until duplicates are reviewed.
+
+The second file removes `dbo.item` and must run in the same window as the new .NET build:
+
+- adds `Barcode` to `pos_item` and `Barcode`/`ItemName` to `commission_item`;
+- backfills from `dbo.item.Code`/`Name`;
+- THROWs (and rolls back) if any ledger row would keep a blank/NULL barcode;
+- only then drops the `ItemId` FKs/indexes/columns and `dbo.item`, and tightens `Barcode` to NOT NULL.
+
+The matching EF migration is `dotnet-pos/Migrations/20261207111413_RemoveLegacyItemMaster`.
+Deploy the new .NET binary with this DDL; an old binary still queries `dbo.item` and will fail.
+Apply **exactly one** path: normally the EF migration (`dotnet ef database update`) because the
+.NET app owns this schema. The raw SQL above is the reviewed, idempotent equivalent for a DBA who
+does not use the EF tool; do not apply both.
 
 Do not delete or rewrite business rows to make unique constraints pass.
 

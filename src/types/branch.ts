@@ -1,4 +1,4 @@
-// A pharmacy branch. The list is shared in PharmaDB and edited from Settings > Branches; which
+// A pharmacy branch. The list is shared in the app database and edited from Settings > Branches; which
 // branch a terminal IS comes from that PC's server/config/branch.json, exposed by /api/context.
 export interface Branch {
   id: string;

@@ -56,7 +56,7 @@ export function updateBranch(id: string, input: BranchInput): Promise<Branch> {
   return request(`/api/branches/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) });
 }
 
-// Stock from the shared PharmaDB, NOT the ERP - so it works for local catalogue items too.
+// Stock from the shared app database, NOT the ERP - so it works for local catalogue items too.
 export function getOtherBranchStock(itemId: string): Promise<BranchStock[]> {
   return request(`/api/stock/other-branches?itemId=${encodeURIComponent(itemId)}`);
 }

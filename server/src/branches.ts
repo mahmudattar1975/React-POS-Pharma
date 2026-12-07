@@ -1,4 +1,4 @@
-// Shared branch master. The authoritative list is the [dbo].[branches] table in PharmaDB, edited
+// Shared branch master. The authoritative list is the [dbo].[branches] table in the app database, edited
 // from Settings > Branches. This copy is the OFFLINE FALLBACK: a pharmacy with no network must
 // still be able to open the till, stamp a sale with its branch code and keep selling locally.
 // It is also the seed list used by the migration when a database is first created.

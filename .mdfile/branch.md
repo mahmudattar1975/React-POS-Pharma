@@ -8,7 +8,7 @@
 
 ## 1. الفكرة العامة
 
-- قاعدة بيانات واحدة مشتركة بين كل الصيدليات. فعلياً على هذا الجهاز هي `dotnet_pos` على `Mahmoud-PC` (وثيقة `docs/multi-branch-setup.md` تسمّيها `PharmaDB` كاسم منطقي).
+- قاعدة بيانات واحدة مشتركة بين كل الصيدليات. فعلياً على هذا الجهاز هي `dotnet_pos` على `Mahmoud-PC` (نفس الاسم المستخدم في `docs/multi-branch-setup.md`).
 - جدول `branches` هو الـ master المشترك، يُدار من **Settings → Branches**.
 - **كل PC يثبّت فرعه** في ملف `server/config/branch.json` (gitignored). لا توجد قائمة منسدلة في شاشة البيع، حتى لا يحوّل الكاشير مبيعاته لفرع آخر بالخطأ.
 - الكتالوج مشترك، لكن **المخزون مملوك لكل فرع** (`batches.branchId`). نفس الصنف/رقم الدفعة يمكن أن exists في أكثر من فرع بكميات مختلفة.
@@ -220,7 +220,7 @@ Terminal branch: br-ph001 (from config/branch.json)
 | `GET /api/context` | فرع هذا الجهاز + القائمة + حالة الضبط |
 | `GET /api/stock/other-branches?itemId=` | كميات نفس الصنف في الفروع الأخرى |
 | `GET /api/items` | نسخة الكتالوج المشتركة (أصناف فقط، بلا دفعات/مخزون) |
-| `POST /api/items/import` | استيراد أصناف Excel إلى `dbo.items` و`dbo.item` معاً |
+| `POST /api/items/import` | استيراد أصناف Excel إلى `dbo.items` (الـ master الوحيد) |
 
 ---
 
@@ -246,7 +246,7 @@ GET /api/branches  → source: database, الفروع: DAM,JED,MKK,PH001,RIY
 GET /api/context   → br-ph001 / PH001 / Configured: True
 POST فرع تجريبي ZZTEST → 201، ثم حُذف (CREATE OK)
 GET /api/items → صنف الـ seed فقط (بلا دفعات)
-POST /api/items/import بصف TMP-IMPORT-CHECK-001 → created 1 في dbo.items وcreated 1 في dbo.item، ثم حُذف الصف من الجدولين (SMOKE OK)
+POST /api/items/import بصف TMP-IMPORT-CHECK-001 → created 1 في dbo.items، ثم حُذف الصف (SMOKE OK)
 GET /api/rsd/status → mode=mock, environment=test (بإعدادات process-local، ملف .env لم يُلمس)
 ```
 
@@ -254,7 +254,7 @@ GET /api/rsd/status → mode=mock, environment=test (بإعدادات process-lo
 
 ## 9. قيود ومتابعة
 
-- `docs/multi-branch-setup.md` ما زال يذكر اسم `PharmaDB`؛ التنفيذ الفعلي على هذا الجهاز داخل `dotnet_pos`.
+- تم توحيد اسم قاعدة البيانات على `dotnet_pos` في الوثائق و`.env.example`؛ التنفيذ الفعلي على هذا الجهاز داخل `dotnet_pos`.
 - بيانات ZATCA / RSD / Wasfaty ما زالت عامة (ليست لكل فرع). حقول VAT/CR/GLN محفوطة في `branches` للاستخدام المستقبلي.
 - فواتير الشراء تبقى في `localStorage` لكل جهاز؛ المبيعات/المرتجعات/المخزون فقط تُنسخ إلى SQL.
 - `server/config/branch.json` و`server/.env` gitignored — لا يظهران في `git status`.
@@ -309,12 +309,13 @@ GET /api/rsd/status → mode=mock, environment=test (بإعدادات process-lo
 
 ## 11. استيراد الأصناف من Excel
 
-المطلوب كان شاشة تستورد ملف الإكسل الخاص بصاحب الصيدلية وتكتب **صفّ master فقط** في جدولين:
+المطلوب كان شاشة تستورد ملف الإكسل الخاص بصاحب الصيدلية وتكتب **صفّ master فقط** في جدول واحد:
 
 | الجدول | الاستخدام |
 |---|---|
-| `dotnet_pos.dbo.items` | كتالوج التطبيق الذي يستخدمه الـ POS والمخزون |
-| `dotnet_pos.dbo.item` | master القديم الخاص بتطبيق .NET وحساب العمولات |
+| `dotnet_pos.dbo.items` | الـ master الوحيد للكتالوج الذي يستخدمه الـ POS والمخزون |
+
+> أُزيل جدول `dbo.item` القديم في 2026-12-07. حساب العمولات في تطبيق .NET أصبح يعتمد على `Barcode` مباشرةً (`commission_item.Barcode` و`pos_item.Barcode`)، فلم يبقَ master ثانٍ يجب مزامنته.
 
 ### الشاشة
 
@@ -327,10 +328,10 @@ GET /api/rsd/status → mode=mock, environment=test (بإعدادات process-lo
 
 ### الكتابة في SQL
 
-- `POST /api/items/import` يعيد التحقق من كل الصفوف قبل أي كتابة، ثم يعمل upsert بالباركود في الجدولين. إعادة استيراد نفس الملف تعدّل الصفوف نفسها ولا تنشئ نسخاً.
+- `POST /api/items/import` يعيد التحقق من كل الصفوف قبل أي كتابة، ثم يعمل upsert بالباركود في `dbo.items` فقط. إعادة استيراد نفس الملف تعدّل الصفوف نفسها ولا تنشئ نسخاً.
 - الصف الموجود يحتفظ بـ `id`/`itemNo` المحلي، فتبقى الدفعات والعروض والمستندات المرتبطة به سليمة. الصنف الجديد يحصل على معرّف SQL ثابت.
-- `dbo.item.Id` عمود `IDENTITY`، لذلك الإدراج يتم بـ `INSERT ... OUTPUT INSERTED.Id` عبر SQL خام؛ توليد Prisma القديم فشل بسبب `EPERM` عند استبدال ملف محرك الاستعلام، وهذا لا يؤثر على الاستيراد.
-- الجدولان ليسا في معاملة واحدة؛ تُنشأ لقطة لكل صف قبل تعديله، وإذا فشل أي طرف تُعاد كل التعديلات بترتيب عكسي ويُعرض صراحةً أي فشل في الاسترجاع.
+- لم يبقَ جدول `dbo.item`: لا يوجد إدراج خام بـ `OUTPUT INSERTED.Id` ولا كتابة في جدولين، والاستيراد كله يتم داخل `dbo.items` مع لقطة/استرجاع عند الفشل.
+- لم تعد هناك حاجة لمعاملة موزعة بين جدولين؛ الكتابة الواحدة في `dbo.items` تُنشئ لقطة لكل صف قبل تعديله، وإذا فشل أي صف تُعاد كل التعديلات بترتيب عكسي ويُعرض صراحةً أي فشل في الاسترجاع.
 
 ### هل الصنف يظهر في كل الفروع؟
 
@@ -371,7 +372,7 @@ GET /api/rsd/status → mode=mock, environment=test (بإعدادات process-lo
 - **`categoryId` هو المصدر الأساسي للربط.** `items.category` يبقى نصاً حراً لأسباب التوافق: قواعد مراكز التكلفة، ختم الفئة على سطر البيع، والتقارير ومستورد XPH تقرأ هذا النص منذ سنوات.
 - عند اختيار فئة (من شاشة Item Master أو من Excel) يُكتب `CategoryID` في `items.categoryId`، ويُكتب `CategoryNameEn` تلقائياً في `items.category`. لا يُكتب اسم الفئة مباشرةً من الملف عند وجود رابط.
 - الأصناف القديمة أو أصناف XPH التي بلا `categoryId` تحتفظ بنصها الحر كما هو؛ يمكن ربطها لاحقاً من القائمة إذا طابق اسمها إحدى الفئات.
-- جدول `.NET` القديم `dbo.item` **لم يُلمس**: لا يوجد فيه عمود فئة في المخطط المعروف، ولم نضف أعمدة غير مؤكدة إليه.
+- جدول `.NET` القديم `dbo.item` **أُزيل بالكامل** في 2026-12-07 مع backfill لأعمدة `Barcode` و`ItemName`، فلا يوجد master ثانٍ للفئات أو لأي حقل آخر.
 
 ### Excel
 

@@ -21,7 +21,7 @@ interface Props {
   onClose: () => void;
 }
 
-// Reads OUR shared PharmaDB, not the read-only ERP, so it works for every catalogue item - local
+// Reads OUR shared app database, not the read-only ERP, so it works for every catalogue item - local
 // seed items included. A server failure is advisory: the cashier simply cannot check right now.
 export default function OtherBranchStockDialog({ open, item, onClose }: Props) {
   const tr = useT();

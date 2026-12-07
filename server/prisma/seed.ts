@@ -1,5 +1,5 @@
 // Run via `npx prisma db seed` (configured in package.json's "prisma.seed"). Builds a TEST catalog
-// in PharmaDB - see prisma/schema.prisma's comment on Item/Batch/Offer for why this exists: so the
+// in the app database - see prisma/schema.prisma's comment on Item/Batch/Offer for why this exists: so the
 // app can be exercised against real-shaped data without needing a live ERP connection every time.
 // Idempotent (every write is an upsert keyed by a deterministic id) - safe to re-run.
 import { prisma } from '../src/db/prisma.js';

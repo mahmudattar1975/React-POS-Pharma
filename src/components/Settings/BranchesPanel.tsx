@@ -84,7 +84,7 @@ export default function BranchesPanel() {
       const result = await getBranches();
       setBranches(result.branches);
       setSource(result.source);
-      setLoadError(result.source === 'fallback' ? 'Branch list came from the offline fallback; changes cannot be saved until PharmaDB is reachable.' : null);
+      setLoadError(result.source === 'fallback' ? 'Branch list came from the offline fallback; changes cannot be saved until the database is reachable.' : null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {

@@ -92,28 +92,32 @@ connection to XPH, and **not** the legacy `ftotsalf_ph`/`ftrnsalf_ph` tables (se
 incomplete scaffolding, no real stock decrement, no safe invoice numbering).
 
 One-time setup:
-1. Run `prisma/create-database.sql` once against your SQL Server (the same instance that hosts
-   XPH), using an account with rights to create databases.
-2. Add a real `DATABASE_URL` to `.env` pointing at that new, empty database (see `.env.example`
-   for the format).
-3. `npm run db:migrate` - creates this app's own tables (`prisma/schema.prisma`, a field-for-field
-   mirror of `src/types/sales.ts`) inside it. Re-run this after any future schema change.
+1. On this machine the app shares the existing `dotnet_pos` database with the .NET POS (separate
+   tables). `prisma/create-database.sql` is only needed on a fresh SQL Server, or when you choose a
+   dedicated app database (e.g. `PharmaDB`) for staging/production.
+2. Point `DATABASE_URL` in `.env` at that database (`database=dotnet_pos` locally; see
+   `.env.example` for the format). In the cloud, `DATABASE_URL` points at `PharmaDB` and
+   `DOTNET_POS_DATABASE_URL` at `dotnet_pos` - see `docs/cloud-deployment.md`.
+3. `npm run db:migrate` - creates/updates this app's own tables (`prisma/schema.prisma`, a
+   field-for-field mirror of `src/types/sales.ts`) inside it. Re-run this after any future schema
+   change.
 
 Until that's done, `/api/sales` and `/api/sales/returns` just fail with a 502 - confirmed live: the
 server still starts and serves everything else normally, and a sale still completes and prints a
 receipt with no `DATABASE_URL` set at all (the failure is caught and only logged, never surfaced to
 the cashier).
 
-Confirmed live end-to-end (2026-10-02): created `PharmaDB` (collation `Arabic_CI_AS` - every text
-column here is `NVARCHAR`, confirmed via `npx prisma migrate diff --from-empty --to-schema-datamodel
-prisma/schema.prisma --script`, so this only affects sort/compare order, not whether Arabic text
-stores correctly) on the same named-instance SQL Server that hosts XPH (`HOST\InstanceName` works
-directly in Prisma's connection string - no `instanceName=` param needed). Migration applied, and a
-real POST to `/api/sales` was confirmed to actually land a row in the table, not just return `200`.
+Confirmed live end-to-end (2026-10-02): created the app tables in `dotnet_pos` (collation
+`Arabic_CI_AS` - every text column here is `NVARCHAR`, confirmed via `npx prisma migrate diff
+--from-empty --to-schema-datamodel prisma/schema.prisma --script`, so this only affects sort/compare
+order, not whether Arabic text stores correctly) on the same named-instance SQL Server that hosts
+XPH (`HOST\InstanceName` works directly in Prisma's connection string - no `instanceName=` param
+needed). Migration applied, and a real POST to `/api/sales` was confirmed to actually land a row in
+the table, not just return `200`.
 
 ### Test catalog (Item/Batch/Offer) - `npx prisma db seed`
 
-Added so the app can be exercised against PharmaDB with real-shaped data, without a live ERP
+Added so the app can be exercised against `dotnet_pos` with real-shaped data, without a live ERP
 connection every time. `prisma/seed.ts` is idempotent (every write is an upsert keyed by a
 deterministic id - safe to re-run) and does two things:
 1. Copies this app's existing fictional demo data (`src/utils/seedData.ts`'s items/batches/offers)
@@ -121,7 +125,7 @@ deterministic id - safe to re-run) and does two things:
 2. Pages through XPH's real item catalog (`searchItems('', page)` - `page` added as an optional
    param for this, default unchanged) and copies a **test batch of 200 real items** (not the whole
    catalog - confirmed live it's large: a generic search term alone matched 3000+ rows) plus
-   whichever of those currently have in-stock batches (`getSellableBatches`), into PharmaDB.
+   whichever of those currently have in-stock batches (`getSellableBatches`), into `dotnet_pos`.
 
 Confirmed live (2026-10-02): 200 real items fetched across 6 pages; 93 had a populated barcode
 (`GTIN_NO`) and were imported (the rest skipped - no barcode means the POS could never scan them

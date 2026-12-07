@@ -1,7 +1,8 @@
-# Four pharmacies, one PharmaDB
+# Four pharmacies, one database (`dotnet_pos`)
 
 ## Model
-- **One shared `PharmaDB`** holds the branch master, sales, returns and stock batches.
+- **One shared database (`dotnet_pos` on this machine)** holds the branch master, sales, returns and
+  stock batches. The .NET POS tables live in the same database but are separate from these.
 - **One shared item catalogue and price list.** Stock is owned per branch: the same item/batchNo
   can exist in several branches with different quantities.
 - **Each PC declares its own branch** in `server/config/branch.json` (gitignored). A cashier cannot
@@ -48,3 +49,10 @@ that branch — deactivate it and add a new branch instead.
 ZATCA identity, RSD GLN/credentials and Wasfaty credentials are read from the server .env/state
 files. Branch rows store optional VAT/CR/GLN values for future wiring, but the compliance panels
 do not consume them yet.
+
+## Cloud + offline branches
+- Local development uses one shared `dotnet_pos` database. The cloud target uses two: `PharmaDB` for
+  this app and `dotnet_pos` for the .NET POS. Full steps are in `docs/cloud-deployment.md`.
+- A branch with no internet keeps selling: the sale is saved in the browser first and the SQL/cloud
+  backup is retried in the background, idempotently. Cross-branch stock checks, the branch master and
+  .NET login still need connectivity.
