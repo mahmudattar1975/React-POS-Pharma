@@ -21,10 +21,11 @@ const {
   posItemCreate,
   saleFindFirst,
   returnFindFirst,
+  appItemFindFirst,
 } = vi.hoisted(() => ({
   commissionFindMany: vi.fn(async () => [] as any[]),
   commissionFindFirst: vi.fn(async () => null as any),
-  commissionCreate: vi.fn(async (args: any) => ({ id: 11, item: { id: 5, code: 'itm-1', name: 'Test item' }, ...args.data })),
+  commissionCreate: vi.fn(async (args: any) => ({ id: 11, ...args.data })),
   commissionUpdateMany: vi.fn(async () => ({ count: 1 })),
   commissionDeleteMany: vi.fn(async () => ({ count: 1 })),
   cashierFindFirst: vi.fn(async () => null as any),
@@ -36,6 +37,7 @@ const {
   posItemCreate: vi.fn(async (args: any) => ({ id: 31, ...args.data })),
   saleFindFirst: vi.fn(async () => ({ id: 'sale-1', invoiceNo: 'INV-1' })),
   returnFindFirst: vi.fn(async () => null as any),
+  appItemFindFirst: vi.fn(async () => ({ nameEn: 'Test item' })),
 }));
 
 let server: Server;
@@ -56,6 +58,7 @@ function resetMocks() {
   posItemCreate.mockClear();
   saleFindFirst.mockClear();
   returnFindFirst.mockClear();
+  appItemFindFirst.mockClear();
 
   commissionFindMany.mockResolvedValue([]);
   commissionFindFirst.mockResolvedValue(null);
@@ -68,6 +71,7 @@ function resetMocks() {
   posItemUpdateMany.mockResolvedValue({ count: 1 });
   saleFindFirst.mockResolvedValue({ id: 'sale-1', invoiceNo: 'INV-1' });
   returnFindFirst.mockResolvedValue(null);
+  appItemFindFirst.mockResolvedValue({ nameEn: 'Test item' });
 }
 
 beforeAll(async () => {
@@ -83,7 +87,6 @@ beforeAll(async () => {
       deleteMany: commissionDeleteMany,
     },
     cashier: { findFirst: cashierFindFirst },
-    item: { findFirst: vi.fn(async () => ({ id: 5, code: 'itm-1', name: 'Test item' })) },
     pos: { findUnique: vi.fn(async () => null), findFirst: posFindFirst, create: posCreate },
     posItem: {
       findMany: posItemFindMany,
@@ -97,7 +100,11 @@ beforeAll(async () => {
 
   vi.doMock('../../src/db/dotnetPosPrisma.js', () => ({ dotnetPos }));
   vi.doMock('../../src/db/prisma.js', () => ({
-    prisma: { sale: { findFirst: saleFindFirst }, returnRecord: { findFirst: returnFindFirst } },
+    prisma: {
+      sale: { findFirst: saleFindFirst },
+      returnRecord: { findFirst: returnFindFirst },
+      item: { findFirst: appItemFindFirst },
+    },
   }));
 
   const { incentivesRouter } = await import('../../src/routes/incentives.js');
@@ -177,11 +184,16 @@ describe('dotnet_pos incentive ledger tenant isolation', () => {
       companyId: 'co-2',
     });
     expect(res.status).toBe(201);
+    expect(appItemFindFirst.mock.calls[0][0].where).toMatchObject({ barcode: 'itm-1' });
     expect(commissionFindFirst.mock.calls[0][0].where).toMatchObject({
       companyId: 'cc-co-001',
-      itemId: 5,
+      barcode: 'itm-1',
     });
-    expect(commissionCreate.mock.calls[0][0].data).toMatchObject({ companyId: 'cc-co-001' });
+    expect(commissionCreate.mock.calls[0][0].data).toMatchObject({
+      companyId: 'cc-co-001',
+      barcode: 'itm-1',
+      itemName: 'Test item',
+    });
   });
 
   it('refuses to update or delete a rule belonging to another company', async () => {
@@ -243,7 +255,7 @@ describe('dotnet_pos incentive ledger tenant isolation', () => {
 
   it('cannot grant or claw back commission on another company/branch pos_item', async () => {
     posFindFirst.mockResolvedValueOnce({ id: 21, invoiceNo: 'INV-1' } as any);
-    posItemFindFirst.mockResolvedValueOnce({ id: 31, posId: 21, itemId: 5 } as any);
+    posItemFindFirst.mockResolvedValueOnce({ id: 31, posId: 21, barcode: 'itm-1' } as any);
 
     const res = await post('/api/incentives/records', {
       invoiceNo: 'INV-1',
@@ -256,7 +268,7 @@ describe('dotnet_pos incentive ledger tenant isolation', () => {
     expect(res.status).toBe(201);
     expect(posItemFindFirst.mock.calls[0][0].where).toMatchObject({
       posId: 21,
-      itemId: 5,
+      barcode: 'itm-1',
       companyId: 'cc-co-001',
       branchId: 'cc-br-001',
     });
@@ -271,16 +283,15 @@ describe('dotnet_pos incentive ledger tenant isolation', () => {
     posItemFindMany.mockResolvedValueOnce([{
       id: 31,
       posId: 21,
-      itemId: 5,
+      barcode: 'itm-1',
       itemName: 'Test item',
       qty: 1,
       lineTotal: 10,
       commissionAmount: 1,
       pos: { invoiceNo: 'INV-1', saleDate: new Date(), cashierName: 'cashier', createdOn: new Date() },
-      item: { code: 'itm-1', name: 'Test item' },
     }] as any);
     commissionFindMany.mockResolvedValueOnce([
-      { id: 11, itemId: 5, commissionValue: 0.1, commissionType: 1 },
+      { id: 11, barcode: 'itm-1', commissionValue: 0.1, commissionType: 1 },
     ] as any);
 
     const res = await get('/api/incentives/report');
@@ -291,7 +302,7 @@ describe('dotnet_pos incentive ledger tenant isolation', () => {
     });
     expect(commissionFindMany.mock.calls[0][0].where).toMatchObject({
       companyId: 'cc-co-001',
-      itemId: { in: [5] },
+      barcode: { in: ['itm-1'] },
     });
   });
 });

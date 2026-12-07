@@ -1,6 +1,6 @@
 // Validation for the Excel item import. The browser plans the import (column detection, previews,
 // duplicate detection) and sends the normalised rows here; these rules run again on the server so a
-// direct POST cannot write a malformed master into either dotnet_pos.dbo.items or dbo.item.
+// direct POST cannot write a malformed row into dbo.items, the single item master.
 // '@' is valid in the owner's legacy supplier codes (04694@43983).
 const BARCODE_RE = /^[0-9A-Za-z._@-]{4,32}$/;
 const CONTROLLED_STATUSES = new Set([
@@ -45,8 +45,7 @@ export interface ItemImportInput {
   autoBarcode?: boolean;
   itemNo?: number;
   gtin?: string;
-  // Other printed codes for the same item. Stored in the app's ItemBarcodes child table; the .NET
-  // dbo.item master keeps its single Code column unchanged.
+  // Other printed codes for the same item, stored in the app's ItemBarcodes child table.
   barcodes?: string[];
   nameEn: string;
   nameAr: string;

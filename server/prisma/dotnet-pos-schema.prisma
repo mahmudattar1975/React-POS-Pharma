@@ -1,6 +1,9 @@
-// Read/write client for the separate dotnet-pos database. The main schema.prisma still points at
-// this app's own PharmaDB; this schema exists only for the Incentive/Profit feature, whose curated
-// item list lives in dotnet_pos.dbo.commission_item and whose ledger lives in pos / pos_item.
+// Read/write client for the dotnet-pos tables. The main schema.prisma points at the app's own
+// database (`dotnet_pos` on this machine, separate tables); this schema exists only for the
+// Incentive/Profit feature, whose curated item list lives in dotnet_pos.dbo.commission_item and
+// whose ledger lives in pos / pos_item.
+// dbo.item is intentionally NOT modelled: barcodes are the stable key shared with dbo.items, so
+// the external POS no longer needs a second item master (owner decision 2026-12-07).
 generator client {
   provider = "prisma-client-js"
   output   = "../node_modules/.prisma/dotnet-pos-client"
@@ -25,34 +28,20 @@ model Cashier {
   @@map("cashier")
 }
 
-model Item {
-  // The legacy table's Id column is an IDENTITY. Marking it autoincrement lets the import create
-  // new masters without inventing a number that may already be used by the .NET application.
-  id       Int     @id @default(autoincrement()) @map("Id")
-  code     String  @map("Code") @db.NVarChar(50)
-  name     String  @map("Name")
-  salePrice Decimal @map("SalePrice") @db.Decimal(18, 4)
-  vatRate  Decimal @map("VatRate") @db.Decimal(5, 4)
-  isActive Boolean @map("IsActive")
-
-  commissionItems CommissionItem[]
-  posItems        PosItem[]
-
-  @@map("item")
-}
-
 model CommissionItem {
   id             Int      @id @default(autoincrement()) @map("Id")
   companyId      String   @map("CompanyId")
-  itemId         Int      @map("ItemId")
+  // Barcode shared with dbo.items.Barcode. No FK: the dotnet-pos tables may live in a separate
+  // database, and the barcode is the stable identity both sides already agree on.
+  barcode        String   @map("Barcode") @db.NVarChar(100)
+  itemName       String?  @map("ItemName") @db.NVarChar(150)
   commissionType Int      @map("CommissionType")
   commissionValue Decimal @map("CommissionValue") @db.Decimal(10, 4)
   activeFrom     DateTime @map("ActiveFrom")
   activeTo       DateTime @map("ActiveTo")
   isActive       Boolean  @map("IsActive")
-  item           Item     @relation(fields: [itemId], references: [id])
 
-  @@index([companyId, itemId])
+  @@index([companyId, barcode])
   @@map("commission_item")
 }
 
@@ -86,8 +75,8 @@ model PosItem {
   branchId        String  @map("BranchId")
   posId           Int     @map("PosId")
   pos             Pos     @relation(fields: [posId], references: [id], onDelete: Cascade)
-  itemId          Int     @map("ItemId")
-  item            Item    @relation(fields: [itemId], references: [id])
+  // Barcode snapshot; ItemName is already snapshotted too, so receipts/history never need a join.
+  barcode         String  @map("Barcode") @db.NVarChar(100)
   itemName        String  @map("ItemName")
   qty             Decimal @map("Qty") @db.Decimal(18, 3)
   unitPrice       Decimal @map("UnitPrice") @db.Decimal(18, 4)
@@ -96,7 +85,7 @@ model PosItem {
   returnedQty     Decimal @map("ReturnedQty") @db.Decimal(18, 3)
   commissionAmount Decimal @map("CommissionAmount") @db.Decimal(18, 4)
 
-  @@index([companyId, posId, itemId])
-  @@index([companyId, itemId])
+  @@index([companyId, posId, barcode])
+  @@index([companyId, barcode])
   @@map("pos_item")
 }

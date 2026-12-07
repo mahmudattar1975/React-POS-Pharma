@@ -1,6 +1,7 @@
 -- SEC-07 residual ledger scope for the external dotnet_pos database.
 -- DESIGN / STAGED ONLY: this file has NOT been applied to any database.
--- dbo.item intentionally stays global (owner decision 2026-11-28).
+-- Superseded note (2026-12-07): dbo.item was later removed by
+-- 20261207120000_remove_legacy_item_master; the ledger now keys by Barcode.
 -- Local preflight found duplicate pos.InvoiceNo groups (3) and duplicate
 -- pos_item (PosId, ItemId) groups (2), so UNIQUE indexes are deferred until
 -- those rows are mapped to branches and reviewed. No business row is deleted.

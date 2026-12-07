@@ -199,7 +199,7 @@ export async function getItemAndBatchesByBarcode(barcode: string): Promise<ItemA
 // barcode and expects one exact product; typing a word is for finding one among several variants.
 // `page` defaults to 1 (every existing caller's behavior, unchanged) - exposed as a parameter only
 // so prisma/seed.ts can page through the real catalog (an empty query + increasing page) to copy a
-// test batch of real items into PharmaDB, without needing a second, duplicate paging code path.
+// test batch of real items into our app database, without needing a second, duplicate paging code path.
 export async function searchItems(query: string, page = 1): Promise<ItemSearchResult> {
   const trimmedQuery = query.trim();
 

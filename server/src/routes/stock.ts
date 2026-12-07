@@ -5,7 +5,7 @@ import { DEFAULT_BRANCHES, type BranchRecord } from '../branches.js';
 import { projectLocalBranchStock, type LocalBranchStockDto } from '../crossBranchStock.js';
 import { resolveItemId } from '../items/ids.js';
 
-// "Not enough qty here — where else is it?" The stock answer comes from OUR shared PharmaDB,
+// "Not enough qty here — where else is it?" The stock answer comes from OUR shared app database,
 // not the read-only ERP, so it works for local catalogue items too. A failure here is advisory:
 // the POS shows "can't check right now" and never blocks a sale.
 export const stockRouter = Router();

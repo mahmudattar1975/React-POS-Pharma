@@ -5,8 +5,9 @@ Target: the Pharmacy-App item master table `[dbo].[items]` (Prisma model `Item` 
 `commission_item` / `pos_item` tables are **not** changed.
 
 > Before applying, confirm which database `DATABASE_URL` points to. This table is reached through the
-> main Prisma client; the code comments describe it as being in `dotnet_pos`, while `server/README.md`
-> describes `DATABASE_URL` as `PharmaDB`. The migrations are additive and **not applied automatically**.
+> main Prisma client; on this machine `DATABASE_URL` points at `dotnet_pos` (shared with the .NET POS
+> in separate tables). A separate app database (e.g. `PharmaDB`) is still possible for
+> staging/production. The migrations are additive and **not applied automatically**.
 
 ## Mapping
 
@@ -215,8 +216,8 @@ required flag, accepted values and notes (including the optional `Extra Barcodes
 columns), plus a derived-values row; the **How to fill** sheet documents the same rule. Older sheets
 may still include the optional switch columns: `hasExpiry` is the wire name for
 `requiresExpiryDate`, a blank cell keeps an existing SQL value on update and uses the column default
-on create, and a cell that is neither Yes/No nor 1/0 blocks the whole file. The .NET `dbo.item`
-commission master has none of these switch columns, so only `dbo.items` is updated with them.
+on create, and a cell that is neither Yes/No nor 1/0 blocks the whole file. Only `dbo.items` is
+written; the legacy `.NET dbo.item` commission master was removed, so there is one item master.
 `unit`/`category` remain free text; blank cells become `None`. Vendor and Manufactured values are
 resolved (or created) into their master tables as described above. Brand, Unit and Location FKs are
 still chosen in the Item Master form — the importer does not auto-create those masters yet.

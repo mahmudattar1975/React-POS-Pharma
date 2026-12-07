@@ -1,7 +1,7 @@
 // Bulk item-master import from the owner's spreadsheet.
 //
 // Unlike the NUPCO/transfer imports, this one creates new catalogue rows: every reviewed row is
-// applied to dotnet_pos.dbo.items AND dotnet_pos.dbo.item by POST /api/items/import. Column names
+// applied to dotnet_pos.dbo.items, the single item master, by POST /api/items/import. Column names
 // are auto-detected (English or Arabic) and can be corrected before Apply. Preview is mandatory -
 // nothing is written until the owner presses the button, and any row with an error blocks the whole
 // file so a partly mapped sheet cannot slip through.
@@ -211,8 +211,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
             English name become one item: the first barcode is the main code and the others are
             aliases. Cosmetic items may share a primary barcode (the same manufacturer can print the
             same code on several products); drugs and alias/GTIN codes must stay unique. The import
-            writes to both the POS catalogue and the .NET item master — no batches or stock are
-            created.</T>
+            writes to the POS catalogue only — no batches or stock are created.</T>
           </Typography>
 
           <Stack direction="row" spacing={1} sx={{ alignSelf: 'flex-start', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -378,8 +377,7 @@ export default function ItemImportDialog({ open, items, onClose, onImported }: P
               {result && (
                 <Alert severity="success">
                   <T>Imported successfully:</T> {result.created} <T>created</T>, {result.updated}{' '}
-                  <T>updated in the POS catalogue</T>; {result.legacy.created} <T>created</T>,{' '}
-                  {result.legacy.updated} <T>updated in the .NET item master</T>.
+                  <T>updated in the POS catalogue</T>.
                 </Alert>
               )}
             </>

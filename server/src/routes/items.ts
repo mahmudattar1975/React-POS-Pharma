@@ -3,7 +3,6 @@ import { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { requireAdmin } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
-import { dotnetPos } from '../db/dotnetPosPrisma.js';
 import {
   barcodeKey, isCosmeticCategory, isCosmeticImport, ITEM_IMPORT_NONE, validateItemImportBody,
   type ItemImportInput,
@@ -15,12 +14,10 @@ import { formatItemCode, nextItemCodes } from '../items/codes.js';
 import { browserItemId, itemIdToDecimal, itemIdToNumber, nextItemId } from '../items/ids.js';
 
 // Excel → item master. The browser owns file parsing and the review screen, but this endpoint is the
-// only writer: it validates again, then upserts by barcode into BOTH catalogues -
-//   dotnet_pos.dbo.items  the app's POS catalogue (Prisma client `prisma`)
-//   dotnet_pos.dbo.item   the .NET commission master (separate Prisma client `dotnetPos`)
-// Re-importing the same file updates the same rows, so the operation is safe to repeat. The two
-// databases cannot share one transaction, so each write is snapshotted and rolled back if either
-// side fails; the caller gets an explicit error instead of half a file being applied.
+// only writer: it validates again, then upserts by barcode into dbo.items, the single POS catalogue.
+// dbo.item is no longer written (removed 2026-12-07 so there is only one item master). Re-importing
+// the same file updates the same rows, so the operation is safe to repeat; each write is
+// snapshotted and rolled back on failure so the caller never gets half a file applied.
 export const itemsRouter = Router();
 
 interface AppRow {
@@ -54,22 +51,9 @@ interface AppRow {
   manufacturerNo: string | null;
 }
 
-interface LegacyRow {
-  id: number;
-  code: string | null;
-  name: string;
-  salePrice: number;
-  vatRate: number;
-  isActive: boolean;
-}
-
 type AppSnapshot =
   | { kind: 'create'; id: number }
   | { kind: 'update'; id: number; before: AppRow };
-
-type LegacySnapshot =
-  | { kind: 'create'; id: number }
-  | { kind: 'update'; id: number; before: LegacyRow };
 
 interface AliasRow {
   Id: number;
@@ -218,24 +202,12 @@ async function inChunks<T>(values: string[], find: (chunk: string[]) => Promise<
   return all;
 }
 
-// A cosmetic primary barcode may belong to more than one item, so both catalogues are indexed to
-// every owner. The import then resolves the intended row by preferredId/name instead of last-wins.
+// A cosmetic primary barcode may belong to more than one item, so dbo.items is indexed to every
+// owner. The import then resolves the intended row by preferredId/name instead of last-wins.
 function byBarcode<T extends { barcode: string }>(rows: T[]): Map<string, T[]> {
   const map = new Map<string, T[]>();
   for (const row of rows) {
     const key = barcodeKey(row.barcode);
-    const owners = map.get(key) ?? [];
-    owners.push(row);
-    map.set(key, owners);
-  }
-  return map;
-}
-
-function byLegacyCode<T extends { code: string | null }>(rows: T[]): Map<string, T[]> {
-  const map = new Map<string, T[]>();
-  for (const row of rows) {
-    if (!row.code?.trim()) continue;
-    const key = barcodeKey(row.code);
     const owners = map.get(key) ?? [];
     owners.push(row);
     map.set(key, owners);
@@ -626,33 +598,24 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
 
     // Only SQL can pick a free Item No / cosmetic barcode; the browser preview stays blank instead
     // of inventing a code another branch might already own.
-    await assignAutoImportCodes(prisma, dotnetPos, inputs);
+    await assignAutoImportCodes(prisma, inputs);
 
-    // SEC-07: dbo.item is a globally shared barcode catalogue by owner decision. The duplicate-code
-    // guard below is intentionally global; tenant-owned commission rules live in commission_item.
+    // dbo.items is the only item master, so the duplicate-code guard below is the complete guard.
     const codes = inputs.map((item) => item.barcode);
-    const [appRowsRaw, legacyRowsRaw] = await Promise.all([
-      inChunks(codes, (chunk) =>
-        prisma.item.findMany({
-          where: { barcode: { in: chunk } },
-          select: {
-            id: true, legacyId: true, barcode: true, itemNo: true, itemCode: true, gtin: true,
-            nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
-            categoryId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
-            requiresBatchTracking: true, requiresExpiryDate: true, requiresSerialNumber: true,
-            requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
-            isTemperatureSensitive: true, reorderLevel: true,
-            sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
-          },
-        }),
-      ),
-      inChunks(codes, (chunk) =>
-        dotnetPos.item.findMany({
-          where: { code: { in: chunk } },
-          select: { id: true, code: true, name: true, salePrice: true, vatRate: true, isActive: true },
-        }),
-      ),
-    ]);
+    const appRowsRaw = await inChunks(codes, (chunk) =>
+      prisma.item.findMany({
+        where: { barcode: { in: chunk } },
+        select: {
+          id: true, legacyId: true, barcode: true, itemNo: true, itemCode: true, gtin: true,
+          nameAr: true, nameEn: true, unit: true, unitId: true, category: true,
+          categoryId: true, basePrice: true, costPrice: true, vatRate: true, controlledStatus: true,
+          requiresBatchTracking: true, requiresExpiryDate: true, requiresSerialNumber: true,
+          requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
+          isTemperatureSensitive: true, reorderLevel: true,
+          sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
+        },
+      }),
+    );
     // Prisma returns Decimal objects; the snapshot/rollback path works with plain numbers.
     const appRows: AppRow[] = appRowsRaw.map((row) => ({
       ...row,
@@ -663,14 +626,8 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       costPrice: row.costPrice?.toNumber() ?? null,
       vatRate: row.vatRate.toNumber(),
     }));
-    const legacyRows: LegacyRow[] = legacyRowsRaw.map((row) => ({
-      ...row,
-      salePrice: row.salePrice.toNumber(),
-      vatRate: row.vatRate.toNumber(),
-    }));
 
     const appByCode = byBarcode(appRows);
-    const legacyByCode = byLegacyCode(legacyRows);
     const appById = new Map(appRows.map((row) => [row.id, row]));
     const appByLegacyId = new Map(appRows.map((row) => [row.legacyId, row]));
     const usedRowNumbers = new Set(appById.keys());
@@ -722,23 +679,9 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
         }
       }
 
-      const legacyOwners = legacyByCode.get(key) ?? [];
-      const legacyNamed = legacyOwners.find((owner) => sameItemName(owner.name, input.nameEn));
-      let legacyExisting: LegacyRow | undefined;
-      if (legacyOwners.length === 1) {
-        const owner = legacyOwners[0];
-        const newCosmetic =
-          !existing &&
-          isCosmeticImport(input) &&
-          !sameItemName(owner.name, input.nameEn);
-        legacyExisting = newCosmetic ? undefined : owner;
-      } else if (legacyOwners.length > 1) {
-        legacyExisting = legacyNamed ?? (existing ? legacyOwners[0] : undefined);
-      }
-
       const id = existing?.id ?? allocateRowNumber();
       const legacyId = existing?.legacyId ?? allocateLegacyId(input.preferredId);
-      return { ...input, id, legacyId, appExisting: existing, legacyExisting };
+      return { ...input, id, legacyId, appExisting: existing };
     });
 
     // Every item needs a stable ITM-001 code. Created rows (and older rows that still have none) get
@@ -833,12 +776,9 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
     }
 
     const appSnapshots: AppSnapshot[] = [];
-    const legacySnapshots: LegacySnapshot[] = [];
     const aliasSnapshots: AliasSnapshot[] = [];
     let appCreated = 0;
     let appUpdated = 0;
-    let legacyCreated = 0;
-    let legacyUpdated = 0;
 
     try {
       for (const row of prepared) {
@@ -906,32 +846,9 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           appCreated += 1;
         }
         // The extra-barcode column is optional. When present it replaces that item's alias list;
-        // when absent, aliases already in SQL are left alone. The .NET master keeps its single Code.
+        // when absent, aliases already in SQL are left alone.
         if (row.barcodes !== undefined) {
           aliasSnapshots.push(await replaceAliases(row.appExisting?.id ?? row.id, row.barcodes));
-        }
-      }
-
-      for (const row of prepared) {
-        const code = row.barcode;
-        const name = row.nameEn;
-        if (row.legacyExisting) {
-          legacySnapshots.push({ kind: 'update', id: row.legacyExisting.id, before: row.legacyExisting });
-          await dotnetPos.item.update({
-            where: { id: row.legacyExisting.id },
-            data: { code, name, salePrice: row.basePrice, vatRate: row.vatRate, isActive: row.isActive },
-          });
-          legacyUpdated += 1;
-        } else {
-          // Id is an IDENTITY in the .NET table - let SQL assign it so the .NET application and
-          // this importer can never race for the same number.
-          const inserted = await dotnetPos.$queryRaw<Array<{ Id: number }>>`
-            INSERT INTO dbo.item (Code, Name, SalePrice, VatRate, IsActive)
-            OUTPUT INSERTED.Id
-            VALUES (${code}, ${name}, ${row.basePrice}, ${row.vatRate}, ${row.isActive ? 1 : 0})
-          `;
-          legacySnapshots.push({ kind: 'create', id: inserted[0].Id });
-          legacyCreated += 1;
         }
       }
     } catch (err) {
@@ -948,21 +865,6 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           }
         } catch (rollbackErr) {
           rollbackErrors.push(`ItemBarcodes ${snapshot.itemId}: ${String(rollbackErr)}`);
-        }
-      }
-      for (const snapshot of legacySnapshots.reverse()) {
-        try {
-          if (snapshot.kind === 'create') {
-            await dotnetPos.$executeRaw`DELETE FROM dbo.item WHERE Id = ${snapshot.id}`;
-          } else {
-            const b = snapshot.before;
-            await dotnetPos.item.update({
-              where: { id: snapshot.id },
-              data: { code: b.code ?? '', name: b.name, salePrice: b.salePrice, vatRate: b.vatRate, isActive: b.isActive },
-            });
-          }
-        } catch (rollbackErr) {
-          rollbackErrors.push(`.NET item ${snapshot.id}: ${String(rollbackErr)}`);
         }
       }
       for (const snapshot of appSnapshots.reverse()) {
@@ -1005,7 +907,6 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
       created: appCreated,
       updated: appUpdated,
       app: { created: appCreated, updated: appUpdated },
-      legacy: { created: legacyCreated, updated: legacyUpdated },
       // Counts are informative: a master created here is already reflected in each item's stable key.
       mastersCreated,
       items: prepared.map((row) => ({

@@ -3,7 +3,6 @@
 import { autoBarcodeFor, MAX_ITEM_NO, type ItemImportInput } from './import.js';
 
 type AppDatabase = typeof import('../db/prisma.js')['prisma'];
-type LegacyDatabase = typeof import('../db/dotnetPosPrisma.js')['dotnetPos'];
 
 export class AutoCodeConflict extends Error {}
 
@@ -13,7 +12,6 @@ const STARTING_ITEM_NO = 1001;
 // the same duplicate/ownership checks as barcodes that came from the sheet.
 export async function assignAutoImportCodes(
   appDb: AppDatabase,
-  legacyDb: LegacyDatabase,
   inputs: ItemImportInput[],
 ): Promise<void> {
   if (!inputs.some((row) => row.autoBarcode)) return;
@@ -38,12 +36,11 @@ export async function assignAutoImportCodes(
       const code = autoBarcodeFor(candidate);
       const key = code.toLowerCase();
       if (!usedItemNos.has(candidate) && !generatedCodes.has(key)) {
-        const [appByCode, appByItemNo, legacyByCode] = await Promise.all([
+        const [appByCode, appByItemNo] = await Promise.all([
           appDb.item.findFirst({ where: { barcode: code }, select: { id: true } }),
           appDb.item.findFirst({ where: { itemNo: candidate }, select: { id: true } }),
-          legacyDb.item.findFirst({ where: { code }, select: { id: true } }),
         ]);
-        if (!appByCode && !appByItemNo && !legacyByCode) {
+        if (!appByCode && !appByItemNo) {
           row.itemNo = candidate;
           row.barcode = code;
           row.gtin = code;

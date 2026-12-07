@@ -62,7 +62,7 @@ erpRouter.get('/items/:itemNo/other-branches', async (req, res) => {
   try {
     const rows = await getOtherBranchStock(Number(req.params.itemNo));
     // SEC-06: admins keep exact quantities; other authenticated users get the same coarse band used
-    // by the PharmaDB route. The projection happens here so an ERP client can never read exact stock
+    // by the app-database route. The projection happens here so an ERP client can never read exact stock
     // from a cashier response.
     res.json(rows.map((row) => projectErpBranchStock({
       storeNo: row.storeNo,

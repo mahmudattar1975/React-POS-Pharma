@@ -7,7 +7,6 @@ import { requireAdmin } from '../auth/middleware.js';
 import {
   Prisma,
   type CommissionItem,
-  type Item,
   type Pos,
   type PosItem,
 } from '../../node_modules/.prisma/dotnet-pos-client/index.js';
@@ -57,15 +56,14 @@ function incentiveTypeOf(type: number): 'percent' | 'amount' {
   return type === 1 ? 'percent' : 'amount';
 }
 
-type CommissionItemWithItem = CommissionItem & { item: Item };
-type PosItemWithRelations = PosItem & { pos: Pos; item: Item };
+type PosItemWithPos = PosItem & { pos: Pos };
 
 interface IncentiveRecordView {
   id: string;
   saleId: string;
   invoiceNo: string;
   invoiceDate: string;
-  itemId: string; // barcode - the stable key shared by the POS catalog and dotnet_pos.item.Code
+  itemId: string; // barcode - the stable key shared with dbo.items.Barcode
   itemNameEn: string;
   qty: number;
   saleAmount: number;
@@ -76,22 +74,28 @@ interface IncentiveRecordView {
   createdAt: string;
 }
 
-// Frontend catalog ids are strings like 'itm-1'; dotnet_pos keys items by int Id and by barcode in
-// Code. The incentive UI stores the barcode as itemId so the two databases agree without a mapping
-// table, but accept a numeric id too for older/manual callers.
-async function findDotnetItem(key: string): Promise<Item | null> {
-  const numeric = parsePositiveId(key);
-  return dotnetPos.item.findFirst({
-    where: numeric !== null ? { OR: [{ code: key }, { id: numeric }] } : { code: key },
-  });
+// The incentive UI stores the barcode as itemId, so both databases agree without a mapping table.
+function normaliseBarcode(key: string): string {
+  return key.trim();
 }
 
-function mapCommissionItem(r: CommissionItemWithItem) {
+// dbo.items is the only item master. The dotnet-pos database may be separate, so resolve the
+// display name from this app's own catalogue and keep it as a snapshot on commission_item.
+async function appItemName(barcode: string): Promise<string | null> {
+  const row = await prisma.item.findFirst({
+    where: { barcode },
+    select: { nameEn: true },
+  });
+  return row?.nameEn?.trim() || null;
+}
+
+function mapCommissionItem(r: CommissionItem) {
+  const name = r.itemName?.trim() || r.barcode;
   return {
     id: String(r.id),
-    itemId: r.item.code,
-    itemNameEn: r.item.name,
-    itemNameAr: r.item.name, // dotnet_pos has one display name, not separate AR/EN columns
+    itemId: r.barcode,
+    itemNameEn: name,
+    itemNameAr: name, // dotnet_pos has one display name, not separate AR/EN columns
     incentiveType: incentiveTypeOf(r.commissionType),
     rate: toNum(r.commissionValue),
     activeFrom: day(r.activeFrom),
@@ -113,17 +117,9 @@ incentivesRouter.get('/items', async (req, res) => {
     const where: Prisma.CommissionItemWhereInput = { companyId: tenant.companyId };
     if (active === 'true') where.isActive = true;
     if (active === 'false') where.isActive = false;
-    if (itemId) {
-      const item = await findDotnetItem(itemId);
-      if (!item) {
-        res.json([]);
-        return;
-      }
-      where.itemId = item.id;
-    }
+    if (itemId) where.barcode = normaliseBarcode(itemId);
     const rows = await dotnetPos.commissionItem.findMany({
       where,
-      include: { item: true },
       orderBy: { id: 'desc' },
     });
     res.json(rows.map(mapCommissionItem));
@@ -148,7 +144,6 @@ incentivesRouter.get('/active', async (req, res) => {
         activeFrom: { lte: d },
         activeTo: { gte: d },
       },
-      include: { item: true },
       orderBy: { id: 'desc' },
     });
     res.json(rows.map(mapCommissionItem));
@@ -174,15 +169,16 @@ incentivesRouter.post('/items', requireAdmin, async (req, res) => {
       res.status(400).json({ error: 'activeFrom and activeTo (ISO dates) are required.' });
       return;
     }
-    const item = await findDotnetItem(itemKey);
-    if (!item) {
-      res.status(400).json({ error: `Unknown dotnet_pos item: ${itemKey}. Use the item's barcode.` });
+    const barcode = normaliseBarcode(itemKey);
+    const itemName = await appItemName(barcode);
+    if (!itemName) {
+      res.status(400).json({ error: `Unknown item barcode: ${barcode}. Use an item from the Item Master.` });
       return;
     }
     // One rule per item. Editing the existing row is the supported way to change or disable it;
     // without this guard a second Add (or a direct API call) would silently double-pay commission.
     const duplicate = await dotnetPos.commissionItem.findFirst({
-      where: { companyId: tenant.companyId, itemId: item.id },
+      where: { companyId: tenant.companyId, barcode },
     });
     if (duplicate) {
       res.status(409).json({
@@ -194,14 +190,14 @@ incentivesRouter.post('/items', requireAdmin, async (req, res) => {
     const row = await dotnetPos.commissionItem.create({
       data: {
         companyId: tenant.companyId,
-        itemId: item.id,
+        barcode,
+        itemName,
         commissionType: commissionTypeOf(incentiveType),
         commissionValue: rate,
         activeFrom: new Date(`${activeFrom}T00:00:00Z`),
         activeTo: new Date(`${activeTo}T23:59:59Z`),
         isActive: b.active === undefined ? true : Boolean(b.active),
       },
-      include: { item: true },
     });
     res.status(201).json(mapCommissionItem(row));
   } catch (err) {
@@ -220,12 +216,14 @@ incentivesRouter.put('/items/:id', requireAdmin, async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const data: Prisma.CommissionItemUpdateInput = {};
     if (b.itemId !== undefined) {
-      const item = await findDotnetItem(String(b.itemId).trim());
-      if (!item) {
-        res.status(400).json({ error: `Unknown dotnet_pos item: ${String(b.itemId)}.` });
+      const barcode = normaliseBarcode(String(b.itemId));
+      const itemName = await appItemName(barcode);
+      if (!itemName) {
+        res.status(400).json({ error: `Unknown item barcode: ${barcode}.` });
         return;
       }
-      data.item = { connect: { id: item.id } };
+      data.barcode = barcode;
+      data.itemName = itemName;
     }
     if (b.incentiveType !== undefined) {
       const type = String(b.incentiveType);
@@ -257,13 +255,12 @@ incentivesRouter.put('/items/:id', requireAdmin, async (req, res) => {
     }
     const row = await dotnetPos.commissionItem.findFirst({
       where: { id, companyId: tenant.companyId },
-      include: { item: true },
     });
     if (!row) {
       res.status(404).json({ error: 'Incentive item not found.' });
       return;
     }
-    res.json(mapCommissionItem(row as CommissionItemWithItem));
+    res.json(mapCommissionItem(row));
   } catch (err) {
     fail(res, err);
   }
@@ -369,14 +366,14 @@ async function applyCommission(
   client: typeof dotnetPos,
   tenant: TenantContext,
   pos: Pos,
-  item: Item | null,
+  barcode: string,
   line: RecordLine,
 ): Promise<void> {
   const amount = toNum(line.incentiveAmount);
   const qty = toNum(line.qty);
   const saleAmount = toNum(line.saleAmount);
   const specifiedId = parsePositiveId(String(line.posItemId ?? ''));
-  // SEC-08: resolve the target through the verified invoice (and item) instead of trusting the
+  // SEC-08: resolve the target through the verified invoice (and barcode) instead of trusting the
   // client id. A return may carry a different invoice number, but its pos_item still belongs to
   // the original sale row resolved above.
   let posItem = null;
@@ -387,16 +384,16 @@ async function applyCommission(
         posId: pos.id,
         companyId: tenant.companyId,
         branchId: tenant.branchId,
-        ...(item ? { itemId: item.id } : {}),
+        ...(barcode ? { barcode } : {}),
       },
     });
     if (!posItem) throw badRequest('posItemId does not belong to this invoice/item.');
   }
-  if (!posItem && item) {
+  if (!posItem && barcode) {
     posItem = await client.posItem.findFirst({
       where: {
         posId: pos.id,
-        itemId: item.id,
+        barcode,
         companyId: tenant.companyId,
         branchId: tenant.branchId,
       },
@@ -417,14 +414,14 @@ async function applyCommission(
     if (updated.count === 0) throw badRequest('posItemId does not belong to this company/branch.');
     return;
   }
-  if (!item) return; // no way to create a pos_item without a valid ItemId
+  if (!barcode) return; // no way to create a pos_item without a barcode
   await client.posItem.create({
     data: {
       companyId: tenant.companyId,
       branchId: tenant.branchId,
       posId: pos.id,
-      itemId: item.id,
-      itemName: String(line.itemNameEn ?? item.name),
+      barcode,
+      itemName: String(line.itemNameEn ?? barcode),
       qty,
       unitPrice: qty > 0 ? saleAmount / qty : 0,
       vatRate: 0,
@@ -499,8 +496,8 @@ incentivesRouter.post('/records', requireAdmin, async (req, res) => {
     const pos = await findOrCreatePos(tenant, invoiceNo, invoiceDate, cashierName, total, posSaleId ?? undefined, expectedInvoiceNo);
     await dotnetPos.$transaction(async (tx) => {
       for (const line of applicable) {
-        const item = await findDotnetItem(String(line.barcode ?? line.itemId ?? '').trim());
-        await applyCommission(tx as unknown as typeof dotnetPos, tenant, pos, item, line);
+        const barcode = normaliseBarcode(String(line.barcode ?? line.itemId ?? ''));
+        await applyCommission(tx as unknown as typeof dotnetPos, tenant, pos, barcode, line);
       }
     });
     res.status(201).json({ ok: true, count: applicable.length });
@@ -540,25 +537,22 @@ async function queryRecords(req: Request): Promise<IncentiveRecordView[]> {
     commissionAmount: { not: 0 },
     pos: posFilter,
   };
-  if (itemId) {
-    const item = await findDotnetItem(itemId);
-    where.itemId = item?.id ?? -1;
-  }
+  if (itemId) where.barcode = normaliseBarcode(itemId);
 
-  const rows = await dotnetPos.posItem.findMany({ where, include: { pos: true, item: true } });
+  const rows = await dotnetPos.posItem.findMany({ where, include: { pos: true } });
   rows.sort((a, b) => b.pos.saleDate.getTime() - a.pos.saleDate.getTime());
 
-  const itemIds = [...new Set(rows.map((r) => r.itemId))];
-  const rules = itemIds.length
+  const barcodes = [...new Set(rows.map((r) => r.barcode))];
+  const rules = barcodes.length
     ? await dotnetPos.commissionItem.findMany({
-        where: { companyId: tenant.companyId, itemId: { in: itemIds } },
+        where: { companyId: tenant.companyId, barcode: { in: barcodes } },
       })
     : [];
-  const ruleByItemId = new Map<number, (typeof rules)[number]>();
-  for (const r of rules) if (!ruleByItemId.has(r.itemId)) ruleByItemId.set(r.itemId, r);
+  const ruleByBarcode = new Map<string, (typeof rules)[number]>();
+  for (const r of rules) if (!ruleByBarcode.has(r.barcode)) ruleByBarcode.set(r.barcode, r);
 
-  return rows.map((r: PosItemWithRelations) => {
-    const rule = ruleByItemId.get(r.itemId);
+  return rows.map((r: PosItemWithPos) => {
+    const rule = ruleByBarcode.get(r.barcode);
     const saleAmount = toNum(r.lineTotal);
     const commission = toNum(r.commissionAmount);
     // A rule may have been deleted after the sale; recover the effective percent from the ledger
@@ -571,8 +565,8 @@ async function queryRecords(req: Request): Promise<IncentiveRecordView[]> {
       saleId: String(r.posId),
       invoiceNo: r.pos.invoiceNo,
       invoiceDate: r.pos.saleDate.toISOString(),
-      itemId: r.item.code,
-      itemNameEn: r.itemName || r.item.name,
+      itemId: r.barcode,
+      itemNameEn: r.itemName || r.barcode,
       qty: toNum(r.qty),
       saleAmount,
       incentiveType: rule ? incentiveTypeOf(rule.commissionType) : 'percent',
