@@ -11,10 +11,16 @@ must keep working when the main server is unreachable.
   `DATABASE_URL` host is `Mahmoud-PC`, database `dotnet_pos` (credentials redacted).
 - `MAHMOUD-PC` currently runs everything on one box: SQL Server, this app's Express
   server (`:4300`), the dotnet-pos API (`:5000`, login tokens + shifts), and the frontend.
-- `server/config/branch.json` on MAHMOUD-PC selects `br-ph001` (PH001). The file is
-  gitignored and per-PC by design (`server/src/branch.ts`); the shared branch list lives
-  in `dbo.branches` (Settings → Branches). Fallback seed branches: `cc-br-001` RIY,
-  `cc-br-002` JED, `cc-br-003` DAM, `cc-br-004` MKK.
+- `server/config/branch.json` is gitignored and per-PC by design
+  (`server/src/branch.ts`); the shared branch list lives in `dbo.branches`
+  (Settings → Branches). Fallback seed branches: `cc-br-001` RIY, `cc-br-002` JED,
+  `cc-br-003` DAM, `cc-br-004` MKK — plus the real pharmacy branch `br-ph001` (PH001).
+- **As of 2026-12-08 MAHMOUD-PC runs as main/admin**: its `branch.json` selects
+  `cc-br-001` (the default/main branch), so this PC no longer sells or stamps documents
+  as PH001. `br-ph001` is reserved for the branch till PC `DESKTOP-BRO6RMN`, whose
+  `branch.json` must select `br-ph001` (see §8). Note tenant enforcement is currently
+  dev-mode (`AUTH_REQUIRE_TENANT_CLAIMS` unset): with production tenant claims on, the
+  login token's branch claim must equal `terminalBranch.id`.
 - Frontend defaults to `http://localhost:4300`, so each PC is expected to run its own
   Express server pointed at the same central SQL database.
 
