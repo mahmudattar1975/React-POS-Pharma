@@ -174,6 +174,14 @@ export default function POSPage() {
     [coveredLines],
   );
   const patientDue = round2(t.totalInclVat - coveredTotal);
+  // Customer display: mirror the amount owed as soon as the payment step opens. Best effort - a
+  // display fault must never block the sale.
+  useEffect(() => {
+    if (!paymentOpen) return;
+    const hardware = useHardwareStore.getState().hardware;
+    if (hardware.customerDisplayConnection === 'disabled') return;
+    hardwareApi.showCustomerDisplay('TOTAL DUE', `SAR ${formatMoney(patientDue)}`).catch(() => undefined);
+  }, [paymentOpen, patientDue]);
   const unmappedWasfaty = useMemo(
     () => unmappedWasfatyLines(lines),
     [lines],
@@ -624,6 +632,9 @@ export default function POSPage() {
     // printer/drawer fault must never undo a sale that is already recorded.
     if (shouldOpenDrawer(settledPayments, hardware, 'sale')) {
       hardwareApi.openCashDrawer(`sale ${invoiceNo}`).catch((err) => console.warn('Cash drawer failed:', err));
+    }
+    if (hardware.customerDisplayConnection !== 'disabled') {
+      hardwareApi.showCustomerDisplay('PAID', `SAR ${formatMoney(t.totalInclVat)}`).catch(() => undefined);
     }
 
     // Best-effort record of incentive/profit bonus granted on this sale. Never blocks the sale

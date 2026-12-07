@@ -58,4 +58,15 @@ describe('hardware settings validation', () => {
     expect(usesRealDrawer({ ...base, drawerConnection: 'mock' })).toBe(false);
     expect(usesRealDrawer({ ...base, drawerConnection: 'printer' })).toBe(true);
   });
+
+  it('validates the customer display only when it is enabled', () => {
+    expect(validateHardwareSettings({ ...base, customerDisplayConnection: 'tcp', customerDisplayAddress: '', customerDisplayPort: 0 })).toMatchObject({
+      customerDisplayAddress: expect.any(String),
+      customerDisplayPort: expect.any(String),
+    });
+    expect(validateHardwareSettings({ ...base, customerDisplayConnection: 'mock', customerDisplayColumns: 5 })).toMatchObject({
+      customerDisplayColumns: expect.any(String),
+    });
+    expect(validateHardwareSettings({ ...base, customerDisplayConnection: 'mock' })).toEqual({});
+  });
 });

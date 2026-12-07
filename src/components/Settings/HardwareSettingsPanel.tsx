@@ -9,9 +9,9 @@ import {
 import { T, useT } from '../../i18n';
 import { useHardwareStore } from '../../store/hardwareStore';
 import { validateHardwareSettings } from '../../utils/hardware';
-import { getHardwareSettings, saveHardwareSettings } from '../../api/hardwareApi';
+import { getHardwareSettings, saveHardwareSettings, showCustomerDisplay } from '../../api/hardwareApi';
 import {
-  DRAWER_CONNECTIONS, TERMINAL_CONNECTIONS,
+  CUSTOMER_DISPLAY_CONNECTIONS, DRAWER_CONNECTIONS, TERMINAL_CONNECTIONS,
   type HardwareSettings,
 } from '../../types/hardware';
 
@@ -21,6 +21,7 @@ export default function HardwareSettingsPanel() {
   const [form, setForm] = useState<HardwareSettings>(hardware);
   const [saved, setSaved] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [displayTest, setDisplayTest] = useState<{ ok: boolean; message: string } | null>(null);
 
   // The local service is the source of truth for the drivers; the store is the offline cache that
   // keeps the form usable when it is not running.
@@ -45,6 +46,17 @@ export default function HardwareSettingsPanel() {
   const hasErrors = Object.keys(errors).length > 0;
   const terminalOn = form.terminalConnection !== 'disabled';
   const drawerOn = form.drawerConnection !== 'disabled';
+  const displayOn = form.customerDisplayConnection !== 'disabled';
+
+  async function testDisplay() {
+    setDisplayTest(null);
+    try {
+      await showCustomerDisplay('PHARMACY', 'READY');
+      setDisplayTest({ ok: true, message: tr('Display test sent.') });
+    } catch (err) {
+      setDisplayTest({ ok: false, message: err instanceof Error ? err.message : String(err) });
+    }
+  }
 
   function save() {
     if (hasErrors) return;
@@ -247,6 +259,73 @@ export default function HardwareSettingsPanel() {
                 label={tr('Open when the shift starts')}
               />
             </Stack>
+          )}
+        </Box>
+
+        <Divider />
+
+        {/* -------------------------------- customer display -------------------------------- */}
+        <Box>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}><T>Customer display</T></Typography>
+          <Typography variant="caption" color="text.secondary">
+            <T>Shows the amount due and the paid total on the customer-facing line display.</T>
+          </Typography>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={form.customerDisplayConnection}
+            onChange={(_e, value) => { if (value) set('customerDisplayConnection', value); }}
+            sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}
+          >
+            {CUSTOMER_DISPLAY_CONNECTIONS.map((c) => (
+              <ToggleButton key={c.id} value={c.id}>{tr(c.label)}</ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+
+          {displayOn && (
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 1.5, alignItems: 'flex-start' }}>
+              {form.customerDisplayConnection === 'tcp' && (
+                <>
+                  <TextField
+                    size="small"
+                    fullWidth
+                    label={tr('Display address')}
+                    value={form.customerDisplayAddress}
+                    onChange={(e) => set('customerDisplayAddress', e.target.value)}
+                    error={!!errors.customerDisplayAddress}
+                    helperText={errors.customerDisplayAddress}
+                  />
+                  <TextField
+                    size="small"
+                    type="number"
+                    label={tr('Port')}
+                    value={form.customerDisplayPort || ''}
+                    onChange={(e) => set('customerDisplayPort', Number(e.target.value))}
+                    error={!!errors.customerDisplayPort}
+                    helperText={errors.customerDisplayPort}
+                    sx={{ width: 160 }}
+                  />
+                </>
+              )}
+              <TextField
+                size="small"
+                type="number"
+                label={tr('Columns')}
+                value={form.customerDisplayColumns}
+                onChange={(e) => set('customerDisplayColumns', Number(e.target.value))}
+                error={!!errors.customerDisplayColumns}
+                helperText={errors.customerDisplayColumns}
+                sx={{ width: 140 }}
+              />
+              <Button variant="outlined" onClick={testDisplay} disabled={hasErrors}>
+                <T>Test display</T>
+              </Button>
+            </Stack>
+          )}
+          {displayTest && (
+            <Alert severity={displayTest.ok ? 'success' : 'warning'} sx={{ mt: 1 }}>
+              {displayTest.message}
+            </Alert>
           )}
         </Box>
 

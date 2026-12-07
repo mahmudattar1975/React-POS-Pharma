@@ -3,7 +3,7 @@
 // drivers and writes the audit trail.
 import { useAuthStore } from '../store/authStore';
 import type {
-  DrawerResult, HardwareSettings, HardwareStatus, TerminalResult, TerminalStatusResult,
+  CustomerDisplayResult, DrawerResult, HardwareSettings, HardwareStatus, TerminalResult, TerminalStatusResult,
 } from '../types/hardware';
 
 const BASE_URL = import.meta.env.VITE_POS_API_URL ?? 'http://localhost:5000';
@@ -57,4 +57,11 @@ export function terminalCancel(reference: string): Promise<TerminalResult> {
 
 export function terminalStatus(reference: string): Promise<TerminalStatusResult> {
   return request<TerminalStatusResult>(`/Hardware/TerminalStatus?reference=${encodeURIComponent(reference)}`);
+}
+
+export function showCustomerDisplay(line1: string, line2 = ''): Promise<CustomerDisplayResult> {
+  return request<CustomerDisplayResult>('/Hardware/ShowCustomerDisplay', {
+    method: 'POST',
+    body: JSON.stringify({ line1, line2 }),
+  });
 }

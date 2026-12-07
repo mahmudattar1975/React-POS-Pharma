@@ -37,6 +37,12 @@ export const arTranslations: Record<string, string> = {
   "Hardware settings saved.": "تم حفظ إعدادات الأجهزة.",
   "USB relay": "مرحّل USB",
   "Receipt printer (ESC/POS kick)": "طابعة الفواتير (أمر ESC/POS)",
+  "Customer display": "شاشة العميل",
+  "Shows the amount due and the paid total on the customer-facing line display.": "تعرض المبلغ المستحق والإجمالي المدفوع على شاشة العميل.",
+  "Display address": "عنوان الشاشة",
+  "Columns": "الأعمدة",
+  "Test display": "اختبار الشاشة",
+  "Display test sent.": "تم إرسال اختبار الشاشة.",
   // Item Master — second-level masters and the dbo.items boolean flags.
   "Masters": "الرئيسية",
   "Categories": "الفئات",

@@ -10,6 +10,9 @@
 
 export type TerminalConnection = 'disabled' | 'mock' | 'tcp' | 'serial' | 'cloud';
 export type DrawerConnection = 'disabled' | 'mock' | 'printer' | 'relay';
+// Customer-facing line display (2x20 VFD or similar). Serial needs the System.IO.Ports package on
+// the local service, so it is not offered until that driver exists.
+export type CustomerDisplayConnection = 'disabled' | 'mock' | 'tcp';
 // Split payments can carry several card rows (e.g. part mada, part Visa). The terminal can be
 // called once per row (each approval reconciles to its own tender) or once for the summed amount.
 export type SplitTenderMode = 'per-tender' | 'summed';
@@ -38,6 +41,11 @@ export interface HardwareSettings {
   openDrawerOnCashSale: boolean;
   openDrawerOnCashRefund: boolean;
   openDrawerOnShiftOpen: boolean;
+
+  customerDisplayConnection: CustomerDisplayConnection;
+  customerDisplayAddress: string;
+  customerDisplayPort: number;
+  customerDisplayColumns: number; // characters per line (20 is the common 2x20 VFD)
 }
 
 export const DEFAULT_HARDWARE_SETTINGS: HardwareSettings = {
@@ -57,6 +65,11 @@ export const DEFAULT_HARDWARE_SETTINGS: HardwareSettings = {
   openDrawerOnCashSale: true,
   openDrawerOnCashRefund: true,
   openDrawerOnShiftOpen: true,
+
+  customerDisplayConnection: 'disabled',
+  customerDisplayAddress: '127.0.0.1',
+  customerDisplayPort: 0,
+  customerDisplayColumns: 20,
 };
 
 export const TERMINAL_CONNECTIONS: { id: TerminalConnection; label: string }[] = [
@@ -72,6 +85,12 @@ export const DRAWER_CONNECTIONS: { id: DrawerConnection; label: string }[] = [
   { id: 'mock', label: 'Mock (test)' },
   { id: 'printer', label: 'Receipt printer (ESC/POS kick)' },
   { id: 'relay', label: 'USB relay' },
+];
+
+export const CUSTOMER_DISPLAY_CONNECTIONS: { id: CustomerDisplayConnection; label: string }[] = [
+  { id: 'disabled', label: 'Disabled' },
+  { id: 'mock', label: 'Mock (test)' },
+  { id: 'tcp', label: 'TCP/IP' },
 ];
 
 // Answers from the local hardware service (dotnet-pos /Hardware/*). Amounts are SAR and the
@@ -107,4 +126,11 @@ export interface TerminalStatusResult {
   authCode?: string | null;
   rrn?: string | null;
   message?: string | null;
+}
+
+export interface CustomerDisplayResult {
+  connection: string;
+  shown: boolean;
+  line1: string;
+  line2: string;
 }

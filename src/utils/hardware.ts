@@ -31,6 +31,17 @@ export function validateHardwareSettings(s: HardwareSettings): HardwareFieldErro
     errors.drawerPort = 'Enter the relay port (COM3).';
   }
 
+  if (s.customerDisplayConnection !== 'disabled') {
+    if (!Number.isSafeInteger(s.customerDisplayColumns) || s.customerDisplayColumns < 16 || s.customerDisplayColumns > 40) {
+      errors.customerDisplayColumns = 'Columns must be 16-40.';
+    }
+    if (s.customerDisplayConnection === 'tcp') {
+      if (!s.customerDisplayAddress.trim()) errors.customerDisplayAddress = 'Enter the display address.';
+      const port = Number(s.customerDisplayPort);
+      if (!Number.isSafeInteger(port) || port < 1 || port > 65535) errors.customerDisplayPort = 'Port must be 1-65535.';
+    }
+  }
+
   return errors;
 }
 
