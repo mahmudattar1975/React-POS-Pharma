@@ -1,11 +1,17 @@
-// Settings > Hardware. Chooses how the till reaches the payment terminal and the cash drawer.
-// This screen is configuration only: the drivers live in the local dotnet-pos service, and a
-// register with no hardware keeps working with both connections set to Disabled.
-import { useEffect, useState } from 'react';
+// Settings > Hardware. Chooses how the till reaches the payment terminal, the cash drawer and the
+// customer display. Configuration only: the drivers live in the local dotnet-pos service, and with
+// everything Disabled the register keeps working with no hardware at all.
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Alert, Box, Button, Checkbox, Divider, FormControlLabel, Paper, Stack, TextField,
-  ToggleButton, ToggleButtonGroup, Typography,
+  Alert, Box, Button, Checkbox, Chip, CircularProgress, Divider, FormControlLabel, Paper,
+  Stack, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
+import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
+import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
+import MonitorOutlinedIcon from '@mui/icons-material/MonitorOutlined';
+import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
+import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import { T, useT } from '../../i18n';
 import { useHardwareStore } from '../../store/hardwareStore';
 import { validateHardwareSettings } from '../../utils/hardware';
@@ -15,12 +21,71 @@ import {
   type HardwareSettings,
 } from '../../types/hardware';
 
+// A connection is one of three things, and the colour says which without reading: off, a test
+// driver, or real hardware. The same vocabulary is reused by the chips and the selected buttons.
+type Tone = 'off' | 'test' | 'live';
+
+const TONE_LABEL: Record<Tone, string> = { off: 'Disabled', test: 'Test mode', live: 'Live' };
+const TONE_CHIP: Record<Tone, 'default' | 'warning' | 'success'> = { off: 'default', test: 'warning', live: 'success' };
+const TONE_DOT: Record<Tone, string> = { off: 'grey.400', test: 'warning.main', live: 'success.main' };
+
+function toneFor(connection: string): Tone {
+  if (connection === 'disabled') return 'off';
+  if (connection === 'mock') return 'test';
+  return 'live';
+}
+
+// Selected options carry the tone colour; unselected stay quiet so the eye lands on what is on.
+function toneButtonSx(tone: Tone) {
+  const main = tone === 'live' ? 'success.main' : tone === 'test' ? 'warning.main' : 'grey.500';
+  const dark = tone === 'live' ? 'success.dark' : tone === 'test' ? 'warning.dark' : 'grey.700';
+  return {
+    textTransform: 'none',
+    '&.Mui-selected': {
+      bgcolor: main,
+      color: 'common.white',
+      '&:hover': { bgcolor: dark },
+    },
+  };
+}
+
+function StatusChip({ connection }: { connection: string }) {
+  const tone = toneFor(connection);
+  return (
+    <Chip
+      size="small"
+      color={TONE_CHIP[tone]}
+      variant={tone === 'off' ? 'outlined' : 'filled'}
+      label={<T>{TONE_LABEL[tone]}</T>}
+      sx={{ height: 22, '& .MuiChip-label': { px: 1, fontSize: 12 } }}
+    />
+  );
+}
+
+function SectionHeader({
+  icon, title, connection, caption,
+}: { icon: ReactNode; title: string; connection: string; caption: string }) {
+  return (
+    <Box>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.25 }}>
+        <Box sx={{ display: 'flex', color: 'text.secondary' }}>{icon}</Box>
+        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}><T>{title}</T></Typography>
+        <StatusChip connection={connection} />
+      </Stack>
+      <Typography variant="caption" color="text.secondary"><T>{caption}</T></Typography>
+    </Box>
+  );
+}
+
 export default function HardwareSettingsPanel() {
   const tr = useT();
   const { hardware, update } = useHardwareStore();
   const [form, setForm] = useState<HardwareSettings>(hardware);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [serviceOnline, setServiceOnline] = useState<boolean | null>(null);
+  const [testing, setTesting] = useState(false);
   const [displayTest, setDisplayTest] = useState<{ ok: boolean; message: string } | null>(null);
 
   // The local service is the source of truth for the drivers; the store is the offline cache that
@@ -30,11 +95,12 @@ export default function HardwareSettingsPanel() {
     getHardwareSettings()
       .then((remote) => {
         if (cancelled) return;
+        setServiceOnline(true);
         // Merge over the local form so a field the service does not know yet is never erased.
         setForm((current) => ({ ...current, ...remote }));
         update(remote);
       })
-      .catch(() => undefined);
+      .catch(() => { if (!cancelled) setServiceOnline(false); });
     return () => { cancelled = true; };
   }, [update]);
 
@@ -44,46 +110,74 @@ export default function HardwareSettingsPanel() {
 
   const errors = validateHardwareSettings(form);
   const hasErrors = Object.keys(errors).length > 0;
+  // Save only lights up when there is something to save - a permanently enabled button teaches
+  // nothing about whether the last click did anything.
+  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(hardware), [form, hardware]);
   const terminalOn = form.terminalConnection !== 'disabled';
   const drawerOn = form.drawerConnection !== 'disabled';
   const displayOn = form.customerDisplayConnection !== 'disabled';
 
   async function testDisplay() {
+    setTesting(true);
     setDisplayTest(null);
     try {
       await showCustomerDisplay('PHARMACY', 'READY');
       setDisplayTest({ ok: true, message: tr('Display test sent.') });
     } catch (err) {
       setDisplayTest({ ok: false, message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setTesting(false);
     }
   }
 
   function save() {
-    if (hasErrors) return;
+    if (hasErrors || !dirty) return;
     update(form);
     setRemoteError(null);
+    setSaving(true);
     saveHardwareSettings(form)
       .then(() => {
+        setServiceOnline(true);
         setSaved(true);
-        setTimeout(() => setSaved(false), 2000);
+        setTimeout(() => setSaved(false), 2500);
       })
       .catch((err) => {
         // The store keeps the choice for the next attempt, but the drivers still read the old
         // file until the service accepts it - say so instead of pretending it was applied.
         setRemoteError(err instanceof Error ? err.message : String(err));
-      });
+      })
+      .finally(() => setSaving(false));
   }
+
+  const summary = [
+    { label: 'Terminal', connection: form.terminalConnection },
+    { label: 'Drawer', connection: form.drawerConnection },
+    { label: 'Display', connection: form.customerDisplayConnection },
+  ];
 
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack spacing={2.5}>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+          {summary.map((entry) => (
+            <Chip
+              key={entry.label}
+              size="small"
+              variant="outlined"
+              icon={<Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: TONE_DOT[toneFor(entry.connection)], ml: 1 }} />}
+              label={`${tr(entry.label)}: ${tr(TONE_LABEL[toneFor(entry.connection)])}`}
+            />
+          ))}
+        </Stack>
+
         {/* ---------------------------------- payment terminal ------------------------------- */}
         <Box>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}><T>Payment terminal</T></Typography>
-          <Typography variant="caption" color="text.secondary">
-            <T>Card tenders are sent to the terminal before the sale completes. The terminal approves
-            the amount and its reference is stored on the payment.</T>
-          </Typography>
+          <SectionHeader
+            icon={<PointOfSaleOutlinedIcon fontSize="small" />}
+            title="Payment terminal"
+            connection={form.terminalConnection}
+            caption="Card tenders are sent to the terminal before the sale completes. The terminal approves the amount and its reference is stored on the payment."
+          />
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -92,7 +186,7 @@ export default function HardwareSettingsPanel() {
             sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}
           >
             {TERMINAL_CONNECTIONS.map((c) => (
-              <ToggleButton key={c.id} value={c.id}>{tr(c.label)}</ToggleButton>
+              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id))}>{tr(c.label)}</ToggleButton>
             ))}
           </ToggleButtonGroup>
 
@@ -102,15 +196,11 @@ export default function HardwareSettingsPanel() {
                 <TextField
                   size="small"
                   fullWidth
-                  label={tr(
-                    form.terminalConnection === 'serial' ? 'Serial port'
-                      : form.terminalConnection === 'cloud' ? 'Service URL'
-                        : 'Terminal host',
-                  )}
+                  label={tr(form.terminalConnection === 'serial' ? 'Serial port' : form.terminalConnection === 'cloud' ? 'Service URL' : 'Terminal host')}
                   value={form.terminalAddress}
                   onChange={(e) => set('terminalAddress', e.target.value)}
                   error={!!errors.terminalAddress}
-                  helperText={errors.terminalAddress}
+                  helperText={errors.terminalAddress ?? tr('From the terminal integration sheet.')}
                 />
               )}
               {form.terminalConnection === 'tcp' && (
@@ -185,11 +275,12 @@ export default function HardwareSettingsPanel() {
 
         {/* ------------------------------------ cash drawer ----------------------------------- */}
         <Box>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}><T>Cash drawer</T></Typography>
-          <Typography variant="caption" color="text.secondary">
-            <T>The drawer opens through the receipt printer's kick-out line or a USB relay. It is only
-            opened when cash is involved, never on a card-only sale.</T>
-          </Typography>
+          <SectionHeader
+            icon={<AccountBalanceWalletOutlinedIcon fontSize="small" />}
+            title="Cash drawer"
+            connection={form.drawerConnection}
+            caption="The drawer opens through the receipt printer's kick-out line or a USB relay. It is only opened when cash is involved, never on a card-only sale."
+          />
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -198,7 +289,7 @@ export default function HardwareSettingsPanel() {
             sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}
           >
             {DRAWER_CONNECTIONS.map((c) => (
-              <ToggleButton key={c.id} value={c.id}>{tr(c.label)}</ToggleButton>
+              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id))}>{tr(c.label)}</ToggleButton>
             ))}
           </ToggleButtonGroup>
 
@@ -266,10 +357,12 @@ export default function HardwareSettingsPanel() {
 
         {/* -------------------------------- customer display -------------------------------- */}
         <Box>
-          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}><T>Customer display</T></Typography>
-          <Typography variant="caption" color="text.secondary">
-            <T>Shows the amount due and the paid total on the customer-facing line display.</T>
-          </Typography>
+          <SectionHeader
+            icon={<MonitorOutlinedIcon fontSize="small" />}
+            title="Customer display"
+            connection={form.customerDisplayConnection}
+            caption="Shows the amount due and the paid total on the customer-facing line display."
+          />
           <ToggleButtonGroup
             exclusive
             size="small"
@@ -278,7 +371,7 @@ export default function HardwareSettingsPanel() {
             sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}
           >
             {CUSTOMER_DISPLAY_CONNECTIONS.map((c) => (
-              <ToggleButton key={c.id} value={c.id}>{tr(c.label)}</ToggleButton>
+              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id))}>{tr(c.label)}</ToggleButton>
             ))}
           </ToggleButtonGroup>
 
@@ -317,7 +410,12 @@ export default function HardwareSettingsPanel() {
                 helperText={errors.customerDisplayColumns}
                 sx={{ width: 140 }}
               />
-              <Button variant="outlined" onClick={testDisplay} disabled={hasErrors}>
+              <Button
+                variant="outlined"
+                onClick={testDisplay}
+                disabled={hasErrors || testing}
+                startIcon={testing ? <CircularProgress size={14} /> : undefined}
+              >
                 <T>Test display</T>
               </Button>
             </Stack>
@@ -331,15 +429,45 @@ export default function HardwareSettingsPanel() {
 
         <Divider />
 
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-          <Button variant="contained" onClick={save} disabled={hasErrors}>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button
+            variant="contained"
+            onClick={save}
+            disabled={!dirty || hasErrors || saving}
+            startIcon={saving ? <CircularProgress size={14} color="inherit" /> : <SaveOutlinedIcon />}
+          >
             <T>Save hardware settings</T>
           </Button>
-          <Typography variant="caption" color="text.secondary">
-            <T>Stored on this terminal. The local hardware service reads them.</T>
-          </Typography>
-          {saved && <Alert severity="success" sx={{ py: 0 }}><T>Hardware settings saved.</T></Alert>}
+          {dirty && (
+            <Button color="inherit" startIcon={<RestartAltOutlinedIcon />} onClick={() => setForm(hardware)}>
+              <T>Discard changes</T>
+            </Button>
+          )}
+          <Box sx={{ flex: 1 }} />
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+            <Box
+              sx={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                bgcolor: serviceOnline === false ? 'error.main' : serviceOnline ? 'success.main' : 'grey.400',
+              }}
+            />
+            <Typography variant="caption" color="text.secondary">
+              {serviceOnline === false
+                ? <T>Local hardware service offline</T>
+                : serviceOnline
+                  ? <T>Local hardware service connected</T>
+                  : <T>Checking the local hardware service…</T>}
+            </Typography>
+          </Stack>
         </Stack>
+
+        {saved && (
+          <Alert severity="success" icon={<CheckCircleOutlineIcon />} sx={{ py: 0 }}>
+            <T>Hardware settings saved.</T>
+          </Alert>
+        )}
         {remoteError && (
           <Alert severity="warning">
             <T>Saved on this terminal, but the local hardware service did not accept it:</T> {remoteError}
