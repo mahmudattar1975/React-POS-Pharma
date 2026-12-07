@@ -1,0 +1,71 @@
+diff --git a/server/src/routes/items.ts b/server/src/routes/items.ts
+index 27ce814..78aff37 100644
+--- a/server/src/routes/items.ts
++++ b/server/src/routes/items.ts
+@@ -27,6 +27,13 @@ interface AppRow {
+   vatRate: number;
+   controlledStatus: string | null;
+   requiresBatchTracking: boolean;
++  requiresExpiryDate: boolean;
++  requiresSerialNumber: boolean;
++  requiresPrescription: boolean;
++  isControlledDrug: boolean;
++  isNarcotic: boolean;
++  isTaxable: boolean;
++  isTemperatureSensitive: boolean;
+   reorderLevel: number;
+   vendorNo: string | null;
+   manufacturerNo: string | null;
+@@ -235,7 +244,9 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
+           select: {
+             id: true, barcode: true, nameAr: true, nameEn: true, unit: true, category: true,
+             categoryId: true, basePrice: true, vatRate: true, controlledStatus: true,
+-            requiresBatchTracking: true, reorderLevel: true, vendorNo: true, manufacturerNo: true,
++            requiresBatchTracking: true, requiresExpiryDate: true, requiresSerialNumber: true,
++            requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
++            isTemperatureSensitive: true, reorderLevel: true, vendorNo: true, manufacturerNo: true,
+           },
+         }),
+       ),
+@@ -332,6 +343,15 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
+           // set in the app", so an update leaves an existing value alone.
+           controlledStatus: row.controlledStatus ?? undefined,
+           requiresBatchTracking: row.requiresBatchTracking,
++          // Blank switch cells are absent from `data`: Prisma keeps the existing SQL value on update
++          // and the column default on create. hasExpiry is the wire name for requiresExpiryDate.
++          ...(row.hasExpiry !== undefined ? { requiresExpiryDate: row.hasExpiry } : {}),
++          ...(row.requiresSerialNumber !== undefined ? { requiresSerialNumber: row.requiresSerialNumber } : {}),
++          ...(row.requiresPrescription !== undefined ? { requiresPrescription: row.requiresPrescription } : {}),
++          ...(row.isControlledDrug !== undefined ? { isControlledDrug: row.isControlledDrug } : {}),
++          ...(row.isNarcotic !== undefined ? { isNarcotic: row.isNarcotic } : {}),
++          ...(row.isTaxable !== undefined ? { isTaxable: row.isTaxable } : {}),
++          ...(row.isTemperatureSensitive !== undefined ? { isTemperatureSensitive: row.isTemperatureSensitive } : {}),
+           reorderLevel: row.reorderLevel,
+           // Blank Excel cells leave the existing vendor/manufacturer untouched.
+           ...(row.vendorNo !== undefined ? { vendorNo: row.vendorNo } : {}),
+@@ -418,6 +438,10 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
+                 barcode: b.barcode, nameAr: b.nameAr, nameEn: b.nameEn, unit: b.unit,
+                 category: b.category, categoryId: b.categoryId, basePrice: b.basePrice, vatRate: b.vatRate,
+                 controlledStatus: b.controlledStatus ?? undefined, requiresBatchTracking: b.requiresBatchTracking,
++                requiresExpiryDate: b.requiresExpiryDate, requiresSerialNumber: b.requiresSerialNumber,
++                requiresPrescription: b.requiresPrescription, isControlledDrug: b.isControlledDrug,
++                isNarcotic: b.isNarcotic, isTaxable: b.isTaxable,
++                isTemperatureSensitive: b.isTemperatureSensitive,
+                 reorderLevel: b.reorderLevel,
+                 vendorNo: b.vendorNo, manufacturerNo: b.manufacturerNo,
+               },
+@@ -452,6 +476,14 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
+         basePrice: row.basePrice,
+         vatRate: row.vatRate,
+         requiresBatchTracking: row.requiresBatchTracking,
++        // Wire name matches /api/items and the offline store (positive "has expiry").
++        hasExpiry: row.hasExpiry,
++        requiresSerialNumber: row.requiresSerialNumber,
++        requiresPrescription: row.requiresPrescription,
++        isControlledDrug: row.isControlledDrug,
++        isNarcotic: row.isNarcotic,
++        isTaxable: row.isTaxable,
++        isTemperatureSensitive: row.isTemperatureSensitive,
+         reorderLevel: row.reorderLevel,
+         controlledStatus: row.controlledStatus ?? null,
+         isActive: row.isActive,
