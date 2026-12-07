@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { tenantPersistStorage } from '../utils/tenantStorage';
 import type { Item, Batch, Offer, ControlledStatus, PackLevel, PackConfig } from '../types/catalog';
-import { seedItems, seedBatches, seedOffers, seedUnits } from '../utils/seedData';
+import { seedUnits } from '../utils/seedData';
 import { findUnitByText } from '../utils/units';
 import type { ErpItem, ErpBatch } from '../api/erpApi';
 import { computeCostPrice } from '../utils/pricing';
@@ -17,16 +17,13 @@ import { usePendingSyncStore } from './pendingSyncStore';
 import { useAuthStore } from './authStore';
 import {
   LEGACY_BRANCH_ID,
-  SHARED_SEED_BRANCH_ID,
   belongsToBranch,
   currentBranchId,
   stampLegacyBranch,
 } from '../utils/branchScope';
 
 // Items pulled in live from XPH get a namespaced id (`erp-<itemNo>`) so they can never collide
-// with the local seed catalog's own ids (`itm-1`, etc.) - the two catalogs coexist in the same
-// store rather than one replacing the other, since seed data still works standalone with no
-// server running (see cartStore.ts's fallback).
+// with SQL-synced ids (`imp-<id>`, etc.) - the two sources coexist in the same store.
 export function erpItemId(itemNo: number): string {
   return `erp-${itemNo}`;
 }
@@ -236,9 +233,11 @@ export const CATALOG_STORE_NAME = 'pharmacy-catalog';
 export const useCatalogStore = create<CatalogState>()(
   persist(
     (set, get) => ({
-      items: seedItems,
-      batches: seedBatches,
-      offers: seedOffers,
+      // Catalogue master data is loaded from SQL dbo.items via /api/items (syncSharedCatalog).
+      // Demo seeds are intentionally not used.
+      items: [],
+      batches: [],
+      offers: [],
       importedTransfers: [],
       receivingLog: [],
       wasfatyMappingLog: [],
@@ -833,57 +832,22 @@ export const useCatalogStore = create<CatalogState>()(
       // Split persistence: the multi-MB item master is only rewritten when items change, so a sale
       // that decrements a batch no longer re-serializes the whole catalogue (see tenantPersistStorage).
       storage: tenantPersistStorage<CatalogState>(),
-      // Without this, zustand's default merge just spreads persistedState over the freshly-built
-      // initial state - so items/batches/offers from localStorage (a returning browser session)
-      // fully REPLACE the current seedItems/seedBatches/seedOffers arrays, silently hiding any new
-      // demo item added to seedData.ts from every browser that already has an older catalog saved.
-      // Instead: keep the persisted rows (so local edits like controlledStatus or decremented qty
-      // survive a reload), but append any seed row whose id isn't already present.
+      // Keep persisted rows (local edits, decremented qty) but never merge demo seeds.
+      // Master items come from SQL dbo.items via /api/items sync; batches/offers come from
+      // real receiving/purchasing flows or explicit imports.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<CatalogState>;
-        // Backfill the dosage links added to the starter items in seedData.ts. The check is on the
-        // FIELD being absent, not empty: an owner who deliberately cleared every direction on an
-        // item must not have the seed links silently reinstated on the next reload.
-        const seedById = new Map(current.items.map((i) => [i.id, i]));
-        const persistedItems = (p.items ?? current.items).map((i) => {
-          const seed = seedById.get(i.id);
-          let next = i;
-          if (next.dosageIds === undefined && seed?.dosageIds) {
-            next = { ...next, dosageIds: seed.dosageIds, defaultDosageId: seed.defaultDosageId };
-          }
-          // Same field-absence rule for the Wasfaty mapping added to the starter items. A deliberate
-          // clear stores `wasfatyEligible: false`, so this only fills rows saved before the field
-          // existed - it never re-maps an item the owner took off the list.
-          if (
-            next.nupcoCode === undefined &&
-            next.wasfatyEligible === undefined &&
-            (seed?.nupcoCode !== undefined || seed?.wasfatyEligible !== undefined)
-          ) {
-            next = {
-              ...next,
-              nupcoCode: seed.nupcoCode,
-              wasfatyPrice: seed.wasfatyPrice,
-              wasfatyEligible: seed.wasfatyEligible,
-            };
-          }
-          return next;
-        });
+        const persistedItems = (p.items ?? current.items).map((i) => ({ ...i }));
         // Backfills batches saved before purchasePrice/purchaseDiscountPercent existed on Batch -
         // without this, a batch from an older browser session has those fields as `undefined`,
         // and InventoryPage.tsx's `batch.purchasePrice.toFixed(2)` throws, blanking the whole page
         // (confirmed live: TypeError, no error boundary catches it). costPrice is the best
         // available stand-in for the old "purchase price" since nothing before this tracked a
         // separate pre-discount price.
-        // The batches shipped in seedData.ts are demo starter stock, not goods any real branch
-        // received. Give them a shared id so a brand-new till can sell on day one even when its
-        // terminal is configured to a branch other than the legacy RIY register. Stock a browser
-        // actually saved before branch scoping had no id and is treated as the old RIY register.
-        const seedBatchIds = new Set(current.batches.map((b) => b.id));
+        // Stock saved before branch scoping had no id and is treated as the old RIY register.
         const persistedBatches = (p.batches ?? current.batches).map((b) => ({
           ...b,
-          branchId:
-            b.branchId ??
-            (seedBatchIds.has(b.id) ? SHARED_SEED_BRANCH_ID : LEGACY_BRANCH_ID),
+          branchId: b.branchId ?? LEGACY_BRANCH_ID,
           purchasePrice: b.purchasePrice ?? b.costPrice ?? 0,
           purchaseDiscountPercent: b.purchaseDiscountPercent ?? 0,
           costPrice: b.costPrice ?? 0,
@@ -901,7 +865,7 @@ export const useCatalogStore = create<CatalogState>()(
             ...persistedBatches,
             ...current.batches
               .filter((b) => !batchIds.has(b.id))
-              .map((b) => ({ ...b, branchId: b.branchId ?? SHARED_SEED_BRANCH_ID })),
+              .map((b) => ({ ...b, branchId: b.branchId ?? LEGACY_BRANCH_ID })),
           ],
           receivingLog: persistedReceivingLog,
           offers: [...persistedOffers, ...current.offers.filter((o) => !offerIds.has(o.id))],
