@@ -42,6 +42,9 @@ import { hasDosages } from '../../utils/dosages';
 import { buildPrescriptionLabels, type PrescriptionLabel } from '../../utils/prescriptionLabel';
 import { maskNationalId, unmappedWasfatyLines } from '../../utils/wasfaty';
 import * as posApi from '../../api/posApi';
+import * as hardwareApi from '../../api/hardwareApi';
+import { useHardwareStore } from '../../store/hardwareStore';
+import { chargeCardTenders, shouldOpenDrawer } from '../../utils/hardwareCheckout';
 import * as wasfatyApi from '../../api/wasfatyApi';
 import { usePendingSyncStore } from '../../store/pendingSyncStore';
 import { usePrescriptionStore } from '../../store/prescriptionStore';
@@ -366,6 +369,21 @@ export default function POSPage() {
         ? [...patientPayments.filter((p) => p.method !== 'wasfaty'), { method: 'wasfaty', amount: coveredTotal }]
         : patientPayments;
 
+    // Hardware: charge the card legs on the terminal BEFORE the invoice is issued. A decline
+    // aborts the checkout with the cart intact; an earlier approved leg is reversed inside the
+    // helper. With the terminal disabled this is skipped and the tender is recorded as before.
+    const hardware = useHardwareStore.getState().hardware;
+    let settledPayments = payments;
+    if (hardware.terminalConnection !== 'disabled') {
+      const charged = await chargeCardTenders(payments, invoiceNo, hardwareApi.terminalSale, hardwareApi.terminalCancel);
+      if (!charged.ok) {
+        setIsSubmittingSale(false);
+        notify(`Payment terminal: ${charged.message}`, 'warning');
+        return;
+      }
+      settledPayments = charged.payments;
+    }
+
     // Points are phone-linked, like the legacy patient ledger - an anonymous walk-in sale never
     // earns, and only ever redeems if the till happened to have a real customer selected. On a
     // Wasfaty sale, points accrue on the patient's own spend, not on the government-covered part.
@@ -461,7 +479,7 @@ export default function POSPage() {
         customerNameEn: customer.nameEn,
         customerVatNumber: customer.vatNumber || undefined,
         lines: saleLines,
-        payments,
+        payments: settledPayments,
       }));
       zatcaQrBase64 = result.qrBase64;
       zatcaStatus = statusFromSubmission(result, invoiceType);
@@ -496,7 +514,7 @@ export default function POSPage() {
       const posResult = await posApi.createSale({
         invoiceNo,
         customerName: customer.nameEn || customer.nameAr,
-        payments: payments.map((p) => ({ method: POS_PAYMENT_METHOD[p.method], amount: p.amount })),
+        payments: settledPayments.map((p) => ({ method: POS_PAYMENT_METHOD[p.method], amount: p.amount })),
         items: lines.map((l) => ({
           barcode: itemById(l.itemId)?.barcode ?? l.itemId,
           name: l.itemNameEn,
@@ -536,7 +554,7 @@ export default function POSPage() {
       totalVatAmount: t.totalVatAmount,
       totalInclVat: t.totalInclVat,
       totalIncentive: round2(saleLines.reduce((s, l) => s + (l.incentiveAmount ?? 0), 0)),
-      payments,
+      payments: settledPayments,
       // Phase 2 evidence (UUID, ICV, invoice hash, environment) from the submission attempt above;
       // the QR is the stamped one when ZATCA answered, otherwise the Phase 1 fallback.
       ...zatcaEvidence,
@@ -601,6 +619,12 @@ export default function POSPage() {
     if (pointsRedeemed > 0) redeemPoints(customer.id, pointsRedeemed);
     if (pointsEarned > 0) earnPoints(customer.id, pointsEarned);
     recordSale(invoice);
+
+    // Physical drawer: cash in this sale means it must open for change. Fire and forget - a
+    // printer/drawer fault must never undo a sale that is already recorded.
+    if (shouldOpenDrawer(settledPayments, hardware, 'sale')) {
+      hardwareApi.openCashDrawer(`sale ${invoiceNo}`).catch((err) => console.warn('Cash drawer failed:', err));
+    }
 
     // Best-effort record of incentive/profit bonus granted on this sale. Never blocks the sale
     // (same "never block a sale" principle as the ZATCA submission and dotnet-pos mirror above).

@@ -18,6 +18,12 @@ export interface Payment {
   cardNetwork?: CardNetwork; // set only when method === 'card' - which scheme, for reconciliation against the card terminal's own batch report
   insuranceCompany?: string; // set only when method === 'insurance'
   insuranceApprovalCode?: string; // optional claim/authorization reference from the insurer, for reconciliation
+  // Terminal approval captured when this card tender was charged on the EPT. Absent when the
+  // terminal is disabled or the tender was recorded without a terminal.
+  terminalReference?: string;
+  terminalAuthCode?: string;
+  terminalRrn?: string;
+  terminalId?: string;
 }
 
 export interface SaleLine {

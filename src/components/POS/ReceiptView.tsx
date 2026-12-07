@@ -93,7 +93,11 @@ const CARD_NETWORK_LABEL: Record<CardNetwork, string> = {
 };
 
 function paymentLabel(p: Payment): string {
-  if (p.method === 'card') return p.cardNetwork ? CARD_NETWORK_LABEL[p.cardNetwork] : 'Card';
+  if (p.method === 'card') {
+    const label = p.cardNetwork ? CARD_NETWORK_LABEL[p.cardNetwork] : 'Card';
+    // The terminal's approval code is what reconciles this slip against the card batch report.
+    return p.terminalAuthCode ? `${label} · ${p.terminalAuthCode}` : label;
+  }
   if (p.method === 'insurance') return p.insuranceCompany ? `Insurance (${p.insuranceCompany})` : 'Insurance';
   if (p.method === 'points') return 'Loyalty points';
   // The NUPCO/Wasfaty coverage leg. It is real settlement of the invoice (not a discount), so it is

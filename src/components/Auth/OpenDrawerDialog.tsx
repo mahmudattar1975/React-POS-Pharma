@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button, Typography, Alert } from '@mui/material';
 import { useShiftStore } from '../../store/shiftStore';
 import { useAuthStore } from '../../store/authStore';
+import { useHardwareStore } from '../../store/hardwareStore';
+import { openCashDrawer } from '../../api/hardwareApi';
 
 import { T, useT } from '../../i18n';
 // Blocks the whole app behind having an open drawer for the logged-in cashier - mirrors the
@@ -28,6 +30,12 @@ export default function OpenDrawerDialog() {
     setError(null);
     try {
       await open(amount);
+      // The shift is the cashier's drawer session, so starting it is also when the physical
+      // drawer should be pulsed. Best effort: a printer fault must not block the shift.
+      const hardware = useHardwareStore.getState().hardware;
+      if (hardware.drawerConnection !== 'disabled' && hardware.openDrawerOnShiftOpen) {
+        openCashDrawer('shift open').catch(() => undefined);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to open drawer.');
     } finally {

@@ -13,6 +13,7 @@ import ZatcaOnboardingPanel from '../Zatca/ZatcaOnboardingPanel';
 import ErpTestPanel from './ErpTestPanel';
 import WasfatySettingsPanel from './WasfatySettingsPanel';
 import RsdSettingsPanel from './RsdSettingsPanel';
+import HardwareSettingsPanel from './HardwareSettingsPanel';
 import BranchesPanel from './BranchesPanel';
 
 // Settings owns the ZATCA SETUP: the company/device identity the certificate is issued to and the
@@ -194,6 +195,18 @@ export default function SettingsPage() {
           Point of Sale &gt; RSD Reporting tab.</T>
         </Typography>
         <RsdSettingsPanel />
+      </Box>
+
+      <Box sx={{ mt: 3 }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+          <T>Hardware / Payment terminal</T>
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          <T>Choose how card payments reach the electronic payment terminal and when the cash drawer
+          opens. Drivers run in the local service; with everything disabled the register sells exactly
+          as before.</T>
+        </Typography>
+        <HardwareSettingsPanel />
       </Box>
 
       <Box sx={{ mt: 3 }}>
