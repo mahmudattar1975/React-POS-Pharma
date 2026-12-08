@@ -64,10 +64,12 @@ model Sale {
   lines            SaleLine[]
   payments         Payment[]
   returns          ReturnRecord[]
-  incentiveRecords IncentiveRecord[]
+  branch           Branch         @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([branchId])
-  @@index([companyId, branchId])
+  // Phase 5.2: central branch reports filter by company + branch + date range, so the composite
+  // ends in `date` (the old [companyId, branchId] prefix is covered by this index).
+  @@index([companyId, branchId, date])
   @@map("sales")
 }
 
@@ -141,8 +143,10 @@ model ReturnRecord {
 
   lines ReturnLine[]
 
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
   @@index([branchId])
-  @@index([companyId, branchId])
+  @@index([companyId, branchId, date])
   @@map("return_records")
 }
 
@@ -181,9 +185,98 @@ model Branch {
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
 
+  sales            Sale[]
+  returns          ReturnRecord[]
+  batches          Batch[]
+  receivingEvents  ReceivingBackupEvent[]
+  purchases        PurchaseInvoiceMirror[]
+
   @@index([isActive])
   @@index([companyId])
   @@map("branches")
+}
+
+// Server-side document-number counters (Phase 2, docs/branch-numbering-design.md): one row per
+// (company, branch, kind) holding the NEXT number to issue. POST /api/documents/allocate reserves
+// a contiguous range in a transaction so two terminals of one branch never issue the same number.
+// No FK by design: this is an operational counter keyed by the verified tenant, created on first
+// allocation for a branch that may not have a master row in legacy/test databases.
+model DocumentCounter {
+  companyId  String   @db.NVarChar(100)
+  branchId   String   @db.NVarChar(100)
+  docKind    String   @db.NVarChar(50) // 'sale_simplified' | 'sale_standard' | 'sale_return' | 'purchase' | 'purchase_return'
+  nextValue  Int
+  updatedAt  DateTime @updatedAt
+
+  @@id([companyId, branchId, docKind])
+  @@map("document_counters")
+}
+
+// Purchase-invoice SQL mirror (Phase 3): the central document/payables copy of what each
+// terminal posts locally. Stock itself is NOT moved here — receiving backups already mirror
+// batch quantities, and double-counting them would corrupt on-hand balances. The browser
+// document id/invoiceNo are the natural keys; re-posts and retries upsert by them.
+model PurchaseInvoiceMirror {
+  id                String  @id @db.NVarChar(100)
+  invoiceNo         String  @unique @db.NVarChar(50)
+  branchId          String  @db.NVarChar(100)
+  companyId         String  @db.NVarChar(100) @default("cc-co-001")
+  vendorId          String? @db.NVarChar(100)
+  vendorNo          String? @db.NVarChar(50)
+  vendorNameEn      String  @db.NVarChar(100)
+  vendorNameAr      String  @db.NVarChar(200)
+  vendorInvoiceNo   String  @db.NVarChar(100)
+  partyType         Int?
+  isReturn          Boolean @default(false)
+  originalInvoiceNo String? @db.NVarChar(100)
+  date              DateTime
+  receivedAt        DateTime?
+  receivedBy        String? @db.NVarChar(100)
+  costCenterId      String? @db.NVarChar(100)
+  notes             String? @db.NVarChar(1000)
+  subtotalExclVat   Decimal @db.Decimal(12, 3)
+  totalDiscount     Decimal @db.Decimal(12, 3)
+  totalBonusValue   Decimal @db.Decimal(12, 3)
+  netExclVat        Decimal @db.Decimal(12, 3)
+  totalVatAmount    Decimal @db.Decimal(12, 3)
+  totalInclVat      Decimal @db.Decimal(12, 3)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  branch Branch             @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lines  PurchaseLineMirror[]
+
+  @@index([companyId, branchId, date])
+  @@index([vendorInvoiceNo])
+  @@map("purchase_invoices")
+}
+
+model PurchaseLineMirror {
+  id                      String    @id @default(uuid()) @db.NVarChar(100)
+  // Browser line id (only unique within its document) kept for traceability; the surrogate PK
+  // above is what SQL relations use, so two terminals generating the same line id never collide.
+  lineIdText              String    @db.NVarChar(100)
+  purchaseInvoiceId       String    @db.NVarChar(100)
+  purchaseInvoice         PurchaseInvoiceMirror @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  itemId                  Decimal   @db.Decimal(8, 0)
+  itemIdText              String    @db.NVarChar(100)
+  itemNameEn              String    @db.NVarChar(100)
+  itemNameAr              String    @db.NVarChar(200)
+  batchNo                 String?   @db.NVarChar(50)
+  expiryDate              DateTime?
+  qty                     Int
+  bonusQty                Int       @default(0)
+  totalQty                Int
+  unitPurchasePrice       Decimal   @db.Decimal(12, 3)
+  purchaseDiscountPercent Decimal   @db.Decimal(6, 4)
+  unitCostPrice           Decimal   @db.Decimal(12, 3)
+  netExclVat              Decimal   @db.Decimal(12, 3)
+  vatAmount               Decimal   @db.Decimal(12, 3)
+  totalInclVat            Decimal   @db.Decimal(12, 3)
+
+  @@index([purchaseInvoiceId])
+  @@index([itemId])
+  @@map("purchase_lines")
 }
 
 // Mirrors src/types/catalog.ts's Item. id is kept exactly as the app already assigns it elsewhere
@@ -301,7 +394,6 @@ model Item {
   vendor            Vendor?         @relation(fields: [vendorId], references: [vendorId], onDelete: NoAction, onUpdate: NoAction)
   batches           Batch[]
   offers         Offer[]
-  incentives     IncentiveItem[]
 
   @@index([itemNo])
   @@index([gtin])
@@ -484,6 +576,8 @@ model Batch {
   gtin                    String? @db.NVarChar(100)
   salePriceOverride       Decimal? @db.Decimal(12, 3)
 
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
   @@index([branchId, itemId, batchNo])
   @@index([companyId, branchId, itemId, batchNo])
   @@map("batches")
@@ -504,9 +598,61 @@ model ReceivingBackupEvent {
   cashierId  Int
   createdAt  DateTime @default(now())
 
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
   @@index([branchId, itemId, batchNo])
   @@index([companyId, branchId, itemId, batchNo])
+  // Phase 5.2: central receiving-volume report by branch over a date range.
+  @@index([companyId, branchId, createdAt])
   @@map("receiving_backup_events")
+}
+
+// Phase 5.4 (Governance §14): inter-branch stock transfer ledger. A request is opened by the source
+// branch, decided by an administrator, and applied as an atomic SQL movement (decrement source batch,
+// increment/create destination batch). The browser's local stock is intentionally not rewritten by
+// this server-side movement; terminals reconcile it when they receive/sync.
+model StockTransfer {
+  id           String   @id @db.NVarChar(100)
+  transferNo   String   @unique @db.NVarChar(50)
+  companyId    String   @default("cc-co-001") @db.NVarChar(100)
+  fromBranchId String   @db.NVarChar(100)
+  toBranchId   String   @db.NVarChar(100)
+  // 'pending' | 'approved' | 'rejected' | 'cancelled'
+  status       String   @default("pending") @db.NVarChar(20)
+  notes        String?  @db.NVarChar(1000)
+  requestedBy  String?  @db.NVarChar(100)
+  requestedAt  DateTime @default(now())
+  decidedBy    String?  @db.NVarChar(100)
+  decidedAt    DateTime?
+  decisionNote String?  @db.NVarChar(1000)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  lines StockTransferLine[]
+
+  @@index([companyId, status, requestedAt])
+  @@index([companyId, fromBranchId, status])
+  @@index([companyId, toBranchId, status])
+  @@map("stock_transfers")
+}
+
+model StockTransferLine {
+  id           String @id @default(uuid()) @db.NVarChar(100)
+  transferId   String @db.NVarChar(100)
+  transfer     StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  lineNo       Int
+  // Browser item id (kept for traceability) plus the numeric dbo.items row used by the SQL batches.
+  itemId       String  @db.NVarChar(100)
+  itemRowId    Decimal @db.Decimal(8, 0)
+  itemNameEn   String  @db.NVarChar(100)
+  itemNameAr   String  @db.NVarChar(200)
+  batchNo      String  @db.NVarChar(50)
+  qty          Int
+  unitCost     Decimal? @db.Decimal(12, 3)
+
+  @@unique([transferId, lineNo])
+  @@index([transferId])
+  @@map("stock_transfer_lines")
 }
 
 // Mirrors Offer. No real source for this in XPH at all (confirmed live) - every row here is
@@ -527,44 +673,6 @@ model Offer {
   @@map("offers")
 }
 
-// ---- Incentive / profit bonus (Phase A) ---------------------------------------------------
-model IncentiveItem {
-  id            String @db.NVarChar(100) @id @default(cuid())
-  itemId        Decimal @db.Decimal(8, 0)
-  item          Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  incentiveType String @db.NVarChar(100)  // 'percent' | 'amount'
-  rate          Decimal  @db.Decimal(12, 4)
-  activeFrom    DateTime
-  activeTo      DateTime
-  branchNo      Int?
-  active        Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  records IncentiveRecord[]
-
-  @@map("incentive_items")
-}
-
-model IncentiveRecord {
-  id              String @db.NVarChar(100) @id @default(cuid())
-  saleId          String @db.NVarChar(100)
-  sale            Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  invoiceNo       String @db.NVarChar(50)
-  invoiceDate     DateTime
-  itemId          Decimal @db.Decimal(8, 0)
-  itemNameEn      String @db.NVarChar(100)
-  qty             Int
-  saleAmount      Decimal  @db.Decimal(12, 3)
-  incentiveType   String @db.NVarChar(100)  // 'percent' | 'amount'
-  rate            Decimal  @db.Decimal(12, 4)
-  incentiveAmount Decimal  @db.Decimal(12, 3)
-  cashierName     String @db.NVarChar(100)
-  branchNo        Int?
-  createdAt       DateTime @default(now())
-
-  incentiveItemId String? @db.NVarChar(100)
-  incentiveItem   IncentiveItem? @relation(fields: [incentiveItemId], references: [id])
-
-  @@map("incentive_records")
-}
+// The incentive_items/incentive_records tables were dropped from dotnet_pos and no server
+// code uses these models (the live incentive feature runs on dotnet_pos.commission_item);
+// they were removed from the schema so the generated client matches the live database.
