@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
 import { tenantOf } from '../tenant.js';
+import { assertBranchAcceptsWrites } from '../branchActive.js';
 import { RequestError, badRequest, conflict } from '../validation/common.js';
 import { validateReturnInput, validateSaleInput } from '../validation/sales.js';
 import { ensureItemId } from '../items/ids.js';
@@ -40,6 +41,7 @@ salesRouter.post('/', async (req, res) => {
   try {
     const input = validateSaleInput(req.body, cashierOf(req));
     const tenant = tenantOf(req);
+    await assertBranchAcceptsWrites(prisma, tenant);
 
     const outcome = await prisma.$transaction(async (tx) => {
       // SEC-04 idempotency: replayed backups (from the pending-sync queue) must not decrement
@@ -175,6 +177,7 @@ salesRouter.post('/returns', async (req, res) => {
   try {
     const input = validateReturnInput(req.body);
     const tenant = tenantOf(req);
+    await assertBranchAcceptsWrites(prisma, tenant);
 
     const outcome = await prisma.$transaction(async (tx) => {
       // SEC-03 idempotency: a replayed return must not restock the same lines again.

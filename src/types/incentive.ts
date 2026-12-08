@@ -14,7 +14,6 @@ export interface IncentiveItem {
   rate: number;            // 0.05 = 5%  OR  SAR per unit
   activeFrom: string;      // ISO date (yyyy-mm-dd)
   activeTo: string;        // ISO date
-  branchNo?: number;       // optional scope (legacy CORP_NO)
   active: boolean;
 }
 

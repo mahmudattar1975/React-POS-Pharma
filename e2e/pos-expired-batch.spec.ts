@@ -22,7 +22,9 @@ const item = {
 
 const expiredBatch = {
   id: 'bat-expired-e2e',
-  branchId: 'shared-seed',
+  // The E2E till runs unconfigured, so its register is the legacy RIY branch (Phase 2 removed
+  // the shared-seed wildcard that used to make demo batches visible on every branch).
+  branchId: 'cc-br-001',
   itemId: item.id,
   batchNo: EXPIRED_BATCH,
   expiryDate: '2020-01-01',
@@ -35,7 +37,7 @@ const expiredBatch = {
 
 const validBatch = {
   id: 'bat-valid-e2e',
-  branchId: 'shared-seed',
+  branchId: 'cc-br-001',
   itemId: item.id,
   batchNo: VALID_BATCH,
   expiryDate: '2030-01-01',
@@ -55,15 +57,20 @@ const secondValidBatch = {
 };
 
 async function seedCatalog(page: Page, batches: typeof expiredBatch[]) {
-  const key = tenantStorageKey('pharmacy-catalog');
+  // The catalogue persists in two slices (see tenantPersistStorage): the large item master in its
+  // own key, everything else in `rest`. Writing the older single blob would be ignored as soon as
+  // the fixture has written the split keys, so these specs replace the split slices directly.
+  const itemsKey = tenantStorageKey('pharmacy-catalog:items');
+  const restKey = tenantStorageKey('pharmacy-catalog:rest');
   await page.addInitScript(
-    ({ storageKey, seededItem, seededBatches }) => {
+    ({ itemsStorageKey, restStorageKey, seededItem, seededBatches }) => {
+      localStorage.setItem(itemsStorageKey, JSON.stringify([seededItem]));
       localStorage.setItem(
-        storageKey,
-        JSON.stringify({ state: { items: [seededItem], batches: seededBatches, offers: [] }, version: 0 }),
+        restStorageKey,
+        JSON.stringify({ state: { batches: seededBatches, offers: [] }, version: 0 }),
       );
     },
-    { storageKey: key, seededItem: item, seededBatches: batches },
+    { itemsStorageKey: itemsKey, restStorageKey: restKey, seededItem: item, seededBatches: batches },
   );
 }
 

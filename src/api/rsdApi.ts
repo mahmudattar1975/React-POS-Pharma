@@ -160,6 +160,8 @@ export interface RsdSettingsView {
   directToGln: string;
   directPrescriptionId: string;
   source: 'stored' | 'env';
+  // Phase 4.2: 'branch' means the GLN shown here comes from this terminal's branch master.
+  glnSource?: 'branch' | 'stored' | 'env';
 }
 
 export interface RsdSettingsUpdate {

@@ -19,6 +19,7 @@ import { round2 } from '../../utils/vat';
 import { pointsToSar } from '../../utils/loyalty';
 import { formatMoney, formatQty, formatSar, formatUnitPrice } from '../../utils/format';
 import { summariseStagnant } from '../../utils/analytics';
+import CentralBranchReport from './CentralBranchReport';
 
 import { T, useT } from '../../i18n';
 // Each report gets its own name and a coloured icon, so the page reads as a set of separate
@@ -177,6 +178,7 @@ export default function ReportsPage() {
       </Box>
 
       <Box id="reports-print-area">
+      <CentralBranchReport />
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 3 }}>
         {kpis.map((kpi) => {
           const Icon = kpi.icon;

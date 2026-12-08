@@ -5,8 +5,17 @@ import type { CartLine } from '../types/cart';
 import { lineVat, lineTotalInclVat, round2, round3, groupVatByRate, type VatBucket } from './vat';
 import { PACK_LEVEL_LABEL, priceForLevel, sellableQty, tabletsPerBox, tabletsPerUnit, toBaseQty } from './packUnits';
 
-export function activeOfferFor(item: Item, offers: Offer[], today: string): Offer | undefined {
-  return offers.find((o) => o.itemId === item.id && o.activeFrom <= today && today <= o.activeTo);
+// Phase 3 scope: an offer without branchId is chain-wide; one with branchId applies only on
+// that branch. Without a branch context (legacy callers/tests) branch-scoped offers stay off,
+// so an unconfigured caller can never accidentally apply another branch's promotion.
+export function activeOfferFor(item: Item, offers: Offer[], today: string, branchId?: string): Offer | undefined {
+  return offers.find(
+    (o) =>
+      o.itemId === item.id &&
+      o.activeFrom <= today &&
+      today <= o.activeTo &&
+      (!o.branchId || (branchId !== undefined && o.branchId === branchId)),
+  );
 }
 
 // A "buy X get Y free" offer is defined per ITEM on its main unit - the BOX. The cart can hold that
@@ -92,10 +101,11 @@ export function priceCartLine(
   // line of it has to carry the label - that's what blocks a manual discount from stacking on the
   // sibling batch (and disables its Discount button) instead of only on the line that got the
   // free unit.
-  bogoOfferInEffect?: boolean
+  bogoOfferInEffect?: boolean,
+  branchId?: string
 ): CartLine {
   const today = new Date().toISOString().slice(0, 10);
-  const offer = activeOfferFor(item, offers, today);
+  const offer = activeOfferFor(item, offers, today, branchId);
   const level: PackLevel | undefined = item.pack ? packLevel : undefined;
   const unitPrice = resolveSalePrice(item, batch, level);
   const gross = round2(qty * unitPrice);

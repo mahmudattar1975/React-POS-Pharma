@@ -39,7 +39,7 @@ beforeAll(async () => {
 beforeEach(() => {
   // Every test starts from the seed catalog, so expected quantities are constants (bat-1a = 120).
   catalog.setState({ items: seedItems, batches: seedBatches, receivingLog: [] });
-  purchasing.setState({ vendors: seedVendors, invoices: [], invoiceCounter: 0, returnCounter: 0 });
+  purchasing.setState({ vendors: seedVendors, invoices: [], invoiceCounter: 0, returnCounter: 0, invoiceRanges: {} });
 });
 
 function invoice(overrides: Partial<PurchaseInvoice['lines'][number]> = {}): PurchaseInvoice {
@@ -297,6 +297,20 @@ describe('inventory movement', () => {
     // Returns live on their own RET- sequence; the next purchase stays PUR-000002.
     expect(purchasing.getState().nextPurchaseNo()).toBe('PUR-000002');
     expect(purchasing.getState().nextReturnNo()).toBe('RET-000002');
+  });
+
+  it('issues purchase numbers from a server-reserved range (Phase 3)', () => {
+    purchasing.getState().reservePurchaseRange('purchase', 500, 100);
+    expect(purchasing.getState().nextPurchaseNo()).toBe('PUR-000500');
+    expect(purchasing.getState().nextPurchaseNo()).toBe('PUR-000500'); // peek does not consume
+
+    purchasing.getState().receivePurchaseInvoice({ ...invoice(), invoiceNo: 'PUR-000500' });
+    expect(purchasing.getState().nextPurchaseNo()).toBe('PUR-000501');
+
+    // The return sequence has its own range and does not disturb the purchase one.
+    purchasing.getState().reservePurchaseRange('return', 700, 10);
+    expect(purchasing.getState().nextReturnNo()).toBe('RET-000700');
+    expect(purchasing.getState().nextPurchaseNo()).toBe('PUR-000501');
   });
 
   it('numbers consecutive returns RET-000001, RET-000002', () => {

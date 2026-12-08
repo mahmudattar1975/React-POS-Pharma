@@ -15,7 +15,7 @@ import type {
   ControlledRegisterEntry,
 } from '../types/controlledRegister';
 import { useCatalogStore } from './catalogStore';
-import { currentBranchId, rowsForBranch } from '../utils/branchScope';
+import { branchIdOf, currentBranchId, rowsForBranch } from '../utils/branchScope';
 import { maskNationalId } from '../utils/wasfaty';
 
 interface ControlledRegisterState {
@@ -50,8 +50,12 @@ export const useControlledRegisterStore = create<ControlledRegisterState>()(
 
         const at = input.at ?? new Date().toISOString();
         const direction = directionFor(input);
+        // Phase 3: every entry carries a scope id. Callers that pass one (POS/returns pass the
+        // invoice's cost center, write-offs the chosen center) keep it; everyone else is stamped
+        // with the terminal branch instead of leaving the row unassigned and cross-branch.
+        const branchId = input.branchId?.trim() || currentBranchId();
         const scope = get().entries.filter(
-          (entry) => entry.itemId === input.itemId && entry.branchId === input.branchId,
+          (entry) => entry.itemId === input.itemId && branchIdOf(entry) === branchId,
         );
 
         // First movement of this item in this branch: record what was already on the shelf, so the
@@ -70,7 +74,7 @@ export const useControlledRegisterStore = create<ControlledRegisterState>()(
                 expiryDate: input.expiryDate,
                 baseQty: stockOnHand(input.itemId),
                 balanceAfter: stockOnHand(input.itemId),
-                branchId: input.branchId,
+                branchId,
                 pharmacist: input.pharmacist,
                 reason: 'Opening balance from stock on hand',
               }
@@ -105,7 +109,7 @@ export const useControlledRegisterStore = create<ControlledRegisterState>()(
           expiryDate: input.expiryDate,
           baseQty: qty,
           balanceAfter: balanceBefore + delta,
-          branchId: input.branchId,
+          branchId,
           prescriptionId: input.prescriptionId,
           prescriptionNo: input.prescriptionNo,
           prescriberName: input.prescriberName,

@@ -29,6 +29,7 @@ import {
   supplyWarnings, todayIso, type DispenseRequest,
 } from '../../utils/prescriptionRules';
 import { usePrescriptionStore } from '../../store/prescriptionStore';
+import { useBranchPrescriptions } from '../../store/branchSelectors';
 import { useAuthStore } from '../../store/authStore';
 import { useCatalogStore } from '../../store/catalogStore';
 import DosagePickerDialog from './DosagePickerDialog';
@@ -108,7 +109,7 @@ export default function PrescriptionCaptureDialog({
   open, lines, patientNationalId, patientName, onCancel, onConfirm,
 }: Props) {
   const tr = useT();
-  const prescriptions = usePrescriptionStore((s) => s.prescriptions);
+  const prescriptions = useBranchPrescriptions();
   const addPrescription = usePrescriptionStore((s) => s.addPrescription);
   const searchPrescriptions = usePrescriptionStore((s) => s.search);
   const cashierName = useAuthStore((s) => s.session?.fullName) ?? 'cashier';

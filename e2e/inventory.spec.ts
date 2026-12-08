@@ -18,25 +18,30 @@ test.describe('Inventory & Expiry page', () => {
   test('does not crash when localStorage has a pre-purchase-price batch shape', async ({ page }) => {
     await page.goto('/');
     await page.evaluate(() => {
+      // The catalogue persists in two slices (see tenantPersistStorage): items in their own key and
+      // everything else, including batches, in `rest`.
       localStorage.setItem(
-        'pharmacy-catalog',
+        'pharmacy-catalog:items:cc-co-001',
+        JSON.stringify([
+          {
+            id: 'itm-1',
+            barcode: '6281007320014',
+            nameAr: 'باراسيتامول 500 مجم',
+            nameEn: 'Paracetamol 500mg (20 tabs)',
+            unit: 'Strip',
+            category: 'Analgesics',
+            basePrice: 4.5,
+            vatRate: 0,
+            requiresBatchTracking: true,
+            reorderLevel: 30,
+          },
+        ]),
+      );
+      localStorage.setItem(
+        'pharmacy-catalog:rest:cc-co-001',
         JSON.stringify({
+          // Deliberately missing purchasePrice/purchaseDiscountPercent - the old shape.
           state: {
-            items: [
-              {
-                id: 'itm-1',
-                barcode: '6281007320014',
-                nameAr: 'باراسيتامول 500 مجم',
-                nameEn: 'Paracetamol 500mg (20 tabs)',
-                unit: 'Strip',
-                category: 'Analgesics',
-                basePrice: 4.5,
-                vatRate: 0,
-                requiresBatchTracking: true,
-                reorderLevel: 30,
-              },
-            ],
-            // Deliberately missing purchasePrice/purchaseDiscountPercent - the old shape.
             batches: [
               {
                 id: 'bat-1a',
@@ -51,7 +56,7 @@ test.describe('Inventory & Expiry page', () => {
             offers: [],
           },
           version: 0,
-        })
+        }),
       );
     });
 

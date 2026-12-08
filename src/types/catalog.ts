@@ -169,6 +169,11 @@ export type OfferType = 'percent' | 'value' | 'bogo';
 
 export interface Offer {
   id: string;
+  // Phase 3 scope decision: undefined = chain-wide (applies on every branch, the default for
+  // every offer created today); set = applies only on that branch. Loyalty points made the
+  // opposite decision (chain-wide customer balance, see customerStore) — offers are the
+  // per-branch exception mechanism when a promotion is local.
+  branchId?: string;
   itemId: string;
   type: OfferType;
   percent?: number; // for 'percent': 0.10 = 10% off

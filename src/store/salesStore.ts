@@ -29,6 +29,45 @@ interface BranchSaleCounter {
   standard: number;
 }
 
+// A block of invoice numbers reserved from the server counter (Phase 2,
+// docs/branch-numbering-design.md): `next` is peeked by nextInvoiceNo and only advanced when a
+// sale actually records, so an aborted checkout does not burn a number.
+interface InvoiceRange {
+  next: number;
+  end: number;
+}
+
+function invoiceRangeKey(branchId: string, kind: string): string {
+  return `${branchId}:${kind}`;
+}
+
+// Largest trailing number among this branch's return documents (`…RET-000123` in any prefix
+// shape), +1. Parses the suffix rather than counting rows: row counts reissue numbers whenever
+// another branch's returns share the store or a return was removed.
+function localNextReturnNumber(returns: ReturnHeader[], branchId: string): number {
+  let max = 0;
+  for (const ret of returns) {
+    if (branchIdOf(ret) !== branchId) continue;
+    const match = /(\d+)$/.exec(ret.returnNo);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return max + 1;
+}
+
+function advanceInvoiceRange(
+  ranges: Record<string, InvoiceRange> | undefined,
+  branchId: string,
+  kind: string,
+): Record<string, InvoiceRange> {
+  const nextRanges = { ...(ranges ?? {}) };
+  const key = invoiceRangeKey(branchId, kind);
+  const current = nextRanges[key];
+  if (current && current.next <= current.end) {
+    nextRanges[key] = { next: current.next + 1, end: current.end };
+  }
+  return nextRanges;
+}
+
 // Old localStorage had one global SIM/STD counter for the demo register. Keep it as the RIY
 // counter; every other branch starts at 1 so PH001 does not inherit SIM-000016 from RIY.
 function counterForBranch(
@@ -64,7 +103,18 @@ interface SalesState {
   // Per-branch sequences. Old installs only had the two global counters above, which are retained
   // as the RIY (cc-br-001) sequence for backward compatibility.
   branchCounters?: Record<string, BranchSaleCounter>;
+  // Server-reserved invoice-number blocks per branch+type (Phase 2). Absent on old persisted
+  // state; every reader tolerates undefined and the local counters remain the offline fallback.
+  invoiceRanges?: Record<string, InvoiceRange>;
   nextInvoiceNo: (invoiceType: SaleHeader['invoiceType']) => string;
+  reserveInvoiceRange: (invoiceType: SaleHeader['invoiceType'], start: number, count: number) => void;
+  reservedInvoiceRange: (invoiceType: SaleHeader['invoiceType']) => InvoiceRange | null;
+  // Sale-return numbering (Phase 3): reserved server blocks win; locally the next number is
+  // one past the largest trailing number this branch already issued (never `returns.length+1`,
+  // which reissues numbers when other branches' returns share the same store).
+  nextReturnNo: () => string;
+  reserveReturnRange: (start: number, count: number) => void;
+  reservedReturnRange: () => InvoiceRange | null;
   recordSale: (invoice: SaleHeader) => void;
   recordReturn: (ret: ReturnHeader, updatedInvoice: SaleHeader) => void;
   invoiceByNo: (invoiceNo: string) => SaleHeader | undefined;
@@ -98,16 +148,79 @@ export const useSalesStore = create<SalesState>()(
       simplifiedCounter: 0,
       standardCounter: 0,
       branchCounters: {},
+      invoiceRanges: {},
 
       nextInvoiceNo: (invoiceType) => {
         const typePrefix = invoiceType === 'simplified' ? 'SIM' : 'STD';
         const state = get();
+        // A server-reserved block wins over the local counter (Phase 2): two terminals of the
+        // same branch hold disjoint blocks, so their numbers cannot collide. Peeking does not
+        // consume — recordSale advances the range.
+        const range = state.invoiceRanges?.[invoiceRangeKey(currentBranchId(), invoiceType)];
+        if (range && range.next <= range.end) {
+          return `${branchNumberPrefix()}${typePrefix}-${String(range.next).padStart(6, '0')}`;
+        }
         const counter = counterForBranch(state.branchCounters, currentBranchId(), {
           simplified: state.simplifiedCounter,
           standard: state.standardCounter,
         });
         const n = invoiceType === 'simplified' ? counter.simplified + 1 : counter.standard + 1;
         return `${branchNumberPrefix()}${typePrefix}-${String(n).padStart(6, '0')}`;
+      },
+
+      reserveInvoiceRange: (invoiceType, start, count) => {
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || start < 1 || count < 1) return;
+        const branchId = currentBranchId();
+        const key = invoiceRangeKey(branchId, invoiceType);
+        const state = get();
+        const local = counterForBranch(state.branchCounters, branchId, {
+          simplified: state.simplifiedCounter,
+          standard: state.standardCounter,
+        });
+        const localNext = (invoiceType === 'simplified' ? local.simplified : local.standard) + 1;
+        // Never reissue a number this terminal already printed from its local counter before
+        // server numbering existed (those sales may never have reached the SQL mirror the
+        // counter was seeded from). Skipping ahead only wastes server numbers, never collides.
+        const effectiveStart = Math.max(start, localNext);
+        set((s) => ({
+          invoiceRanges: {
+            ...(s.invoiceRanges ?? {}),
+            [key]: { next: effectiveStart, end: start + count - 1 },
+          },
+        }));
+      },
+
+      reservedInvoiceRange: (invoiceType) => {
+        const range = get().invoiceRanges?.[invoiceRangeKey(currentBranchId(), invoiceType)];
+        return range && range.next <= range.end ? { ...range } : null;
+      },
+
+      nextReturnNo: () => {
+        const branchId = currentBranchId();
+        const range = get().invoiceRanges?.[invoiceRangeKey(branchId, 'sale_return')];
+        if (range && range.next <= range.end) {
+          return `${branchNumberPrefix()}RET-${String(range.next).padStart(6, '0')}`;
+        }
+        return `${branchNumberPrefix()}RET-${String(localNextReturnNumber(get().returns, branchId)).padStart(6, '0')}`;
+      },
+
+      reserveReturnRange: (start, count) => {
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || start < 1 || count < 1) return;
+        const branchId = currentBranchId();
+        const key = invoiceRangeKey(branchId, 'sale_return');
+        // Local-ahead guard (same as sales): never reissue a return number already printed here.
+        const effectiveStart = Math.max(start, localNextReturnNumber(get().returns, branchId));
+        set((s) => ({
+          invoiceRanges: {
+            ...(s.invoiceRanges ?? {}),
+            [key]: { next: effectiveStart, end: start + count - 1 },
+          },
+        }));
+      },
+
+      reservedReturnRange: () => {
+        const range = get().invoiceRanges?.[invoiceRangeKey(currentBranchId(), 'sale_return')];
+        return range && range.next <= range.end ? { ...range } : null;
       },
 
       recordSale: (invoice) => {
@@ -125,6 +238,9 @@ export const useSalesStore = create<SalesState>()(
               ? s.standardCounter + 1
               : s.standardCounter,
           branchCounters: bumpBranchCounter(s.branchCounters, branchIdOf(stamped), stamped.invoiceType),
+          // Consume the peeked number from the reserved block (no-op without one: the local
+          // counters above remain the fallback sequence).
+          invoiceRanges: advanceInvoiceRange(s.invoiceRanges, branchIdOf(stamped), stamped.invoiceType),
         }));
         // Local save above already happened and is the record of truth - this is a best-effort
         // backup to this app's own database (see api/salesApi.ts). A sale must never fail or wait
@@ -155,6 +271,7 @@ export const useSalesStore = create<SalesState>()(
         set((s) => ({
           returns: [...s.returns, stampedReturn],
           invoices: s.invoices.map((inv) => (inv.id === stampedInvoice.id ? stampedInvoice : inv)),
+          invoiceRanges: advanceInvoiceRange(s.invoiceRanges, branchId, 'sale_return'),
         }));
         const returnPayload = {
           ret: stampedReturn,
@@ -263,6 +380,7 @@ export const useSalesStore = create<SalesState>()(
               standard: state.standardCounter ?? 0,
             },
           },
+          invoiceRanges: state.invoiceRanges ?? {},
         } as SalesState;
       },
     }

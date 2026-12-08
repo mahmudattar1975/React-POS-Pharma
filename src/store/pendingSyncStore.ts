@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { tenantJSONStorage } from '../utils/tenantStorage';
 import { backupSale, backupReturn, type ReturnBackupPayload } from '../api/salesApi';
+import { backupPurchase, deletePurchaseMirror } from '../api/purchaseApi';
+import type { PurchaseInvoice } from '../types/purchasing';
 import { backupReceiving, type ReceivingBackupPayload } from '../api/receivingApi';
 import { createWasfatyDispense } from '../api/wasfatyApi';
 import { importItems } from '../api/itemImportApi';
@@ -32,14 +34,20 @@ type PendingSyncItem =
     }
   // An Item Master add/edit whose SQL write failed (or has not been attempted yet). The local
   // edit already applied; this only mirrors the master row + aliases into dbo.items.
-  | { id: string; kind: 'item'; payload: ItemImportPayloadRow; createdAt: string; attempts: number };
+  | { id: string; kind: 'item'; payload: ItemImportPayloadRow; createdAt: string; attempts: number }
+  // A purchase document (or its deletion) whose central mirror failed (Phase 3). The local
+  // posting/stock move already happened; retries are upserts/deletes by document id.
+  | { id: string; kind: 'purchase'; payload: PurchaseInvoice; createdAt: string; attempts: number }
+  | { id: string; kind: 'purchaseDelete'; payload: { id: string }; createdAt: string; attempts: number };
 
 type NewPendingSyncItem =
   | { kind: 'sale'; payload: SaleHeader }
   | { kind: 'return'; payload: ReturnBackupPayload }
   | { kind: 'receiving'; payload: ReceivingBackupPayload }
   | { kind: 'wasfatyDispense'; payload: { invoiceId: string; input: WasfatyManualDispenseInput } }
-  | { kind: 'item'; payload: ItemImportPayloadRow };
+  | { kind: 'item'; payload: ItemImportPayloadRow }
+  | { kind: 'purchase'; payload: PurchaseInvoice }
+  | { kind: 'purchaseDelete'; payload: { id: string } };
 
 interface PendingSyncState {
   queue: PendingSyncItem[];
@@ -51,6 +59,8 @@ interface PendingSyncState {
 async function runOne(item: PendingSyncItem): Promise<void> {
   if (item.kind === 'sale') return backupSale(item.payload);
   if (item.kind === 'return') return backupReturn(item.payload);
+  if (item.kind === 'purchase') return backupPurchase(item.payload);
+  if (item.kind === 'purchaseDelete') return deletePurchaseMirror(item.payload.id);
   if (item.kind === 'receiving') return backupReceiving(item.payload);
   if (item.kind === 'item') {
     const result = await importItems([item.payload]);

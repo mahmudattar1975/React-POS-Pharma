@@ -28,6 +28,7 @@ import {
 } from './config.js';
 import { badRequest } from './errors.js';
 import type { RsdEnvironment, RsdMode } from './types.js';
+import { applyBranchGln, normalizeBranchGln } from './branchGln.js';
 
 const FILENAME = 'rsd-settings.json';
 
@@ -63,6 +64,9 @@ export interface RsdSettingsView {
   directPrescriptionId: string;
   // 'stored' once the panel has saved; 'env' means the values still come from server/.env.
   source: 'stored' | 'env';
+  // Phase 4.2: where the effective GLN came from. 'branch' means the terminal branch's registered
+  // GS1 location wins over the company value; the panel must not present it as editable company data.
+  glnSource: 'branch' | 'stored' | 'env';
 }
 
 export interface RsdSettingsUpdate {
@@ -186,9 +190,12 @@ export async function initRsdSettings(tenant?: TenantContext): Promise<void> {
   }
 }
 
-export async function getRsdSettingsView(tenant?: TenantContext): Promise<RsdSettingsView> {
+export async function getRsdSettingsView(
+  tenant?: TenantContext,
+  branchGln?: string | null,
+): Promise<RsdSettingsView> {
   const stored = await loadStoredSettings(tenant);
-  const config = configFromStored(stored);
+  const config = applyBranchGln(configFromStored(stored), branchGln);
   return {
     mode: config.mode,
     environment: config.environment,
@@ -201,6 +208,7 @@ export async function getRsdSettingsView(tenant?: TenantContext): Promise<RsdSet
     directToGln: config.directToGln,
     directPrescriptionId: config.directPrescriptionId,
     source: stored ? 'stored' : 'env',
+    glnSource: normalizeBranchGln(branchGln) ? 'branch' : stored ? 'stored' : 'env',
   };
 }
 
@@ -211,10 +219,12 @@ function clean(value: unknown, fallback: string): string {
 export async function updateRsdSettings(
   raw: RsdSettingsUpdate,
   tenant?: TenantContext,
+  branchGln?: string | null,
 ): Promise<RsdSettingsView> {
   const scope = resolveTenant(tenant);
   const existing = await loadStoredSettings(tenant);
   const current = configFromStored(existing);
+  const branchGlnValue = normalizeBranchGln(branchGln);
   const base: RsdStoredSettings = existing ?? {
     ...seedSettings(),
     test: currentEnvSettings('test'),
@@ -235,7 +245,10 @@ export async function updateRsdSettings(
     ? raw.password
     : active.password;
   const nextBlock: RsdEnvSettings = {
-    gln: clean(raw.gln, active.gln),
+    // Phase 4.2: when this terminal's branch supplies the GLN, saving other settings must NOT copy
+    // that branch GLN into the company store - otherwise another branch with no GLN of its own
+    // would start reporting under the wrong location. The company value is preserved untouched.
+    gln: branchGlnValue ? active.gln : clean(raw.gln, active.gln),
     username: clean(raw.username, active.username),
     password,
     saleUrl: clean(raw.saleUrl, active.saleUrl),
@@ -270,5 +283,5 @@ export async function updateRsdSettings(
     io,
     tag: scope.scoped,
   });
-  return getRsdSettingsView(tenant);
+  return getRsdSettingsView(tenant, branchGln);
 }

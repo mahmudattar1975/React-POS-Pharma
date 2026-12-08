@@ -15,6 +15,7 @@ import { formatMoney, formatQty } from '../../utils/format';
 import * as posApi from '../../api/posApi';
 import * as zatcaApi from '../../api/zatcaApi';
 import * as incentiveApi from '../../api/incentiveApi';
+import { allocateDocumentRange } from '../../api/documentApi';
 import {
   buildCreditNoteSubmitRequest, classifyZatcaCheckoutFailure, needsResubmission,
   zatcaPatchFromSubmission, zatcaStatusLabel,
@@ -51,7 +52,7 @@ function applyPointsForReturn(invoice: SaleHeader, updatedLines: SaleHeader['lin
 
 export default function ReturnsPage() {
   const tr = useT();
-  const { invoiceByNo, recordReturn, updateReturnZatca } = useSalesStore();
+  const { invoiceByNo, recordReturn, updateReturnZatca, nextReturnNo, reservedReturnRange, reserveReturnRange } = useSalesStore();
   const returns = useBranchSalesReturns();
   const invoices = useBranchSales();
   const { items: catalogItems, incrementBatch } = useCatalogStore();
@@ -164,8 +165,17 @@ export default function ReturnsPage() {
     }
 
     // Fixed before the lines are built so the stock movement and its register row quote the same
-    // return number as the document created below.
-    const returnNo = `RET-${String(returns.length + 1).padStart(6, '0')}`;
+    // return number as the document created below. Server-reserved blocks win when reachable
+    // (Phase 3); offline the store derives the next number from this branch's own history.
+    if (!reservedReturnRange()) {
+      try {
+        const range = await allocateDocumentRange('sale_return', 100, 1500);
+        reserveReturnRange(range.start, range.count);
+      } catch {
+        // Offline: nextReturnNo falls back to the branch-local sequence.
+      }
+    }
+    const returnNo = nextReturnNo();
 
     const updatedLines = invoice.lines.map((l) => {
       const returnQty = Math.min(qtyByLine[l.id] ?? 0, l.qty - l.returnedQty);

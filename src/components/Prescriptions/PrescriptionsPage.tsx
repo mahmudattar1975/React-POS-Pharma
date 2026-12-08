@@ -9,6 +9,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import type { Prescription } from '../../types/prescriptions';
 import { usePrescriptionStore } from '../../store/prescriptionStore';
+import { useBranchPrescriptions } from '../../store/branchSelectors';
 import { useSettingsStore } from '../../store/settingsStore';
 import {
   lineRemaining, prescriptionSummary, refillsLeft, statusFor, withStatus,
@@ -33,7 +34,7 @@ function StatusChip({ rx }: { rx: Prescription }) {
 
 export default function PrescriptionsPage() {
   const tr = useT();
-  const prescriptions = usePrescriptionStore((s) => s.prescriptions);
+  const prescriptions = useBranchPrescriptions();
   const setStatus = usePrescriptionStore((s) => s.setStatus);
   const settings = useSettingsStore((s) => s.settings);
   const [query, setQuery] = useState('');

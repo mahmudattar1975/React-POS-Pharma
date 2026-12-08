@@ -27,7 +27,7 @@ export async function listIncentiveItems(active?: boolean): Promise<IncentiveIte
     rate: r.rate,
     activeFrom: r.activeFrom,
     activeTo: r.activeTo,
-    branchNo: r.branchNo ?? undefined,
+
     active: r.active,
   }));
 }
@@ -44,7 +44,7 @@ export async function getActiveIncentives(date?: string): Promise<IncentiveItem[
     rate: r.rate,
     activeFrom: r.activeFrom,
     activeTo: r.activeTo,
-    branchNo: r.branchNo ?? undefined,
+
     active: r.active,
   }));
 }
@@ -65,7 +65,7 @@ export async function createIncentiveItem(
     rate: r.rate,
     activeFrom: r.activeFrom,
     activeTo: r.activeTo,
-    branchNo: r.branchNo ?? undefined,
+
     active: r.active,
   };
 }
@@ -87,7 +87,7 @@ export async function updateIncentiveItem(
     rate: r.rate,
     activeFrom: r.activeFrom,
     activeTo: r.activeTo,
-    branchNo: r.branchNo ?? undefined,
+
     active: r.active,
   };
 }
@@ -104,7 +104,6 @@ export interface IncentiveRecordPayload {
   invoiceNo: string;
   invoiceDate: string;
   cashierName: string;
-  branchNo?: number;
   lines: Array<{
     itemId: string;
     // dotnet_pos keys items by barcode (item.Code). Sent alongside the local catalog id so the

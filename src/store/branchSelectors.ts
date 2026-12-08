@@ -5,11 +5,15 @@ import { useMemo } from 'react';
 import type { Batch } from '../types/catalog';
 import type { PurchaseInvoice } from '../types/purchasing';
 import type { ReturnHeader, SaleHeader } from '../types/sales';
+import type { Prescription } from '../types/prescriptions';
+import type { ExpenseEntry } from '../types/costCenters';
 import { LEGACY_BRANCH_ID, rowsForBranch } from '../utils/branchScope';
 import { useCatalogStore } from './catalogStore';
 import type { ReceivingEvent } from './catalogStore';
 import { usePurchasingStore } from './purchasingStore';
 import { useSalesStore } from './salesStore';
+import { usePrescriptionStore } from './prescriptionStore';
+import { useCostCenterStore } from './costCenterStore';
 import { useSettingsStore } from './settingsStore';
 
 export function useCurrentBranchId(): string {
@@ -38,6 +42,18 @@ export function useBranchBatches(): Batch[] {
   const batches = useCatalogStore((s) => s.batches);
   const branchId = useCurrentBranchId();
   return useMemo(() => rowsForBranch(batches, branchId), [batches, branchId]);
+}
+
+export function useBranchPrescriptions(): Prescription[] {
+  const prescriptions = usePrescriptionStore((s) => s.prescriptions);
+  const branchId = useCurrentBranchId();
+  return useMemo(() => rowsForBranch(prescriptions, branchId), [prescriptions, branchId]);
+}
+
+export function useBranchExpenses(): ExpenseEntry[] {
+  const expenses = useCostCenterStore((s) => s.expenses);
+  const branchId = useCurrentBranchId();
+  return useMemo(() => rowsForBranch(expenses, branchId), [expenses, branchId]);
 }
 
 export function useBranchReceivingLog(): ReceivingEvent[] {

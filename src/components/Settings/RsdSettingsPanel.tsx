@@ -222,6 +222,9 @@ export default function RsdSettingsPanel() {
                 label={view.credentialsConfigured ? 'Credentials configured' : 'Credentials missing'}
               />
               {sourceChip && <Chip variant="outlined" label={sourceChip} />}
+              {view.glnSource === 'branch' && (
+                <Chip color="info" variant="outlined" label={tr('GLN from this branch')} />
+              )}
             </>
           )}
           {!view && <Chip size="small" variant="outlined" label={tr('server settings unknown')} />}
@@ -269,7 +272,10 @@ export default function RsdSettingsPanel() {
                 size="small"
                 sx={{ minWidth: 220 }}
                 {...field('gln')}
-                helperText={tr('13 digits; identifies this pharmacy\'s RSD location.')}
+                disabled={view?.glnSource === 'branch'}
+                helperText={view?.glnSource === 'branch'
+                  ? tr("Supplied by this terminal's branch (Settings > Branches); the company value is ignored here.")
+                  : tr('13 digits; identifies this pharmacy\'s RSD location.')}
                 slotProps={{ htmlInput: { maxLength: 13, inputMode: 'numeric' } }}
               />
             </Stack>

@@ -4,6 +4,12 @@ import { tenantJSONStorage } from '../utils/tenantStorage';
 import type { Customer } from '../types/customer';
 import { seedCustomers } from '../utils/seedData';
 
+// Phase 3 scope decision (Governance §14 Phase 3.2): loyalty points are deliberately
+// CHAIN-WIDE — the balance belongs to the customer's phone/main account, not to the branch
+// that earned it, so earn/redeem below never branch-filter. (The SQL sale mirror still records
+// points per invoice+branch for reporting.) Per-branch offers are the opposite case: see
+// Offer.branchId in types/catalog.ts. Revisit only if the business franchises branches as
+// independent loyalty schemes.
 interface CustomerState {
   customers: Customer[];
   byId: (id: string) => Customer | undefined;

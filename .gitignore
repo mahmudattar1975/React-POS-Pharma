@@ -14,9 +14,18 @@ dist-ssr
 
 # Per-terminal branch selection (each PC declares its own branch; never commit)
 server/config/branch.json
+# Last branch list fetched from the database on this PC (offline fallback, per-terminal)
+server/config/branches-cache.json
 
 # Server runtime state: CSID keys, RSD credentials and the append-only security audit trail
 server/data/
+
+# Local database backups (pre-migration snapshots; never commit)
+server/backups/
+
+# Local agent scratch/credentials: the token file and a throwaway copy of the scratch folder
+.mdfile/.backend/pharmacy-token.txt
+.mdfile/opencode/
 
 # Playwright
 /test-results/

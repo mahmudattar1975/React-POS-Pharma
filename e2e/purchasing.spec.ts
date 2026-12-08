@@ -121,6 +121,10 @@ test.describe('purchase invoices', () => {
   });
 
   test('receives an item with no expiry date and refuses a line without a purchase price', async ({ page }) => {
+    // This scenario creates an Item Master row first and then posts a purchase line; on a loaded
+    // Windows dev machine the two flows together can exceed Playwright's 30 s default without any
+    // assertion failing (measured ~36 s). Keep the coverage and give it its own budget.
+    test.setTimeout(60_000);
     // 1. Item Master: create a non-dated supply and switch its expiry tracking off.
     await page.goto('/items');
     await page.getByRole('button', { name: 'Add Item' }).click();

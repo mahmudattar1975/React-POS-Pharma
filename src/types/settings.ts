@@ -27,6 +27,11 @@ export interface StoreSettings {
   branchCode?: string;
   branchNameEn?: string;
   branchNameAr?: string;
+  // Last /api/context verdict for this terminal (Governance §13.2 #3/#4): false when the server
+  // has no branch.json for this PC, or when this PC's branch was deactivated in Settings. The
+  // layout warns visibly on either; undefined means "not heard from the server yet".
+  branchConfigured?: boolean;
+  branchIsActive?: boolean;
   // Opt-in for SFDA RSD (Drug Track & Trace) reporting. Off by default: a fresh register must not
   // send national movements until the pharmacy has confirmed its GLN/credentials in Settings > RSD.
   // Turning it off stops NEW units from being queued; already queued units are still sent, because

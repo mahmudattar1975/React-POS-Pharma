@@ -158,6 +158,13 @@ describe('controlledRegisterStore', () => {
     expect(writeOff.reason).toBe('Expired 2026-01');
   });
 
+  it('stamps the terminal branch when the caller does not supply one (Phase 3)', () => {
+    const [opening, entry] = dispense(1, { branchId: undefined });
+    // No settings branch configured in tests, so the terminal branch is the legacy register.
+    expect(entry.branchId).toBe('cc-br-001');
+    expect(opening.branchId).toBe('cc-br-001');
+  });
+
   it('ignores a movement with no quantity', () => {
     expect(register.getState().recordMovement({
       kind: 'dispense',

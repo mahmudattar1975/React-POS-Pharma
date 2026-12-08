@@ -17,7 +17,7 @@ import {
 } from '@mui/material';
 import type { ExpenseEntry, ExpenseKind } from '../../types/costCenters';
 import { useCostCenterStore } from '../../store/costCenterStore';
-import { useBranchPurchases, useBranchSales } from '../../store/branchSelectors';
+import { useBranchExpenses, useBranchPurchases, useBranchSales } from '../../store/branchSelectors';
 import { useCatalogStore } from '../../store/catalogStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { round2 } from '../../utils/vat';
@@ -31,7 +31,7 @@ import { T, useT } from '../../i18n';
 export default function ExpensesPage() {
   const tr = useT();
   const centers = useCostCenterStore((s) => s.centers);
-  const expenses = useCostCenterStore((s) => s.expenses);
+  const expenses = useBranchExpenses();
   const addExpense = useCostCenterStore((s) => s.addExpense);
   const sales = useBranchSales();
   const purchaseInvoices = useBranchPurchases();

@@ -1,4 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
+import { seedBatches, seedItems, seedOffers } from '../src/utils/seedData';
 
 // Every page in this app now sits behind RequireAuth (a persisted cashier session) and DrawerGate
 // (an open shift from the separate dotnet-pos API on :5000). That's correct for production, but it
@@ -32,12 +33,34 @@ const OPEN_SHIFT = {
   totalReturns: 0,
 };
 
+// The app is seedless since the shared-master migration: items (and, in production, batches)
+// arrive from SQL at runtime, not from seedData.ts inside the store. A fresh E2E context still
+// needs a deterministic catalogue and stock, so seed the same split persist keys the app hydrates
+// from on boot. The /api/items stub below stays empty on purpose: an empty server response leaves
+// the local copy untouched (see syncSharedCatalog), so these rows are the only catalogue a test
+// sees and a developer's live dotnet_pos data can never leak into a spec.
+const E2E_COMPANY_ID = 'cc-co-001';
+const E2E_CATALOG = { items: seedItems, batches: seedBatches, offers: seedOffers };
+
 async function seedCashierAndShift(page: Page) {
-  await page.addInitScript((session) => {
+  await page.addInitScript(({ session, catalog, companyId }) => {
     const { token, ...publicSession } = session;
     sessionStorage.setItem('pharmacy-auth-token', token);
     localStorage.setItem('pharmacy-auth', JSON.stringify({ state: { session: publicSession }, version: 0 }));
-  }, TEST_SESSION);
+    const itemsKey = `pharmacy-catalog:items:${companyId}`;
+    // addInitScript runs before EVERY navigation, so seed only a truly fresh context. Re-seeding
+    // on each goto would resurrect the seed batches and wipe stock received by the previous step.
+    if (localStorage.getItem(itemsKey) === null) {
+      localStorage.setItem(itemsKey, JSON.stringify(catalog.items));
+      localStorage.setItem(
+        `pharmacy-catalog:rest:${companyId}`,
+        JSON.stringify({
+          state: { batches: catalog.batches, offers: catalog.offers },
+          version: 0,
+        }),
+      );
+    }
+  }, { session: TEST_SESSION, catalog: E2E_CATALOG, companyId: E2E_COMPANY_ID });
 
   await page.route('http://localhost:5000/**', (route) => {
     const headers = {
@@ -76,6 +99,81 @@ async function seedCashierAndShift(page: Page) {
     headers: { 'access-control-allow-origin': '*' },
     json: { categories: [] },
   }));
+  // Phase 5.3: the Reports page now asks the SQL mirror for the central branch report. E2E specs run
+  // without SQL Server, so serve a deterministic empty report (the local sections under it still
+  // show the seeded browser data, which is what those specs assert on).
+  await page.route('http://localhost:4300/api/reports/branch-summary**', (route) => route.fulfill({
+    status: 200,
+    headers: { 'access-control-allow-origin': '*' },
+    json: {
+      from: '2026-01-01',
+      to: '2026-01-31',
+      companyId: E2E_COMPANY_ID,
+      branchId: null,
+      allBranches: true,
+      branches: [],
+      totals: {
+        sales: { documents: 0, gross: 0, vat: 0, discount: 0 },
+        returns: { documents: 0, refund: 0 },
+        purchases: { documents: 0, net: 0, vat: 0, gross: 0 },
+        purchaseReturns: { documents: 0, net: 0, vat: 0, gross: 0 },
+        receiving: { events: 0, qty: 0 },
+        inventory: { qtyOnHand: 0, stockValue: 0 },
+      },
+    },
+  }));
+  // Branch picker inside that report; empty is enough (the "All branches" option always exists).
+  await page.route('http://localhost:4300/api/branches', (route) => route.fulfill({
+    status: 200,
+    headers: { 'access-control-allow-origin': '*' },
+    json: { branches: [], source: 'database' },
+  }));
+  // Phase 5.4: the Inventory > Stock Transfers tab reads the shared ledger. E2E runs without SQL
+  // Server, so GET returns an empty page; POST/decision endpoints echo a benign success.
+  await page.route('http://localhost:4300/api/stock-transfers**', (route) => {
+    const method = route.request().method();
+    const headers = { 'access-control-allow-origin': '*' };
+    if (method === 'GET') {
+      route.fulfill({ status: 200, headers, json: { transfers: [] } });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      headers,
+      json: {
+        ok: true,
+        duplicate: false,
+        alreadyApproved: false,
+        alreadyRejected: false,
+        alreadyCancelled: false,
+        transfer: { id: 'e2e-transfer', status: 'pending' },
+      },
+    });
+  });
+  // Item Master saves now go through the same SQL writer as the Excel import (see
+  // ItemMasterPage.save -> importItems), so an E2E context without SQL Server must echo the
+  // reviewed row back with a server identity. That is exactly the contract the admin save path
+  // adopts locally via importedRecordToItem; echoing the payload keeps every edited field intact.
+  await page.route('http://localhost:4300/api/items/import', (route) => {
+    const body = route.request().postDataJSON() as { items?: Array<Record<string, unknown>> } | null;
+    const rows = Array.isArray(body?.items) ? body.items : [];
+    const items = rows.map((row, index) => ({
+      ...row,
+      id: (row.preferredId as string | undefined) ?? `e2e-item-${String(row.barcode ?? index)}`,
+      itemNo: (row.itemNo as number | undefined) ?? 900_000 + index,
+      isActive: row.isActive ?? true,
+    }));
+    return route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        created: items.length,
+        updated: 0,
+        app: { created: 0, updated: 0 },
+        items,
+      },
+    });
+  });
 }
 
 // After "Complete Sale" the app may show the post-payment directions step before the receipt. That

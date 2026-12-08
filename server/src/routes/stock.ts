@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { prisma } from '../db/prisma.js';
 import { tenantOf } from '../tenant.js';
-import { DEFAULT_BRANCHES, type BranchRecord } from '../branches.js';
+import { type BranchRecord } from '../branches.js';
+import { fallbackBranches } from '../branchesCache.js';
 import { projectLocalBranchStock, type LocalBranchStockDto } from '../crossBranchStock.js';
 import { resolveItemId } from '../items/ids.js';
 
@@ -41,7 +42,7 @@ stockRouter.get('/other-branches', async (req, res) => {
     });
 
     // Explicit projection: branch names are all the UI needs when the branch master is available.
-    let names: Array<Pick<BranchRecord, 'id' | 'code' | 'nameEn' | 'nameAr'>> = DEFAULT_BRANCHES;
+    let names: Array<Pick<BranchRecord, 'id' | 'code' | 'nameEn' | 'nameAr'>> = fallbackBranches();
     try {
       const rows = await prisma.branch.findMany({
         where: { companyId: tenant.companyId },

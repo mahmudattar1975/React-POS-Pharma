@@ -10,6 +10,7 @@ import type {
 import {
   DEFAULT_VALIDITY_DAYS, applyDispense, expiryFor, statusFor, todayIso,
 } from '../utils/prescriptionRules';
+import { belongsToBranch, currentBranchId } from '../utils/branchScope';
 
 interface PrescriptionState {
   prescriptions: Prescription[];
@@ -35,6 +36,9 @@ export const usePrescriptionStore = create<PrescriptionState>()(
         const validityDays = input.validityDays ?? DEFAULT_VALIDITY_DAYS;
         const prescription: Prescription = {
           id: crypto.randomUUID(),
+          // Phase 3: a prescription belongs to the terminal branch that captured it; counter
+          // lookups below only ever surface this branch's registry.
+          branchId: currentBranchId(),
           prescriptionNo: input.prescriptionNo.trim(),
           source: input.source,
           wasfatyReferenceNo: input.wasfatyReferenceNo?.trim() || undefined,
@@ -62,19 +66,30 @@ export const usePrescriptionStore = create<PrescriptionState>()(
       },
 
       updatePrescription: (id, patch) => {
+        const branchId = currentBranchId();
         set((s) => ({
-          prescriptions: s.prescriptions.map((rx) => (rx.id === id ? { ...rx, ...patch } : rx)),
+          prescriptions: s.prescriptions.map((rx) =>
+            rx.id === id && belongsToBranch(rx, branchId)
+              ? // Identity/branch stay fixed: an edit must never move a prescription across branches.
+                { ...rx, ...patch, id: rx.id, branchId: rx.branchId }
+              : rx
+          ),
         }));
       },
 
       setStatus: (id, status) => {
+        const branchId = currentBranchId();
         set((s) => ({
-          prescriptions: s.prescriptions.map((rx) => (rx.id === id ? { ...rx, status } : rx)),
+          prescriptions: s.prescriptions.map((rx) =>
+            rx.id === id && belongsToBranch(rx, branchId) ? { ...rx, status } : rx
+          ),
         }));
       },
 
       recordDispense: (id, event, today) => {
-        const rx = get().prescriptions.find((candidate) => candidate.id === id);
+        const rx = get().prescriptions.find(
+          (candidate) => candidate.id === id && belongsToBranch(candidate, currentBranchId()),
+        );
         if (!rx) return undefined;
         const updated = applyDispense(rx, event, today ?? todayIso());
         set((s) => ({
@@ -83,12 +98,16 @@ export const usePrescriptionStore = create<PrescriptionState>()(
         return updated;
       },
 
-      byId: (id) => get().prescriptions.find((rx) => rx.id === id),
+      byId: (id) =>
+        get().prescriptions.find((rx) => rx.id === id && belongsToBranch(rx, currentBranchId())),
 
       byNo: (prescriptionNo) => {
         const wanted = prescriptionNo.trim().toLowerCase();
         if (!wanted) return undefined;
-        return get().prescriptions.find((rx) => rx.prescriptionNo.toLowerCase() === wanted);
+        const branchId = currentBranchId();
+        return get().prescriptions.find(
+          (rx) => rx.prescriptionNo.toLowerCase() === wanted && belongsToBranch(rx, branchId),
+        );
       },
 
       // Searches the identifiers a pharmacist actually has in hand at the counter: prescription
@@ -96,8 +115,10 @@ export const usePrescriptionStore = create<PrescriptionState>()(
       // the UI; the raw digits never leave this local store.
       search: (query) => {
         const wanted = query.trim().toLowerCase();
-        if (!wanted) return get().prescriptions;
-        return get().prescriptions.filter((rx) =>
+        const branchId = currentBranchId();
+        const own = get().prescriptions.filter((rx) => belongsToBranch(rx, branchId));
+        if (!wanted) return own;
+        return own.filter((rx) =>
           rx.prescriptionNo.toLowerCase().includes(wanted) ||
           rx.patientNationalId.includes(wanted) ||
           (rx.wasfatyReferenceNo?.toLowerCase().includes(wanted) ?? false) ||

@@ -89,7 +89,7 @@ async function appItemName(barcode: string): Promise<string | null> {
   return row?.nameEn?.trim() || null;
 }
 
-function mapCommissionItem(r: CommissionItem) {
+export function mapCommissionItem(r: CommissionItem) {
   const name = r.itemName?.trim() || r.barcode;
   return {
     id: String(r.id),
@@ -100,7 +100,6 @@ function mapCommissionItem(r: CommissionItem) {
     rate: toNum(r.commissionValue),
     activeFrom: day(r.activeFrom),
     activeTo: day(r.activeTo),
-    branchNo: null,
     active: r.isActive,
     createdAt: r.activeFrom.toISOString(),
     updatedAt: r.activeFrom.toISOString(),

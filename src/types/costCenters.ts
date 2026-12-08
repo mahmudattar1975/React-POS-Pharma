@@ -75,6 +75,9 @@ export type ExpenseKind = 'direct' | 'allocatable';
 
 export interface ExpenseEntry {
   id: string;
+  // Terminal branch that recorded the expense (Phase 3), stamped by the store — never taken
+  // from the form. Missing on legacy rows; those read as the original RIY register.
+  branchId?: string;
   date: string; // yyyy-mm-dd - the expense's accrual date, not the entry timestamp
   amount: number; // SAR, round2 - display money follows the same convention as sales
   description: string;

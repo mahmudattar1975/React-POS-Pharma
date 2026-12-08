@@ -71,6 +71,9 @@ export interface DispenseEvent {
 
 export interface Prescription {
   id: string;
+  // Branch that captured this prescription (Phase 3). Missing on rows saved before branch
+  // scoping; those are treated as the original RIY register (cc-br-001) by branchScope.
+  branchId?: string;
   prescriptionNo: string;
   source: PrescriptionSource;
   wasfatyReferenceNo?: string;

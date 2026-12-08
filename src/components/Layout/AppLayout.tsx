@@ -136,6 +136,24 @@ export default function AppLayout() {
             {session?.fullName ?? settings.cashierName}
           </Typography>
           <Typography variant="caption" sx={{ display: 'block', mb: 1 }}><T>VAT</T> {settings.vatRegistrationNo}</Typography>
+          {settings.branchConfigured === false && (
+            <Chip
+              label={t('Branch not configured — check server branch.json')}
+              size="small"
+              color="warning"
+              variant="outlined"
+              sx={{ mb: 1, width: '100%' }}
+            />
+          )}
+          {settings.branchIsActive === false && (
+            <Chip
+              label={t('Branch deactivated — contact admin')}
+              size="small"
+              color="error"
+              variant="outlined"
+              sx={{ mb: 1, width: '100%' }}
+            />
+          )}
           {shift && (
             <Chip
               label={`${t('Drawer open • float')} ${formatMoney(shift.openingFloat)} ${t('SAR')}`}

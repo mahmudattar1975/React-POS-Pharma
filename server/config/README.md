@@ -13,3 +13,7 @@ file only selects which one this terminal is.
 If the file is missing or invalid the server warns and falls back to `cc-br-001` (Riyadh) so the
 till can still open offline. Sales are always recorded in the browser first; the SQL backup and the
 cross-branch stock lookup are the only things that need the server.
+
+`branches-cache.json` in this folder is generated automatically: every successful branch-list
+read from the database rewrites it, and it is the fallback list when the database is unreachable,
+so branches added in Settings keep their real code offline. Do not edit or commit it.

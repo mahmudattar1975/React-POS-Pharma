@@ -27,6 +27,8 @@ import {
   type NormalizedSale,
 } from './normalize.js';
 import { resolveRsdConfig } from './settings.js';
+import { applyBranchGln, loadBranchGln } from './branchGln.js';
+import { prisma } from '../db/prisma.js';
 import { postSoap, probeWsdl, type WsdlProbeResult } from './soapClient.js';
 import {
   findCancelRecord,
@@ -52,6 +54,12 @@ import { buildCancelEnvelope, buildSaleEnvelope, isSuccessRc, parseSoapResponse 
 // A response is small, but a proxy error page can be large. Cap what the ledger keeps so one bad
 // afternoon cannot bloat the audit file, while still storing enough to diagnose the failure.
 const MAX_STORED_XML = 20_000;
+
+// Phase 4.2: company credentials from the tenant store, with the terminal branch's registered GLN
+// layered on top when it is complete. Branch lookup failures return null and keep the company GLN.
+async function effectiveRsdConfig(tenant?: TenantContext): Promise<RsdConfig> {
+  return applyBranchGln(await resolveRsdConfig(tenant), await loadBranchGln(prisma, tenant));
+}
 
 interface SendResult {
   httpStatus: number | null;
@@ -350,7 +358,7 @@ function assignCancel(record: RsdRecord, input: NormalizedCancel): void {
 
 export async function reportSale(raw: RsdSaleInput, tenant?: TenantContext): Promise<RsdReportResult> {
   const scope = resolveTenant(tenant);
-  const config = await resolveRsdConfig(tenant);
+  const config = await effectiveRsdConfig(tenant);
   assertLiveReady(config);
   const input = normalizeSaleInput(raw, config);
 
@@ -407,7 +415,7 @@ export async function reportSale(raw: RsdSaleInput, tenant?: TenantContext): Pro
 
 export async function reportCancel(raw: RsdCancelInput, tenant?: TenantContext): Promise<RsdReportResult> {
   const scope = resolveTenant(tenant);
-  const config = await resolveRsdConfig(tenant);
+  const config = await effectiveRsdConfig(tenant);
   assertLiveReady(config);
   const input = normalizeCancelInput(raw);
 
@@ -545,7 +553,7 @@ export async function unitStatus(
 }
 
 export async function getStatus(tenant?: TenantContext): Promise<RsdStatus> {
-  const config = await resolveRsdConfig(tenant);
+  const config = await effectiveRsdConfig(tenant);
   const state = await readLedger(tenant);
   const sales = state.records.filter((r) => r.kind === 'sale');
   const cancels = state.records.filter((r) => r.kind === 'cancel');
@@ -589,7 +597,7 @@ function describeProbe(name: 'sale' | 'cancel', probe: WsdlProbeResult): RsdConn
 // fake unit would become a real movement that then has to be reversed. In mock mode the local
 // state machine is the check, because there is nothing remote to reach.
 export async function testConnection(tenant?: TenantContext): Promise<RsdConnectionTest> {
-  const config = await resolveRsdConfig(tenant);
+  const config = await effectiveRsdConfig(tenant);
   const checkedAt = new Date().toISOString();
   if (config.mode === 'mock') {
     return {
@@ -626,7 +634,7 @@ export async function testConnection(tenant?: TenantContext): Promise<RsdConnect
 // Mock-only helpers. They stand in for Accept, which is outside this app's RSD scope but is what
 // puts a unit into the pharmacy's RSD inventory. Calling them in live mode is a bug, not a no-op.
 async function assertMockMode(feature: string, tenant?: TenantContext): Promise<void> {
-  const config = await resolveRsdConfig(tenant);
+  const config = await effectiveRsdConfig(tenant);
   if (config.mode === 'mock') return;
   throw conflict(`${feature} is only available when RSD_MODE=mock.`, 'not_mock');
 }

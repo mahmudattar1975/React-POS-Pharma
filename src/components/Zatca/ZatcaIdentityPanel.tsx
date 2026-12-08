@@ -221,6 +221,22 @@ export default function ZatcaIdentityPanel({ storeSettings }: { storeSettings?: 
           </Alert>
         )}
 
+        {settings?.branchIdentity?.source === 'branch' && (
+          <Alert severity="success" sx={{ mb: 2 }}>
+            <T>This terminal's branch has its own complete VAT/CR registration, so signed invoices and
+            the CSR use the branch numbers. The company VAT/CR below are kept only as the fallback for
+            branches without their own registration.</T>
+          </Alert>
+        )}
+        {settings?.branchIdentity?.source === 'company'
+          && (settings.branchIdentity.missing?.length ?? 0) > 0 && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            <T>This terminal's branch registration is incomplete</T>
+            {' '}({settings.branchIdentity.missing.join(', ')}).{' '}
+            <T>The company VAT/CR below are used, which documents the single-VAT assumption.</T>
+          </Alert>
+        )}
+
         <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}><T>Seller</T></Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
           <TextField

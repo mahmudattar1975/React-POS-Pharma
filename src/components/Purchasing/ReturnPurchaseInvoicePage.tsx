@@ -28,6 +28,7 @@ import { usePurchasingStore } from '../../store/purchasingStore';
 import { useBranchPurchases } from '../../store/branchSelectors';
 import { useCostCenterStore } from '../../store/costCenterStore';
 import { useSettingsStore } from '../../store/settingsStore';
+import { allocateDocumentRange } from '../../api/documentApi';
 import PurchaseInvoiceDocument from './PurchaseInvoiceDocument';
 
 import { T, useT } from '../../i18n';
@@ -40,6 +41,8 @@ export default function ReturnPurchaseInvoicePage() {
     updateReturnInvoice,
     deletePurchaseInvoice,
     nextReturnNo,
+    reservedPurchaseRange,
+    reservePurchaseRange,
   } = usePurchasingStore();
   const { items } = useCatalogStore();
   const cashierName = useSettingsStore((s) => s.settings.cashierName);
@@ -219,9 +222,17 @@ export default function ReturnPurchaseInvoicePage() {
     setLines((current) => [...current, repriceLine(originalLine, remaining.qty, remaining.bonusQty)]);
   }
 
-  function post() {
+  async function post() {
     if (!invoiceHeaderValid || !party) return;
     try {
+      if (!editing && !reservedPurchaseRange('return')) {
+        try {
+          const range = await allocateDocumentRange('purchase_return', 100, 1500);
+          reservePurchaseRange('return', range.start, range.count);
+        } catch {
+          // Server unreachable: nextReturnNo falls back to the local counter.
+        }
+      }
       const returnInv: PurchaseInvoice = {
         id: editing?.id ?? 'ret-' + Date.now(),
         invoiceNo: editing?.invoiceNo ?? nextReturnNo(),

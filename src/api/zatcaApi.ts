@@ -139,6 +139,13 @@ export interface ZatcaSettings {
   source: 'stored' | 'env';
   configured: boolean;
   missing: string[];
+  // Phase 4.1: which seller pair the server will actually sign with. 'branch' means the branch
+  // master's VAT/CR override the stored company fields; 'company' is the single-VAT fallback.
+  branchIdentity?: {
+    source: 'branch' | 'company';
+    branchId?: string;
+    missing: string[];
+  };
   environment: ZatcaEnv;
   csid: {
     compliance?: ZatcaCsidSummary;

@@ -6,6 +6,8 @@ import type { ZatcaMode } from '../config.js';
 import { MOCK_CERT_PEM, MOCK_KEY_PEM, MOCK_CERT_BASE64 } from './mock.js';
 import { loadState, saveState, type StoredCsid, type ZatcaEnv } from '../store/secureStore.js';
 import { loadIdentity, requireIdentityConfigured, toUblSupplier } from '../store/identity.js';
+import { prisma } from '../db/prisma.js';
+import { resolveSellerForTenant } from './branchIdentity.js';
 import * as zatca from './client.js';
 import { buildSampleInvoices } from './sampleInvoices.js';
 import { signInvoice } from './signInvoice.js';
@@ -74,7 +76,11 @@ export async function requestComplianceCsid(
   tenant?: TenantContext,
 ): Promise<StoredCsid> {
   const { identity } = await loadIdentity(tenant);
-  requireIdentityConfigured(identity);
+  // Phase 4.1: the CSR must describe the same seller the signed invoices will use. A branch with a
+  // complete VAT/CR pair therefore seeds the CSR too; otherwise the stored company pair is kept.
+  const { seller } = await resolveSellerForTenant(identity.seller, prisma, tenant);
+  const effective = { ...identity, seller };
+  requireIdentityConfigured(effective);
   const runtime = await getZatcaRuntime(tenant);
 
   let privateKeyPem: string;
@@ -90,7 +96,7 @@ export async function requestComplianceCsid(
       secret: 'mock-secret',
     };
   } else {
-    const fields = csrFieldsFromIdentity(identity);
+    const fields = csrFieldsFromIdentity(effective);
     const generated = await generateCsr(fields, runtime.environment);
     privateKeyPem = generated.privateKeyPem;
     const csrBase64 = csrPemToBase64(generated.csrPem);
@@ -136,7 +142,9 @@ export async function runComplianceChecks(
   if (!state.compliance) throw new OnboardingStepError('No compliance CSID on file - call requestComplianceCsid first');
 
   const { identity } = await loadIdentity(tenant);
-  const samples = buildSampleInvoices(toUblSupplier(identity.seller));
+  // Run the compliance samples under the same effective seller as real invoices (Phase 4.1).
+  const { seller } = await resolveSellerForTenant(identity.seller, prisma, tenant);
+  const samples = buildSampleInvoices(toUblSupplier(seller));
   const results: Array<{ name: string; status: string }> = [];
   let transportError: unknown;
 

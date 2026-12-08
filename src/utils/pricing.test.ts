@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Batch, Item, Offer } from '../types/catalog';
-import { allocateBogoFreeUnits, computeCartTotals, computeCostPrice, priceCartLine, resolveSalePrice } from './pricing';
+import { activeOfferFor, allocateBogoFreeUnits, computeCartTotals, computeCostPrice, priceCartLine, resolveSalePrice } from './pricing';
 
 const today = new Date().toISOString().slice(0, 10); // same window source priceCartLine uses
 const isoOffset = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -53,6 +53,26 @@ function offer(overrides: Partial<Offer> = {}): Offer {
     ...overrides,
   };
 }
+
+describe('activeOfferFor branch scope (Phase 3 decision)', () => {
+  const chainOffer = offer({ id: 'off-chain' });
+  const riyadhOffer = offer({ id: 'off-riy', label: 'Riyadh only', branchId: 'cc-br-001' });
+  const jeddahOffer = offer({ id: 'off-jed', label: 'Jeddah only', branchId: 'cc-br-002' });
+
+  it('applies a chain-wide offer (no branchId) on every branch', () => {
+    expect(activeOfferFor(item(), [chainOffer], today, 'cc-br-002')?.id).toBe('off-chain');
+    expect(activeOfferFor(item(), [chainOffer], today)?.id).toBe('off-chain');
+  });
+
+  it('applies a branch-scoped offer only on its own branch', () => {
+    const offers = [riyadhOffer, jeddahOffer];
+    expect(activeOfferFor(item(), offers, today, 'cc-br-001')?.id).toBe('off-riy');
+    expect(activeOfferFor(item(), offers, today, 'cc-br-002')?.id).toBe('off-jed');
+    expect(activeOfferFor(item(), offers, today, 'br-ph001')).toBeUndefined();
+    // Without a branch context (legacy callers/tests) branch-scoped offers stay off.
+    expect(activeOfferFor(item(), offers, today)).toBeUndefined();
+  });
+});
 
 describe('resolveSalePrice', () => {
   it('falls through to the item-level price when the batch has no override (local seed data)', () => {

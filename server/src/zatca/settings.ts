@@ -14,10 +14,21 @@ import {
   type SellerIdentity,
 } from '../store/identity.js';
 import { describeCsid, type CsidSummary } from './csidStatus.js';
+import { prisma } from '../db/prisma.js';
+import { resolveSellerForTenant } from './branchIdentity.js';
 
 export interface ZatcaSettings {
   seller: SellerIdentity;
   device: DeviceIdentity;
+  // Phase 4.1: which seller pair the next invoice/CSR will actually use. The editable fields below
+  // always describe the stored company identity; when `source` is 'branch' the branch master's
+  // VAT/CR override them, so the panel can label the inherited fields instead of implying they are
+  // the values on the document.
+  branchIdentity: {
+    source: 'branch' | 'company';
+    branchId?: string;
+    missing: string[];
+  };
   // Read-only values the server will actually put in the CSR / EGS serial, so the UI never has to
   // re-implement the format and drift from it.
   derived: DerivedIdentity;
@@ -44,9 +55,15 @@ export async function getZatcaSettings(tenant?: TenantContext): Promise<ZatcaSet
   const { identity, source } = await loadIdentity(tenant);
   const state = await loadState(tenant);
   const missing = missingConfiguredFields(identity);
+  const branchSeller = await resolveSellerForTenant(identity.seller, prisma, tenant);
   return {
     seller: identity.seller,
     device: identity.device,
+    branchIdentity: {
+      source: branchSeller.source,
+      ...(branchSeller.branchId ? { branchId: branchSeller.branchId } : {}),
+      missing: branchSeller.missing,
+    },
     derived: deriveIdentity(identity.device),
     source,
     configured: missing.length === 0,

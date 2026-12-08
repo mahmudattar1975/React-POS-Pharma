@@ -28,6 +28,7 @@ import { usePurchasingStore } from '../../store/purchasingStore';
 import { useBranchPurchases } from '../../store/branchSelectors';
 import { useCostCenterStore } from '../../store/costCenterStore';
 import { useSettingsStore } from '../../store/settingsStore';
+import { allocateDocumentRange } from '../../api/documentApi';
 import PurchaseInvoiceDocument from './PurchaseInvoiceDocument';
 import DiscountInput from '../common/DiscountInput';
 
@@ -45,6 +46,8 @@ export default function PurchaseInvoicePage() {
     nextVendorNo,
     nextCustomerNo,
     nextPurchaseNo,
+    reservedPurchaseRange,
+    reservePurchaseRange,
     isVendorInvoiceNoUsed,
     receivePurchaseInvoice,
     updatePurchaseInvoice,
@@ -369,9 +372,19 @@ export default function PurchaseInvoicePage() {
   const newPartyGlnValid = newPartyGln === '' || /^\d{13}$/.test(newPartyGln);
   const newPartyValid = !!newPartyNameEn.trim() && isVatNumberEmptyOrComplete(newPartyVat) && newPartyGlnValid;
 
-  function post() {
+  async function post() {
     if (!invoiceHeaderValid || !party) return;
     try {
+      // Reserve a server number block on first use (Phase 3); offline the local PUR counter
+      // keeps issuing exactly as before.
+      if (!editing && !reservedPurchaseRange('purchase')) {
+        try {
+          const range = await allocateDocumentRange('purchase', 100, 1500);
+          reservePurchaseRange('purchase', range.start, range.count);
+        } catch {
+          // Server unreachable: nextPurchaseNo falls back to the local counter.
+        }
+      }
       const invoice: PurchaseInvoice = {
         id: editing?.id ?? `pur-${Date.now()}`,
         invoiceNo: editing?.invoiceNo ?? nextPurchaseNo(),

@@ -23,6 +23,8 @@ import {
   unitStatus,
 } from '../rsd/service.js';
 import { getRsdSettingsView, updateRsdSettings, type RsdSettingsUpdate } from '../rsd/settings.js';
+import { loadBranchGln } from '../rsd/branchGln.js';
+import { prisma } from '../db/prisma.js';
 import type { RsdCancelInput, RsdRecordStatus, RsdSaleInput, RsdUnit } from '../rsd/types.js';
 import { tenantOf } from '../tenant.js';
 import { withTenant } from '../store/tenantFile.js';
@@ -146,7 +148,8 @@ rsdRouter.post('/reopen', requireAdmin, async (req, res) => {
 rsdRouter.get('/settings', async (req, res) => {
   try {
     const tenant = tenantOf(req);
-    res.json(await withTenant(tenant, () => getRsdSettingsView(tenant)));
+    const branchGln = await loadBranchGln(prisma, tenant);
+    res.json(await withTenant(tenant, () => getRsdSettingsView(tenant, branchGln)));
   } catch (err) {
     fail(res, err);
   }
@@ -156,7 +159,8 @@ rsdRouter.put('/settings', requireAdmin, async (req, res) => {
   try {
     const tenant = tenantOf(req);
     const raw = (req.body ?? {}) as RsdSettingsUpdate;
-    const current = await withTenant(tenant, () => getRsdSettingsView(tenant));
+    const branchGln = await loadBranchGln(prisma, tenant);
+    const current = await withTenant(tenant, () => getRsdSettingsView(tenant, branchGln));
     const nextMode = raw.mode === 'live' || raw.mode === 'mock' ? raw.mode : current.mode;
     const nextEnvironment =
       raw.environment === 'production' || raw.environment === 'test' ? raw.environment : current.environment;
@@ -172,7 +176,7 @@ rsdRouter.put('/settings', requireAdmin, async (req, res) => {
       fromEnvironment: current.environment,
       toMode: nextMode,
       toEnvironment: nextEnvironment,
-    }, () => updateRsdSettings(raw, tenant)));
+    }, () => updateRsdSettings(raw, tenant, branchGln)));
     res.json(view);
   } catch (err) {
     fail(res, err);

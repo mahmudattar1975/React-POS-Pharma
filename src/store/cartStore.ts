@@ -20,6 +20,7 @@ import {
   type CartTotals,
 } from '../utils/pricing';
 import { sellableQty, tabletsPerUnit, toBaseQty } from '../utils/packUnits';
+import { currentBranchId } from '../utils/branchScope';
 import * as erpApi from '../api/erpApi';
 
 export type ScanResult =
@@ -105,7 +106,7 @@ function priceLines(lines: CartLine[], tier: CustomerTier): CartLine[] {
     const item = itemById(itemId);
     if (!item) continue;
     const allocation = allocateBogoFreeUnits(
-      activeOfferFor(item, offers, today),
+      activeOfferFor(item, offers, today, currentBranchId()),
       itemLines.map((l) => ({
         id: l.id,
         qty: l.qty,
@@ -138,7 +139,8 @@ function priceLines(lines: CartLine[], tier: CustomerTier): CartLine[] {
       covered ? undefined : manualDiscountOf(l),
       l.packLevel ?? 'box',
       covered ? 0 : bogoFreeBaseQtyByLine.get(l.id) ?? 0,
-      covered ? false : bogoOfferInEffectByItem.has(l.itemId)
+      covered ? false : bogoOfferInEffectByItem.has(l.itemId),
+      currentBranchId()
     );
     // priceCartLine rebuilds the whole line from the item/batch, so fields that are NOT pricing
     // inputs have to be carried across explicitly. Directions and the Wasfaty coverage snapshot are

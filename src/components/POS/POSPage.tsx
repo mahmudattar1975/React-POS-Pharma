@@ -19,6 +19,7 @@ import { useIncentiveStore } from '../../store/incentiveStore';
 import { computeLineIncentive } from '../../utils/incentive';
 import * as incentiveApi from '../../api/incentiveApi';
 import { getBranchContext } from '../../api/branchApi';
+import { allocateDocumentRange } from '../../api/documentApi';
 import { useCostCenterStore } from '../../store/costCenterStore';
 import { resolveCenterForCategory } from '../../utils/costCenters';
 import { generateInvoiceQr } from '../../utils/zatcaQr';
@@ -79,7 +80,7 @@ export default function POSPage() {
     totals, clear,
   } = useCartStore();
   const { items, offers, decrementBatch, itemById } = useCatalogStore();
-  const { nextInvoiceNo, recordSale, updateInvoiceDosages, patchInvoiceWasfaty } = useSalesStore();
+  const { nextInvoiceNo, recordSale, updateInvoiceDosages, patchInvoiceWasfaty, reservedInvoiceRange, reserveInvoiceRange } = useSalesStore();
   const settings = useSettingsStore((s) => s.settings);
   const { earnPoints, redeemPoints, pointsBalanceFor } = useCustomerStore();
   const customerPointsBalance = pointsBalanceFor(customer.id);
@@ -237,7 +238,7 @@ export default function POSPage() {
   // natural moment to mention the deal to the customer before ringing up the rest of the order.
   function noteOfferIfAny(item: Item) {
     const today = new Date().toISOString().slice(0, 10);
-    const offer = activeOfferFor(item, offers, today);
+    const offer = activeOfferFor(item, offers, today, settings.branchId?.trim() || undefined);
     if (offer) notify(`Offer on ${item.nameEn}: ${offer.label} — let the customer know.`, 'success');
   }
 
@@ -362,7 +363,32 @@ export default function POSPage() {
     // without a hard browser refresh; when the server is down this fails silently and the cached
     // branch from settingsStore is used, so an offline till still sells with a stable prefix.
     await getBranchContext(1500).catch(() => undefined);
+    // Phase 2 gate (docs/branch-numbering-design.md D6): a branch the server just told us is
+    // deactivated, or a terminal with no configured branch, must not issue documents. Unknown
+    // verdicts (server unreachable at boot, flags still undefined) keep selling offline.
+    const verdict = useSettingsStore.getState().settings;
+    if (verdict.branchIsActive === false || verdict.branchConfigured === false) {
+      setIsSubmittingSale(false);
+      notify(
+        verdict.branchIsActive === false
+          ? 'This branch is deactivated. Contact an administrator before selling.'
+          : 'This terminal has no configured branch (server branch.json). Contact an administrator before selling.',
+        'warning',
+      );
+      return;
+    }
     const invoiceType = customer.vatNumber ? 'standard' : 'simplified';
+    // Reserve a fresh block of server numbers when the current one is exhausted (Phase 2): the
+    // block then issues offline-safe numbers no other terminal of this branch can repeat. Any
+    // failure falls back to the local counters exactly as before Phase 2.
+    if (!reservedInvoiceRange(invoiceType)) {
+      try {
+        const range = await allocateDocumentRange(invoiceType === 'standard' ? 'sale_standard' : 'sale_simplified', 100, 1500);
+        reserveInvoiceRange(invoiceType, range.start, range.count);
+      } catch {
+        // Offline / endpoint unavailable: nextInvoiceNo uses the local counter sequence.
+      }
+    }
     const invoiceNo = nextInvoiceNo(invoiceType);
     const date = new Date().toISOString();
     const activeSession = wasfatySession;
@@ -661,7 +687,6 @@ export default function POSPage() {
           invoiceNo,
           invoiceDate: date,
           cashierName: settings.cashierName,
-          branchNo: settings.costCenterId ? undefined : undefined,
           lines: incentiveLines,
         })
         .catch((err) => console.warn('incentive record failed (sale still completed):', err));
@@ -1238,7 +1263,7 @@ export default function POSPage() {
             <Button
               variant="contained"
               size="large"
-              disabled={lines.length === 0}
+              disabled={lines.length === 0 || settings.branchIsActive === false || settings.branchConfigured === false}
               onClick={() => {
                 if (refuseExpiredLines()) return;
                 // A covered line with no NUPCO code must never be quietly charged to the patient:

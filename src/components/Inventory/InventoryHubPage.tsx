@@ -12,11 +12,13 @@ import ListAltIcon from '@mui/icons-material/ListAlt';
 import FactoryIcon from '@mui/icons-material/Factory';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import LocalPharmacyOutlinedIcon from '@mui/icons-material/LocalPharmacyOutlined';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import InventoryPage from './InventoryPage';
 import ItemMasterPage from './ItemMasterPage';
 import ManufacturersPage from './ManufacturersPage';
 import DosagesPage from './DosagesPage';
 import WasfatyMappingPage from './WasfatyMappingPage';
+import StockTransfersPage from './StockTransfersPage';
 
 import { T, useT } from '../../i18n';
 const TABS = [
@@ -25,6 +27,7 @@ const TABS = [
   { path: '/manufacturers', label: 'Companies (Manufacturers)', icon: <FactoryIcon fontSize="small" />, color: '#283593' }, // suppliers
   { path: '/dosages', label: 'Dosage Instructions', icon: <MedicationOutlinedIcon fontSize="small" />, color: '#00695c' }, // clinical
   { path: '/wasfaty-mapping', label: 'Wasfaty / NUPCO Mapping', icon: <LocalPharmacyOutlinedIcon fontSize="small" />, color: '#7b1fa2' }, // external program
+  { path: '/stock-transfers', label: 'Stock Transfers', icon: <SwapHorizIcon fontSize="small" />, color: '#6a1b9a' }, // inter-branch ledger
 ];
 
 export default function InventoryHubPage() {
@@ -57,6 +60,7 @@ export default function InventoryHubPage() {
       {tab === 2 && <ManufacturersPage />}
       {tab === 3 && <DosagesPage />}
       {tab === 4 && <WasfatyMappingPage />}
+      {tab === 5 && <StockTransfersPage />}
     </Box>
   );
 }

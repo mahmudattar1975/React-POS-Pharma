@@ -52,7 +52,7 @@ export default function ControlledRegisterPage() {
   const settings = useSettingsStore((s) => s.settings);
 
   const [month, setMonth] = useState(currentMonth);
-  const [branchFilter, setBranchFilter] = useState(settings.costCenterId ?? '');
+  const [branchFilter, setBranchFilter] = useState(settings.branchId?.trim() || settings.costCenterId || '');
   const [search, setSearch] = useState('');
   // The item picked from the search dropdown. Distinct from the free-text query: the text also
   // matches Rx / invoice / batch / pharmacist, while a picked item scopes both panels to one item.
@@ -242,6 +242,11 @@ export default function ControlledRegisterPage() {
                 {center.code} — {center.nameEn}
               </MenuItem>
             ))}
+            {settings.branchId && !centers.some((center) => center.id === settings.branchId) && (
+              <MenuItem value={settings.branchId}>
+                {settings.branchCode ?? settings.branchId}
+              </MenuItem>
+            )}
           </Select>
         </FormControl>
         <Box sx={{ flex: 1, minWidth: 260, position: 'relative' }}>

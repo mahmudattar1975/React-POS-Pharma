@@ -22,16 +22,20 @@ vi.stubGlobal('localStorage', {
 });
 
 type Store = typeof import('./costCenterStore')['useCostCenterStore'];
+type SettingsModule = typeof import('./settingsStore');
 let store: Store;
+let settings: SettingsModule['useSettingsStore'];
 
 // Seed ids used below (utils/seedData.ts): cc-hq = overhead pool, cc-br-001 = active branch,
 // cc-br-001-ins = activity desk, cc-br-001-kiosk = retired (inactive, no posting, expired).
 beforeAll(async () => {
   store = (await import('./costCenterStore')).useCostCenterStore;
+  settings = (await import('./settingsStore')).useSettingsStore;
 });
 
 beforeEach(() => {
   store.setState({ centers: seedCostCenters, expenses: [], categoryMap: [] });
+  settings.setState((s) => ({ settings: { ...s.settings, branchId: undefined } }));
 });
 
 describe('setCategoryMapping', () => {
@@ -111,5 +115,22 @@ describe('setDrivers', () => {
   it('rejects overhead pools and unknown centers', () => {
     expect(() => store.getState().setDrivers('cc-hq', { headcount: 3 })).toThrow(/overhead|operating/i);
     expect(() => store.getState().setDrivers('cc-gone', { headcount: 3 })).toThrow(/not found/);
+  });
+});
+
+describe('addExpense branch stamping (Phase 3)', () => {
+  it('stamps the terminal branch on every expense, overriding any payload value', () => {
+    settings.setState((s) => ({ settings: { ...s.settings, branchId: 'br-ph001' } }));
+    const entry = store.getState().addExpense({
+      date: '2026-12-01',
+      amount: 1500,
+      description: 'December rent share',
+      costCenterId: 'cc-br-001',
+      expenseAccount: 'Rent',
+      kind: 'direct',
+      branchId: 'cc-br-002',
+    } as never);
+    expect(entry.branchId).toBe('br-ph001');
+    expect(store.getState().expenses).toHaveLength(1);
   });
 });

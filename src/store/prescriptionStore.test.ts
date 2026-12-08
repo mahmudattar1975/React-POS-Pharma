@@ -14,15 +14,19 @@ vi.stubGlobal('localStorage', {
 });
 
 type StoreModule = typeof import('./prescriptionStore');
+type SettingsModule = typeof import('./settingsStore');
 
 let store: StoreModule['usePrescriptionStore'];
+let settings: SettingsModule['useSettingsStore'];
 
 beforeAll(async () => {
   store = (await import('./prescriptionStore')).usePrescriptionStore;
+  settings = (await import('./settingsStore')).useSettingsStore;
 });
 
 beforeEach(() => {
   store.setState({ prescriptions: [] });
+  settings.setState((s) => ({ settings: { ...s.settings, branchId: undefined, branchCode: undefined } }));
 });
 
 function input() {
@@ -103,6 +107,29 @@ describe('prescriptionStore', () => {
     expect(store.getState().search('wf-77').map((r) => r.id)).toEqual([rx.id]);
     expect(store.getState().search('ahmed').map((r) => r.id)).toEqual([rx.id]);
     expect(store.getState().search('nothing')).toEqual([]);
+  });
+
+  it('stamps the terminal branch and hides other branches from counter lookups (Phase 3)', () => {
+    settings.setState((s) => ({
+      settings: { ...s.settings, branchId: 'br-ph001', branchCode: 'PH001' },
+    }));
+    const rx = store.getState().addPrescription(input());
+    expect(rx.branchId).toBe('br-ph001');
+
+    // The same PC repointed at the legacy RIY register must not surface PH001's prescription
+    // at the counter (search/byNo/byId are branch-scoped), and vice versa.
+    settings.setState((s) => ({
+      settings: { ...s.settings, branchId: undefined, branchCode: undefined },
+    }));
+    expect(store.getState().byId(rx.id)).toBeUndefined();
+    expect(store.getState().byNo('RX-1001')).toBeUndefined();
+    expect(store.getState().search('RX-1001')).toEqual([]);
+    expect(store.getState().recordDispense(rx.id, event(1, '2026-01-02T09:00:00.000Z'))).toBeUndefined();
+
+    settings.setState((s) => ({
+      settings: { ...s.settings, branchId: 'br-ph001', branchCode: 'PH001' },
+    }));
+    expect(store.getState().byNo('RX-1001')?.id).toBe(rx.id);
   });
 
   it('lets the pharmacy cancel a prescription', () => {

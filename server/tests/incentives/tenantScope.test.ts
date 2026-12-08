@@ -165,6 +165,26 @@ describe('dotnet_pos incentive ledger tenant isolation', () => {
     expect(commissionFindMany.mock.calls[0][0].where).toMatchObject({ companyId: 'cc-co-001' });
   });
 
+  // Phase 4.3: the legacy integer branchNo is retired. Rules are company-wide in dotnet_pos and the
+  // browser contract must stop exposing a second branch source of truth.
+  it('maps commission rules without the retired numeric branchNo', async () => {
+    commissionFindMany.mockResolvedValueOnce([{
+      id: 11,
+      barcode: 'itm-1',
+      itemName: 'Test item',
+      commissionType: 1,
+      commissionValue: 0.1,
+      activeFrom: new Date('2026-01-01T00:00:00Z'),
+      activeTo: new Date('2026-12-31T23:59:59Z'),
+      isActive: true,
+    }] as any);
+
+    const res = await get('/api/incentives/items');
+    expect(res.status).toBe(200);
+    expect(res.body[0]).toMatchObject({ itemId: 'itm-1', incentiveType: 'percent', rate: 0.1, active: true });
+    expect(res.body[0]).not.toHaveProperty('branchNo');
+  });
+
   it('scopes active commission rules to the verified company', async () => {
     const res = await get('/api/incentives/active');
     expect(res.status).toBe(200);
@@ -296,6 +316,9 @@ describe('dotnet_pos incentive ledger tenant isolation', () => {
 
     const res = await get('/api/incentives/report');
     expect(res.status).toBe(200);
+    // Phase 4.3: the historical ledger amount is reported unchanged, and no branchNo is invented.
+    expect(res.body[0]).toMatchObject({ incentiveAmount: 1, saleAmount: 10, itemId: 'itm-1' });
+    expect(res.body[0]).not.toHaveProperty('branchNo');
     expect(posItemFindMany.mock.calls[0][0].where.pos).toMatchObject({
       companyId: 'cc-co-001',
       branchId: 'cc-br-001',

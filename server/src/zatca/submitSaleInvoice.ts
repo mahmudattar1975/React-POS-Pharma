@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantContext } from '../tenant.js';
+import { prisma } from '../db/prisma.js';
 import { loadState, recordInvoice } from '../store/secureStore.js';
 import { loadIdentity, toUblSupplier } from '../store/identity.js';
+import { resolveSellerForTenant } from './branchIdentity.js';
 import { archiveInvoice, findFailedSubmissionByInvoiceNo } from '../store/invoiceArchive.js';
 import type { UblBillingReference, UblDocumentType, UblInvoiceInput, UblInvoiceLine } from '../ubl/types.js';
 import { signInvoice } from './signInvoice.js';
@@ -124,9 +126,10 @@ export async function submitSaleInvoice(
     }
 
     // The seller block comes from the same stored identity the CSID's CSR was built from - see
-    // store/identity.ts. Falling back to `.env` here would let the signed document describe a
-    // different VAT registration than the certificate.
+    // store/identity.ts. A branch with its own complete VAT/CR registration overrides that pair
+    // (Phase 4.1); an incomplete branch row keeps the documented single-VAT company identity.
     const { identity } = await loadIdentity(tenant);
+    const seller = await resolveSellerForTenant(identity.seller, prisma, tenant);
 
     // A failed attempt is archived but does not advance the chain. If it is still the last attempt
     // for this document, reusing its UUID keeps the retry the SAME ZATCA document; the ICV comes
@@ -146,7 +149,7 @@ export async function submitSaleInvoice(
       previousInvoiceHash: state.lastInvoiceHash,
       issueDateTime: new Date(req.date),
       currency: 'SAR',
-      supplier: toUblSupplier(identity.seller),
+      supplier: toUblSupplier(seller.seller),
       customer: { name: req.customerName, vatNumber: req.customerVatNumber },
       lines: toUblLines(req.lines),
       // UNCL4461 subset ZATCA accepts: 10 cash, 48 bank card, 1 "Instrument not defined" - used

@@ -8,6 +8,7 @@
     "build": "tsc -b",
     "start": "node dist/index.js",
     "db:migrate": "prisma migrate dev",
+    "db:provision": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/provision-db.ps1",
     "db:generate": "prisma generate && prisma generate --schema prisma/dotnet-pos-schema.prisma",
     "db:generate:dotnet-pos": "prisma generate --schema prisma/dotnet-pos-schema.prisma",
     "db:seed": "prisma db seed",

@@ -16,6 +16,7 @@ import { persist } from 'zustand/middleware';
 import type { CategoryCenterMap, CostCenter, ExpenseEntry } from '../types/costCenters';
 import { seedCostCenters } from '../utils/seedData';
 import { assertParentValid, isPostingOpen, normalizeCategoryKey } from '../utils/costCenters';
+import { currentBranchId } from '../utils/branchScope';
 
 interface CostCenterState {
   centers: CostCenter[];
@@ -77,6 +78,9 @@ export const useCostCenterStore = create<CostCenterState>()(
         }
         const entry: ExpenseEntry = {
           ...input,
+          // Phase 3: the recording terminal's branch always wins over any payload value, so an
+          // expense can never be booked into another branch by editing form state.
+          branchId: currentBranchId(),
           id: makeId('exp'),
           source: 'manual',
           createdAt: new Date().toISOString(),

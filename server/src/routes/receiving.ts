@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db/prisma.js';
 import { tenantOf } from '../tenant.js';
+import { assertBranchAcceptsWrites } from '../branchActive.js';
 import { RequestError, conflict } from '../validation/common.js';
 import { validateReceiving, validateReversal } from '../validation/receiving.js';
 import { ensureItemId, resolveItemId } from '../items/ids.js';
@@ -37,6 +38,7 @@ receivingRouter.post('/', async (req, res) => {
   try {
     const input = validateReceiving(req.body);
     const tenant = tenantOf(req);
+    await assertBranchAcceptsWrites(prisma, tenant);
     const outcome = await prisma.$transaction(async (tx) => {
       if (input.receivingId) {
         // findFirst (not findUnique) so a replay id owned by another company is invisible here.
@@ -143,6 +145,7 @@ receivingRouter.post('/reverse', async (req, res) => {
   try {
     const input = validateReversal(req.body);
     const tenant = tenantOf(req);
+    await assertBranchAcceptsWrites(prisma, tenant);
     const outcome = await prisma.$transaction(async (tx) => {
       if (input.reversalId) {
         const existing = await tx.receivingBackupEvent.findFirst({

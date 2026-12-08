@@ -13,6 +13,8 @@ import { batchReceiveDiscount, nextCustomerNumber, nextVendorNumber, purchaseRet
 import { mergeVendorMaster } from '../utils/vendors';
 import { branchNumberPrefix } from '../utils/invoiceNumber';
 import { LEGACY_BRANCH_ID, belongsToBranch, currentBranchId, stampBranch } from '../utils/branchScope';
+import { backupPurchase, deletePurchaseMirror } from '../api/purchaseApi';
+import { usePendingSyncStore } from './pendingSyncStore';
 import { useCatalogStore } from './catalogStore';
 
 interface BranchPurchaseCounter {
@@ -44,6 +46,48 @@ function bumpBranchCounter(
   return next;
 }
 
+// Server-reserved PUR/RET number blocks (Phase 3, same design as sales invoice ranges):
+// peeking never consumes; recording advances the block.
+export type PurchaseRangeKind = 'purchase' | 'return';
+interface PurchaseRange {
+  next: number;
+  end: number;
+}
+
+function purchaseRangeKey(branchId: string, kind: PurchaseRangeKind): string {
+  return `${branchId}:${kind}`;
+}
+
+function advancePurchaseRange(
+  ranges: Record<string, PurchaseRange> | undefined,
+  branchId: string,
+  kind: PurchaseRangeKind,
+): Record<string, PurchaseRange> {
+  const nextRanges = { ...(ranges ?? {}) };
+  const key = purchaseRangeKey(branchId, kind);
+  const current = nextRanges[key];
+  if (current && current.next <= current.end) {
+    nextRanges[key] = { next: current.next + 1, end: current.end };
+  }
+  return nextRanges;
+}
+
+// Fire-and-forget purchase mirror (Phase 3): the local posting is final, a failed backup is
+// queued for retry instead of ever blocking or reversing it (same contract as sale backups).
+function mirrorPurchase(invoice: PurchaseInvoice): void {
+  backupPurchase(invoice).catch((err) => {
+    console.warn('Purchase backup failed, queued for retry:', err);
+    usePendingSyncStore.getState().enqueue({ kind: 'purchase', payload: invoice });
+  });
+}
+
+function mirrorPurchaseDelete(id: string): void {
+  deletePurchaseMirror(id).catch((err) => {
+    console.warn('Purchase mirror delete failed, queued for retry:', err);
+    usePendingSyncStore.getState().enqueue({ kind: 'purchaseDelete', payload: { id } });
+  });
+}
+
 interface PurchasingState {
   // The FCODCSVN-style party table: vendors (type_flag 1) and business customers (type_flag 2)
   // share this array and its vendor-file fields. Kept under the historical `vendors` name so the
@@ -73,6 +117,10 @@ interface PurchasingState {
   removeVendor: (id: string) => void;
   nextPurchaseNo: () => string;
   nextReturnNo: () => string;
+  // Server-reserved PUR/RET blocks per branch (Phase 3); absent on old persisted state.
+  invoiceRanges?: Record<string, PurchaseRange>;
+  reservePurchaseRange: (kind: PurchaseRangeKind, start: number, count: number) => void;
+  reservedPurchaseRange: (kind: PurchaseRangeKind) => PurchaseRange | null;
   // The paper invoice's supplier number is the practical dedup key (this app's PUR number is
   // generated here and means nothing to the vendor) - re-entering the same vendor + vendor invoice
   // number is almost always an accidental double-post of the same delivery.
@@ -292,6 +340,7 @@ export const usePurchasingStore = create<PurchasingState>()(
       invoiceCounter: 0,
       returnCounter: 0,
       branchCounters: {},
+      invoiceRanges: {},
 
       nextVendorNo: () => nextVendorNumber(get().vendors),
       nextCustomerNo: () => nextCustomerNumber(get().vendors),
@@ -338,7 +387,12 @@ export const usePurchasingStore = create<PurchasingState>()(
 
       nextPurchaseNo: () => {
         const state = get();
-        const counter = counterForBranch(state.branchCounters, currentBranchId(), {
+        const branchId = currentBranchId();
+        const range = state.invoiceRanges?.[purchaseRangeKey(branchId, 'purchase')];
+        if (range && range.next <= range.end) {
+          return `${branchNumberPrefix()}PUR-${String(range.next).padStart(6, '0')}`;
+        }
+        const counter = counterForBranch(state.branchCounters, branchId, {
           purchase: state.invoiceCounter,
           return: state.returnCounter,
         });
@@ -346,11 +400,39 @@ export const usePurchasingStore = create<PurchasingState>()(
       },
       nextReturnNo: () => {
         const state = get();
-        const counter = counterForBranch(state.branchCounters, currentBranchId(), {
+        const branchId = currentBranchId();
+        const range = state.invoiceRanges?.[purchaseRangeKey(branchId, 'return')];
+        if (range && range.next <= range.end) {
+          return `${branchNumberPrefix()}RET-${String(range.next).padStart(6, '0')}`;
+        }
+        const counter = counterForBranch(state.branchCounters, branchId, {
           purchase: state.invoiceCounter,
           return: state.returnCounter,
         });
         return `${branchNumberPrefix()}RET-${String(counter.return + 1).padStart(6, '0')}`;
+      },
+      reservePurchaseRange: (kind, start, count) => {
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || start < 1 || count < 1) return;
+        const branchId = currentBranchId();
+        const state = get();
+        const local = counterForBranch(state.branchCounters, branchId, {
+          purchase: state.invoiceCounter,
+          return: state.returnCounter,
+        });
+        // Same local-ahead guard as sales: never reissue a PUR/RET this terminal already
+        // printed locally before server numbering existed (its mirror may not exist yet).
+        const localNext = (kind === 'purchase' ? local.purchase : local.return) + 1;
+        const key = purchaseRangeKey(branchId, kind);
+        set((s) => ({
+          invoiceRanges: {
+            ...(s.invoiceRanges ?? {}),
+            [key]: { next: Math.max(start, localNext), end: start + count - 1 },
+          },
+        }));
+      },
+      reservedPurchaseRange: (kind) => {
+        const range = get().invoiceRanges?.[purchaseRangeKey(currentBranchId(), kind)];
+        return range && range.next <= range.end ? { ...range } : null;
       },
 
       isVendorInvoiceNoUsed: (vendorId, vendorInvoiceNo, excludeInvoiceId) => {
@@ -375,7 +457,9 @@ export const usePurchasingStore = create<PurchasingState>()(
           invoiceCounter:
             currentBranchId() === LEGACY_BRANCH_ID ? s.invoiceCounter + 1 : s.invoiceCounter,
           branchCounters: bumpBranchCounter(s.branchCounters, currentBranchId(), 'purchase'),
+          invoiceRanges: advancePurchaseRange(s.invoiceRanges, currentBranchId(), 'purchase'),
         }));
+        mirrorPurchase(stamped);
       },
 
       updatePurchaseInvoice: (id, invoice) => {
@@ -411,6 +495,8 @@ export const usePurchasingStore = create<PurchasingState>()(
               : i
           ),
         }));
+        const updated = get().invoices.find((i) => i.id === id);
+        if (updated) mirrorPurchase(updated);
       },
 
       deletePurchaseInvoice: (id) => {
@@ -422,6 +508,7 @@ export const usePurchasingStore = create<PurchasingState>()(
         // been partly sold or moved.
         useCatalogStore.getState().reversePurchaseInvoice(existing.invoiceNo);
         set((s) => ({ invoices: s.invoices.filter((i) => i.id !== id) }));
+        mirrorPurchaseDelete(existing.id);
       },
       receiveReturnInvoice: (invoice) => {
         const stamped = stampBranch(invoice);
@@ -439,7 +526,9 @@ export const usePurchasingStore = create<PurchasingState>()(
           invoices: [...s.invoices, stamped],
           returnCounter: branchId === LEGACY_BRANCH_ID ? s.returnCounter + 1 : s.returnCounter,
           branchCounters: bumpBranchCounter(s.branchCounters, branchId, 'return'),
+          invoiceRanges: advancePurchaseRange(s.invoiceRanges, branchId, 'return'),
         }));
+        mirrorPurchase(stamped);
       },
 
       updateReturnInvoice: (id, invoice) => {
@@ -479,6 +568,8 @@ export const usePurchasingStore = create<PurchasingState>()(
               : i
           ),
         }));
+        const updatedReturn = get().invoices.find((i) => i.id === id);
+        if (updatedReturn) mirrorPurchase(updatedReturn);
       },
 
     }),
@@ -537,6 +628,7 @@ export const usePurchasingStore = create<PurchasingState>()(
               return: Math.max(p.returnCounter ?? 0, maxReturnNo),
             },
           },
+          invoiceRanges: p.invoiceRanges ?? {},
           // Keep the persisted counter when it is ahead (a return may have been deleted), and
           // never recompute invoiceCounter downward - deleted purchases must not reuse PUR numbers.
           returnCounter: Math.max(p.returnCounter ?? 0, maxReturnNo),
