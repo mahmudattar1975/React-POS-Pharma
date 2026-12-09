@@ -47,6 +47,10 @@ export interface ValidatedSaleLine {
   totalInclVat: number;
   returnedQty: number;
   controlledStatus?: string;
+  // Purchase-cost snapshot from the sold batch (per base unit + line total). Optional for
+  // backwards compatibility with older terminals; when sent it must be a well-formed cost.
+  unitCostPrice?: number;
+  totalCost?: number;
   // The sold pack's GTIN, or null when the line has no scanned unit identity or is not a
   // batch-tracked item. Never derived from the item master.
   gtin: string | null;
@@ -204,6 +208,14 @@ export function validateSaleInput(body: unknown, authenticatedCashier: string): 
       vatAmount,
       totalInclVat,
       returnedQty: integer(l.returnedQty ?? 0, `${prefix}.returnedQty`, 0, 1_000_000),
+      unitCostPrice:
+        l.unitCostPrice === undefined || l.unitCostPrice === null
+          ? undefined
+          : money(l.unitCostPrice, `${prefix}.unitCostPrice`),
+      totalCost:
+        l.totalCost === undefined || l.totalCost === null
+          ? undefined
+          : money(l.totalCost, `${prefix}.totalCost`),
       controlledStatus: l.controlledStatus ? text(l.controlledStatus, `${prefix}.controlledStatus`) : undefined,
       gtin,
     };

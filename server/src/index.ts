@@ -16,6 +16,7 @@ import { purchasesRouter } from './routes/purchases.js';
 import { contextRouter } from './routes/context.js';
 import { stockRouter } from './routes/stock.js';
 import { reportsRouter } from './routes/reports.js';
+import { replenishmentRouter } from './routes/replenishment.js';
 import { stockTransfersRouter } from './routes/stockTransfers.js';
 import { deliveryRouter } from './routes/delivery.js';
 import { itemsRouter } from './routes/items.js';
@@ -26,6 +27,9 @@ import { brandsRouter } from './routes/brands.js';
 import { manufacturersRouter } from './routes/manufacturers.js';
 import { vendorsRouter } from './routes/vendors.js';
 import { initRsdSettings } from './rsd/settings.js';
+import { startNotifyScheduler } from './replenishment/notifyDispatch.js';
+import { startDailySalesRefresh } from './replenishment/dailySales.js';
+import { prisma } from './db/prisma.js';
 import { assertSecretStoreConfigured } from './store/secretFile.js';
 import { terminalBranch } from './branch.js';
 import { loadAuthConfig } from './auth/config.js';
@@ -39,6 +43,11 @@ async function main(): Promise<void> {
   await config.ready();
   // Apply any saved Settings > RSD values before the first request. `.env` is only the seed.
   await initRsdSettings();
+  // Phase 5: WhatsApp/email/webhook dispatcher for replenishment notifications (Settings >
+  // Replenishment Notifications). No-ops until a channel is enabled there.
+  startNotifyScheduler(prisma);
+  // Phase 6: keep item_daily_sales current (last 3 days per branch) for the shortage screen.
+  startDailySalesRefresh(prisma);
   // Fail closed if JWT validation is not configured; never start an open API by accident.
   const authConfig = await loadAuthConfig();
 
@@ -85,6 +94,7 @@ async function main(): Promise<void> {
   app.use('/api/context', contextRouter);
   app.use('/api/stock', stockRouter);
   app.use('/api/reports', reportsRouter);
+  app.use('/api/replenishment', replenishmentRouter);
   app.use('/api/stock-transfers', stockTransfersRouter);
   app.use('/api/delivery', deliveryRouter);
   app.use('/api/items', itemsRouter);

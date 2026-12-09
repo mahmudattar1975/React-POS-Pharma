@@ -167,6 +167,9 @@ async function seedBranches() {
       crNumber: null,
       glnNo: null,
       costCenterId: branch.costCenterId ?? null,
+      // Phase 0: the Riyadh seed branch is the replenishment head office. A production owner can
+      // move the flag without touching code; it is out of the authorization path.
+      isHq: branch.id === 'cc-br-001',
       isActive: true,
     };
     await prisma.branch.upsert({ where: { id: branch.id }, create: { id: branch.id, ...data }, update: data });
@@ -174,8 +177,35 @@ async function seedBranches() {
   console.log(`Upserted ${DEFAULT_BRANCHES.length} branches.`);
 }
 
+async function seedReplenishmentPolicies() {
+  const data = {
+    companyId: 'cc-co-001',
+    scopeType: 'company',
+    scopeId: null,
+    coverDays: 30,
+    safetyMode: 'days',
+    safetyDays: 3,
+    serviceLevel: 0.95,
+    branchLeadTimeDays: 2,
+    salesWindowDays: 30,
+    maxCoverDays: 45,
+    nearExpiryDays: 90,
+    minOrderQty: 0,
+    autoSuggest: true,
+    updatedBy: 'seed',
+  };
+  await prisma.replenishmentPolicy.upsert({
+    where: { id: 'rp-company-default' },
+    create: { id: 'rp-company-default', ...data },
+    // Do not overwrite a policy the owner edited after the first seed.
+    update: {},
+  });
+  console.log('Upserted the default replenishment policy.');
+}
+
 async function main() {
   await seedBranches();
+  await seedReplenishmentPolicies();
   await seedFictionalCatalog();
   await importRealItemsFromXph(REAL_ITEM_TARGET);
 }

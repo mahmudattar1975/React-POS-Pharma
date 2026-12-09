@@ -59,6 +59,22 @@ function receiving(overrides: Record<string, unknown> = {}) {
 }
 
 describe('sale mirror validation (SEC-04)', () => {
+  it('accepts and keeps the batch purchase-cost snapshot on each line', () => {
+    const withCost = sale({
+      lines: [{ ...sale().lines[0], unitCostPrice: 40, totalCost: 80 }],
+    });
+    const parsed = validateSaleInput(withCost, 'Amal Saleh');
+    expect(parsed.lines[0]).toMatchObject({ unitCostPrice: 40, totalCost: 80 });
+    // Older terminals send no cost fields at all — still accepted, cost stays undefined.
+    expect(validateSaleInput(sale(), 'Amal Saleh').lines[0].unitCostPrice).toBeUndefined();
+    expect(() =>
+      validateSaleInput(
+        sale({ lines: [{ ...sale().lines[0], unitCostPrice: -1 }] }),
+        'Cashier',
+      ),
+    ).toThrow(/unitCostPrice/i);
+  });
+
   it('accepts a consistent sale and derives the cashier from the verified token', () => {
     const parsed = validateSaleInput(sale(), 'Amal Saleh');
     expect(parsed.cashierName).toBe('Amal Saleh');

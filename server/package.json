@@ -12,6 +12,7 @@
     "db:generate": "prisma generate && prisma generate --schema prisma/dotnet-pos-schema.prisma",
     "db:generate:dotnet-pos": "prisma generate --schema prisma/dotnet-pos-schema.prisma",
     "db:seed": "prisma db seed",
+    "repl:rebuild": "tsx src/replenishment/rebuildCli.ts",
     "rsd:trial": "tsx src/rsd/trial.ts",
     "corp:import": "tsx src/items/corpMasterImport.ts",
     "custvendor:import": "tsx src/items/custVendorImport.ts"
@@ -26,6 +27,7 @@
     "dotenv": "^16.4.5",
     "express": "^4.21.1",
     "jose": "^6.2.18",
+    "nodemailer": "^10.6.6",
     "xmlbuilder2": "^3.1.1"
   },
   "devDependencies": {
@@ -33,6 +35,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.2",
+    "@types/nodemailer": "^8.0.2",
     "prisma": "^6.19.3",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"

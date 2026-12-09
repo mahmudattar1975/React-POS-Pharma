@@ -77,14 +77,27 @@ const prismaMock = {
   },
   batch: {
     findFirst: async ({ where }: { where: Row }) => state.batches.find((row) => matches(row, where)) ?? null,
+    findMany: async ({ where }: { where: Row }) =>
+      state.batches.filter((row) =>
+        Object.entries(where ?? {}).every(([key, value]) => {
+          if (value && typeof value === 'object' && 'gt' in (value as Row)) {
+            return Number(row[key]) > Number((value as Row).gt);
+          }
+          return matches(row, { [key]: value });
+        }),
+      ),
     findUnique: async ({ where }: { where: Row }) => state.batches.find((row) => matches(row, where)) ?? null,
     update: async ({ where, data }: { where: Row; data: Row }) => {
       const batch = state.batches.find((row) => matches(row, where));
       if (!batch) throw new Error('batch not found');
       const change = (data.qtyOnHand as Row | number);
       if (typeof change === 'number') batch.qtyOnHand = change;
-      else if (change.increment !== undefined) batch.qtyOnHand += change.increment;
-      else if (change.decrement !== undefined) batch.qtyOnHand -= change.decrement;
+      else if (change && change.increment !== undefined) batch.qtyOnHand += change.increment;
+      else if (change && change.decrement !== undefined) batch.qtyOnHand -= change.decrement;
+      // Top-up repricing (weighted average) writes the commercial fields too.
+      for (const field of ['costPrice', 'purchasePrice', 'purchaseDiscountPercent'] as const) {
+        if (typeof data[field] === 'number') batch[field] = data[field];
+      }
       return batch;
     },
     updateMany: async ({ where, data }: { where: Row; data: Row }) => {
@@ -115,6 +128,17 @@ const prismaMock = {
       if (existing) return existing;
       state.items.push({ ...create });
       return create;
+    },
+    // Item-card average refresh writes Item.costPrice by Decimal id; the double keeps a stub row.
+    update: async ({ where, data }: { where: Row; data: Row }) => {
+      const existing = state.items.find((row) => String(row.id) === String(where.id));
+      if (existing) {
+        Object.assign(existing, data);
+        return existing;
+      }
+      const created = { id: 1, ...data };
+      state.items.push(created);
+      return created;
     },
   },
   receivingBackupEvent: {
@@ -312,6 +336,27 @@ describe('receiving mirror (SEC-05)', () => {
     expect(state.batches[0].qtyOnHand).toBe(10);
     expect(state.events).toHaveLength(1);
     expect(state.events[0]).toMatchObject({ branchId: 't1', companyId: 'cc-co-001' });
+  });
+
+  it('keeps per-batch actual costs and refreshes the item card to the weighted average', async () => {
+    expect((await post('/receiving', receivingPayload())).status).toBe(201);
+    expect(
+      (
+        await post('/receiving', {
+          ...receivingPayload(),
+          receivingId: 'rcv-2',
+          batchId: 'bat-3',
+          batchNo: 'B3',
+          purchasePrice: 20,
+          costPrice: 20,
+        })
+      ).status,
+    ).toBe(201);
+    // Each batch keeps its own purchase invoice's actual cost...
+    expect(state.batches.find((b) => b.batchNo === 'B2')!.costPrice).toBe(10);
+    expect(state.batches.find((b) => b.batchNo === 'B3')!.costPrice).toBe(20);
+    // ...while the shared item card shows the quantity-weighted average (10*10 + 10*20)/20 = 15.
+    expect(state.items[0].costPrice).toBe(15);
   });
 
   it('does not treat another company\'s receiving event id as a replay', async () => {

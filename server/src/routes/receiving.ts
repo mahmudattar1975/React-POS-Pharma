@@ -6,6 +6,9 @@ import { assertBranchAcceptsWrites } from '../branchActive.js';
 import { RequestError, conflict } from '../validation/common.js';
 import { validateReceiving, validateReversal } from '../validation/receiving.js';
 import { ensureItemId, resolveItemId } from '../items/ids.js';
+import { refreshItemAverageCost, weightedAverageBatchCost } from '../items/averageCost.js';
+
+export { weightedAverageBatchCost };
 import { isCosmeticCategory } from '../items/import.js';
 
 // Best-effort backup of a receiving event (vendor or head-office) - mirrors what
@@ -76,12 +79,26 @@ receivingRouter.post('/', async (req, res) => {
       // DB's own batches table may already differ from the browser's view of which batch is "new".
       const existingBatch = await tx.batch.findFirst({
         where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId, batchNo: input.batchNo },
-        select: { id: true },
+        select: { id: true, qtyOnHand: true, costPrice: true, purchasePrice: true, purchaseDiscountPercent: true },
       });
       if (existingBatch) {
+        // Topping up the same lot at a new purchase price reprices the batch by quantity-weighted
+        // average — cost always follows purchasing, never the first delivery's price. Units already
+        // sold keep their own snapshot on the sale line, so history is untouched.
+        const oldQty = Number(existingBatch.qtyOnHand);
+        const totalQty = oldQty + input.qty;
+        const weighted = (oldValue: unknown, newValue: number) =>
+          totalQty > 0
+            ? (oldQty * Number(oldValue ?? 0) + input.qty * newValue) / totalQty
+            : newValue;
         await tx.batch.update({
           where: { id: existingBatch.id },
-          data: { qtyOnHand: { increment: input.qty } },
+          data: {
+            qtyOnHand: { increment: input.qty },
+            costPrice: weighted(existingBatch.costPrice, input.costPrice),
+            purchasePrice: weighted(existingBatch.purchasePrice, input.purchasePrice),
+            purchaseDiscountPercent: weighted(existingBatch.purchaseDiscountPercent, input.purchaseDiscountPercent),
+          },
         });
       } else {
         // ERP batch ids are deterministic per item+batchNo, so two branches can generate the same
@@ -114,6 +131,10 @@ receivingRouter.post('/', async (req, res) => {
           },
         });
       }
+
+      // The item card follows the weighted average across this item's batches on hand (company-wide),
+      // refreshed by every purchase — batch rows keep their own invoice's actual cost.
+      await refreshItemAverageCost(tx, tenant.companyId, itemId);
 
       if (input.receivingId) {
         await tx.receivingBackupEvent.create({
@@ -174,6 +195,8 @@ receivingRouter.post('/reverse', async (req, res) => {
           data: { qtyOnHand: { decrement: input.qty } },
         });
         if (updated.count !== 1) throw conflict('Insufficient stock to reverse this delivery.');
+        // Removing that delivery changes the on-hand mix, so the item card's average is refreshed too.
+        if (itemId !== undefined) await refreshItemAverageCost(tx, tenant.companyId, itemId);
       }
 
       if (input.reversalId && itemId !== undefined) {
