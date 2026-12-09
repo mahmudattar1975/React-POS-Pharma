@@ -676,3 +676,118 @@ model Offer {
 // The incentive_items/incentive_records tables were dropped from dotnet_pos and no server
 // code uses these models (the live incentive feature runs on dotnet_pos.commission_item);
 // they were removed from the schema so the generated client matches the live database.
+
+// ---- Delivery (Phase 1 infrastructure): branch delivery settings, couriers, orders ----
+// Business-editable per-branch configuration lives in delivery_settings (Settings screen),
+// never in code or .env; statutory rules (controlled-drug channel bans, status machine,
+// delivery-fee VAT) stay in the server validation layer. The fee is computed at order
+// creation and snapshotted onto the order, so later settings changes never rewrite history.
+model DeliverySetting {
+  companyId          String   @db.NVarChar(100)
+  branchId           String   @db.NVarChar(100)
+  enabled            Boolean  @default(false)
+  // 'employee' | 'external' - the kind suggested for new orders; couriers carry their own kind.
+  defaultCourierKind String   @default("employee") @db.NVarChar(20)
+  // 'flat' | 'per_km'
+  feeMode            String   @default("flat") @db.NVarChar(20)
+  baseFee            Decimal  @default(0) @db.Decimal(12, 3)
+  perKmRate          Decimal  @default(0) @db.Decimal(12, 3)
+  maxFee             Decimal? @db.Decimal(12, 3)
+  freeAboveAmount    Decimal? @db.Decimal(12, 3)
+  codEnabled         Boolean  @default(true)
+  prepaidEnabled     Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+
+  // No Prisma relation to Branch: the composite PK (companyId, branchId) cannot back a
+  // one-to-one on branchId alone; the composite FK in the database enforces the link.
+
+  @@id([companyId, branchId])
+  @@map("delivery_settings")
+}
+
+model Courier {
+  id        String   @id @db.NVarChar(100)
+  companyId String   @db.NVarChar(100)
+  branchId  String   @db.NVarChar(100)
+  name      String   @db.NVarChar(100)
+  phone     String   @db.NVarChar(50)
+  // 'employee' | 'external'
+  kind      String   @db.NVarChar(20)
+  vehicle   String?  @db.NVarChar(100)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders DeliveryOrder[]
+
+  @@index([companyId, branchId])
+  @@map("couriers")
+}
+
+// A customer delivery order at one branch. It is deliberately NOT a sale: it can be
+// rejected or cancelled before any invoice exists. Conversion to a POS sale happens in
+// the browser at dispatch (saleId links the resulting invoice); the order keeps the
+// fee/totals snapshot taken at creation.
+model DeliveryOrder {
+  id                 String   @id @db.NVarChar(100)
+  orderNo            String   @unique @db.NVarChar(50)
+  companyId          String   @default("cc-co-001") @db.NVarChar(100)
+  branchId           String   @db.NVarChar(100)
+  // 'phone' | 'whatsapp' | 'web' | 'branch' | 'platform'
+  source             String   @db.NVarChar(20)
+  platformName       String?  @db.NVarChar(100)
+  platformOrderNo    String?  @db.NVarChar(100)
+  platformCommission Decimal? @db.Decimal(12, 3)
+  customerName       String   @db.NVarChar(100)
+  customerPhone      String   @db.NVarChar(50)
+  customerAddress    String?  @db.NVarChar(500)
+  notes              String?  @db.NVarChar(1000)
+  // 'new' | 'preparing' | 'ready' | 'out_for_delivery' | 'delivered' | 'cancelled' | 'rejected'
+  status             String   @default("new") @db.NVarChar(30)
+  // 'cod' | 'prepaid'
+  paymentMode        String   @default("cod") @db.NVarChar(20)
+  // 'unpaid' | 'paid' | 'refunded'
+  paymentStatus      String   @default("unpaid") @db.NVarChar(20)
+  distanceKm         Decimal? @db.Decimal(10, 3)
+  // Server-computed at creation from the branch settings: items subtotal excl. VAT, the
+  // items VAT, the delivery fee excl. VAT and the grand total incl. VAT (fee VAT 15%).
+  subtotalExclVat    Decimal  @db.Decimal(12, 3)
+  vatAmount          Decimal  @db.Decimal(12, 3)
+  deliveryFee        Decimal  @db.Decimal(12, 3)
+  totalInclVat       Decimal  @db.Decimal(12, 3)
+  courierId          String?  @db.NVarChar(100)
+  courier            Courier? @relation(fields: [courierId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  saleId             String?  @db.NVarChar(100)
+  wasfatyRefNo       String?  @db.NVarChar(100)
+  requestedBy        String?  @db.NVarChar(100)
+  requestedAt        DateTime @default(now())
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  lines DeliveryOrderLine[]
+
+  @@index([companyId, branchId, status])
+  @@index([companyId, status, requestedAt])
+  @@index([branchId, status])
+  @@map("delivery_orders")
+}
+
+model DeliveryOrderLine {
+  id          String        @id @default(uuid()) @db.NVarChar(100)
+  orderId     String        @db.NVarChar(100)
+  order       DeliveryOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  lineNo      Int
+  // Browser item id (traceability) plus the numeric dbo.items row stock movement uses.
+  itemId      String        @db.NVarChar(100)
+  itemRowId   Decimal       @db.Decimal(8, 0)
+  itemNameEn  String        @db.NVarChar(100)
+  itemNameAr  String        @db.NVarChar(200)
+  qty         Int
+  unitPrice   Decimal       @db.Decimal(12, 3)
+  vatRate     Decimal       @db.Decimal(6, 4)
+  batchNo     String?       @db.NVarChar(50)
+
+  @@unique([orderId, lineNo])
+  @@index([orderId])
+  @@map("delivery_order_lines")
+}

@@ -17,6 +17,7 @@ import { contextRouter } from './routes/context.js';
 import { stockRouter } from './routes/stock.js';
 import { reportsRouter } from './routes/reports.js';
 import { stockTransfersRouter } from './routes/stockTransfers.js';
+import { deliveryRouter } from './routes/delivery.js';
 import { itemsRouter } from './routes/items.js';
 import { itemCategoriesRouter } from './routes/itemCategories.js';
 import { unitsRouter } from './routes/units.js';
@@ -85,6 +86,7 @@ async function main(): Promise<void> {
   app.use('/api/stock', stockRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/stock-transfers', stockTransfersRouter);
+  app.use('/api/delivery', deliveryRouter);
   app.use('/api/items', itemsRouter);
   app.use('/api/item-categories', itemCategoriesRouter);
   app.use('/api/units', unitsRouter);
