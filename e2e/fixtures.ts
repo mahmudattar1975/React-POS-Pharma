@@ -26,6 +26,8 @@ const OPEN_SHIFT = {
   openedAt: '2026-01-01T08:00:00.000Z',
   closedAt: null,
   openingFloat: 500,
+  paidIn: 0,
+  paidOut: 0,
   closingAmount: null,
   status: 1, // ShiftStatus.Open
   commissionEarned: 0,

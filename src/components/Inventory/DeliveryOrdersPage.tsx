@@ -5,7 +5,7 @@ import {
   TableBody, TableCell, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import PeopleOutlinedIcon from '@mui/icons-material/PeopleOutlined';
 import TwoWheelerOutlinedIcon from '@mui/icons-material/TwoWheelerOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import {
@@ -134,10 +134,10 @@ export default function DeliveryOrdersPage() {
         <Box
           sx={{
             display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: 1.5,
-            color: '#2e7d32', bgcolor: '#2e7d3214', flex: '0 0 auto',
+            color: '#1b5e20', bgcolor: '#1b5e2014', flex: '0 0 auto',
           }}
         >
-          <LocalShippingOutlinedIcon fontSize="small" />
+          <TwoWheelerOutlinedIcon fontSize="small" />
         </Box>
         <Box>
           <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
@@ -148,11 +148,11 @@ export default function DeliveryOrdersPage() {
           </Typography>
         </Box>
         <Box sx={{ flex: 1 }} />
-        <Button startIcon={<TwoWheelerOutlinedIcon />} onClick={() => setCouriersOpen(true)}>
+        <Button variant="outlined" startIcon={<PeopleOutlinedIcon />} onClick={() => setCouriersOpen(true)}>
           <T>Couriers</T>
         </Button>
         {isAdmin && (
-          <Button startIcon={<SettingsOutlinedIcon />} onClick={() => setSettingsOpen(true)}>
+          <Button variant="outlined" startIcon={<SettingsOutlinedIcon />} onClick={() => setSettingsOpen(true)}>
             <T>Delivery settings</T>
           </Button>
         )}

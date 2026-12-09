@@ -1,0 +1,1378 @@
+# POS Build — تحليل نظم ومقترحات تطوير نقطة البيع
+
+**التاريخ:** 2026-12-09
+**الدور:** محلل نظم ومصمم برامج محترف
+**المشروع:** `F:\SOURCE\React\Pharmacy-App` (React + MUI + Zustand + Express/Prisma) + `F:\SOURCE\React\dotnet-pos` (ASP.NET Core 10)
+**الهدف:** حصر ما يمكن إضافته (ميزات / إضافات / برامج / أدوات) إلى نقطة بيع صيدلية، وتحليل النواقص في `dotnet-pos`، مع مرجعيات تصميم، وخطة تنفيذ.
+
+---
+
+## 0. قواعد المشروع الملزمة (من `.mdfile/Maindeign.md`)
+
+**أولوية الترجمة عند التزامن:**
+
+```text
+Data Integrity
+→ Business Logic Correctness
+→ Performance
+→ Security
+→ Scalability
+→ Maintainability
+→ User Experience
+```
+
+**أهم 5 توصيات:**
+
+1. لا تعدّل Business Logic دون فهمه؛ regression test قبل تعديل وظيفة موجودة.
+2. الأداء يبدأ من SQL Server وIndexes؛ Index Seek بدل Table Scan؛ projection؛ no `SELECT *`؛ Logical Reads/Execution Plan قبل وبعد.
+3. لا تحمّل بيانات أكثر مما تحتاجه الشاشة؛ server-side search؛ pagination/virtualization.
+4. اختبر كل تعديل: Build + Lint + Unit + E2E.
+5. لا تُغلق مهمة بلا قياس أداء واختبارات، وتقرير تنفيذ.
+
+**Mandatory Workflow:** Analyze → Understand business → Find bottlenecks → Propose → Identify files/db objects → Risks → Incremental implementation → Tests → Compare performance → Detailed report.
+**Final Instruction:** Analyze first, propose second, implement third, test before considering any task complete. **Do not make assumptions about existing database schemas or business rules.**
+
+---
+
+## 1. وضع التحقق (شفافية)
+
+### 1.1 ما تم التحقق منه فعليًا (فحص مباشر للكود)
+
+- **`dotnet-pos`:** `Program.cs`, `dotnet-pos.csproj`, `appsettings.json`, `README.md`
+  - Controllers: `AccountController`, `CashierController`, `CommissionItemController`, `HardwareController`, `HomeController`, `PosController`, `PosReturnController`, `ShiftController`
+  - Models: `Pos`, `PosItem`, `PosPayment`, `PosReturn`, `PosReturnItem`, `Shift`, `Cashier`, `CommissionItem`, `Batch`, `Item`, `Branch`, `StockTransfer`, `StockTransferLine`, `ReturnRecord`, `ReturnLine`, `PurchaseInvoiceMirror`, `PurchaseLineMirror`, `ReceivingBackupEvent`, `Offer`, `Payment`, `Sale`, `SaleLine`, `CatalogueVersion`, `DocumentCounter`, `Location`, `Unit`, `CustVendor`, `Manufacturer`, `Brand`, `ItemCategory`, `ItemBarcode`, ...
+  - Hardware: `CashDrawer`, `PaymentTerminal`, `CustomerDisplay`, `HardwareService`, `HardwareSettings`, `HardwareEventLog`, `HardwareException`, `README.md`
+  - Migrations: initial + shift + payments + mirrors + `MirrorStockTransfers` + `RemoveLegacyItemMaster` + `AddCustVendorManufacturers` + `AddCatalogueVersion`... (فحص أسماء)
+- **`Pharmacy-App`:** `App.tsx` routes, `src/types/sales.ts`, `src/types/pos.ts`, `src/api/posApi.ts`, `src/components/POS/*`, `src/components/Returns/ReturnsPage.tsx`, `src/i18n/*`, `src/theme`, `src/store/*`, `server/*`, `.mdfile/Governance.md`, `.mdfile/Wasfaty-API.md`, `docs/*`
+- **أدوات مهنية:** `.agents/skills/pharmacy-app-workflows` (معايير المشروع), `docs/skills-audit-report.md` (مرجعها)
+
+### 1.2 بحث الإنترنت — حالة التكامل
+
+```text
+integration absent / unavailable
+```
+
+- `websearch` → `HTTP 402`
+- `webfetch` DuckDuckGo → bot challenge
+- `webfetch` Bing → noise, no usable pharmacy POS results
+- `webfetch` Behance → `403`
+- **ما تحقق:** `https://v0.dev` (docs) و`https://uizard.io` (product page)
+- **لا أدعي أنني رأيت** Dribbble / Mobbin / PioneerRx / BestRx / NUPCO docs / ZATCA production docs / SFDA docs.
+- استنتاجات التصميم العامة تسميّ "**يحتاج التحقق بمصدر خارجي**".
+
+### 1.3 وسم الحالة
+
+| الوسم | المعنى |
+|---|---|
+| **[كود]** | مؤكد من الكود المفحوص مباشرة |
+| **[كود؟]** | يحتاج تحققًا أعمق في الكود |
+| **[إنترنت?]** | يحتاج بحثًا خارجيًا أو سكرئن شوتات عامة |
+| **[قرار عمل]** | لا يُحسم من الكود؛ يحتاج قرارك |
+| **[تصميم]** | اقتراح تصميم بناءً على معايير مهنية عامة |
+
+---
+
+## 2. الوضع الحالي (Current State)
+
+### 2.1 ما هو `dotnet-pos`؟
+
+`dotnet-pos` **خدمة ASP.NET Core Web API** (`.NET 10`) local-first على المنفذ `5000`. **لا يحتوي Razor UI**؛ `Views/Shared` فقط، و`GET /` يعيد `"POS API Running"`. الواجهة التشغيلية هي **`Pharmacy-App` React** (`localStorage` source of truth + SQL mirror + `pendingSyncStore`). **[كود]**
+
+```text
+React Pharmacy-App (cashier UI, pricing pipeline, returns, prescriptions, Wasfaty,
+                    ZATCA, RSD, inventory, purchasing, reports, i18n AR/EN RTL, offline)
+        |
+        | Bearer JWT, /Account /Shift /Pos /PosReturn /Hardware /Cashier /CommissionItem
+        v
+dotnet-pos (ASP.NET Core)
+  - shift/drawer + cash reconciliation + commission
+  - POS sale mirror + returns mirror
+  - hardware drawer / payment terminal / customer display + audit JSONL
+        |
+        v
+SQL Server shared DB: dotnet_pos
+  - items, batches, sales, returns, purchases, receiving, stock_transfers
+  - branches, document_counters, commission_item, etc.
+        |
+        | optional read-only/shared sync / ERP sources
+        v
+Legacy XPH / ERP + NUPCO/Wasfaty + ZATCA + SFDA/RSD + Payment terminals...
+```
+
+**[كود]** ملاحظة `posApi.ts`: تعليقات تقول sale تُسجل محليًا أولًا، وفشل `dotnet-pos` لا يمنع البيع.
+
+### 2.2 `dotnet-pos` controller inventory
+
+| Controller | Endpoint | الوظيفة | النواقص المؤكدة |
+|---|---|---|---|
+| `AccountController` | `POST /Account/Login` | JWT 12h + `isAdmin` | لا password change، لا lockout، لا MFA، لا refresh، لا rate limit، لا session revoke، لا roles تفصيلية |
+| `CashierController` | `/Cashier`, `/Cashier/Create`, `/Cashier/Deactivate` | إنشاء/إيقاف admin | لا role، لا password reset، لا password change، لا update name، لا permissions |
+| `ShiftController` | `GET /Shift/Current`, `POST /Shift/Open`, `POST /Shift/Close`, `GET /Shift/History` | وردية + cash reconciliation + commission | لا X/Z، لا PaidIn/Out، returns not applied to `ExpectedCash`, no per-method reconciliation, no transaction, no print |
+| `PosController` | `GET /Pos`, `GET /Pos/Details`, `POST /Pos/Create`, `POST /Pos/Void` | sales mirror + commission + void | no payment total check, no invoice math check, no server pricing, no transaction, no idempotency, no `InvoiceNo` check, void unsafe, no audit |
+| `PosReturnController` | `POST /PosReturn/Create` | returns + commission clawback + original shift patch | no `RefundMethod`, no refund reference, no return reversal checks, no transaction, no audit, no cash reconciliation, no ZATCA/Wasfaty reversal inside backend |
+| `CommissionItemController` | CRUD-ish commission rules | barcode commission flat/percent + active range | inspect details before proposing; no clinical pricing checks |
+| `HardwareController` | drawer / terminal / cancel / status / customer display | local hardware | `relay`, `tcp`, `serial`, `cloud` 501; no receipt printer; no scanner driver; no scale; customer display ASCII two lines; admin only settings |
+| `HomeController` | shared Razor | no POS UI | N/A |
+
+### 2.3 `PosPaymentMethod`
+
+```csharp
+Cash = 1
+Card = 2
+Insurance = 3
+Points = 4
+Other = 5
+```
+
+- **No `Wasfaty`.** `Pharmacy-App` `PaymentMethod` = `cash | card | insurance | points | wasfaty | other`.
+- `POS_PAYMENT_METHOD` maps `wasfaty → Other`, documented: real Wasfaty record lives in `Pharmacy-App` + Wasfaty API, not commission backend. **[كود]**
+- `CardNetwork` (`mada`, `visa`, `mastercard`, `amex`, `other`) stays in React + hardware/terminal data, not `PosPayment`. **[كود]**
+- `insuranceCompany`, `insuranceApprovalCode` in React `Payment`, **not sent** to `dotnet-pos`. **[كود]**
+
+### 2.4 `Pharmacy-App` implemented features (do not re-propose as absent)
+
+**Sales/POS:** scanning + DataMatrix + GS1 serial + pack levels + dosage print + prescription labels + FEFO + expired checks + expiry + batch + stock + other-branch stock + item search + customer + discounts + offers + loyalty + incentives + Wasfaty + insurance + points + split payments + ZATCA + print + reprint + returns + controlled + prescriptions + hardware + keyboard scanner + i18n AR/EN + RTL + offline.
+**Offers:** BOGO across batches + sibling discounts + bundle + split-batch tests + split/offer + bundle discounts. **[كود/E2E]**
+**ZATCA:** simplified + standard + sale invoices + **credit note for returns** + reprint + retry + status + QR + XML + PIH + ICV + setup + `buildCreditNoteSubmitRequest`. **[كود]**
+**Wasfaty:** mapping + NUPCO + approved list + covered items + price + lookup + authorization + dispense + claim + reconciliation + claim report + rejected claims + admin mapping + `manual/mock/direct/hub`. **[كود]**
+**RSD:** outbox + retry + serialized + cancellation + pharmacy sale + pharmacy return + reports + per-branch GLN. **[كود]**
+**Inventory:** item master + barcode + pack + units + categories + manufacturers + locations + batches + expiry + stock value + receiving + purchase returns + head office + FEFO + stock transfer ledger + central branch report. **[كود]**
+**Purchasing:** purchase invoices + purchase return + vendor + receiving + purchase return + print + discounts + per-unit + invoice matching? **[كود؟]**
+**Multi-branch:** branch scope + inactive guard + document numbering + per-branch identity + stock transfers + chain-wide pricing + branch reports + provisioning. **[كود]**
+**Reports:** dashboard + sales + returns + purchases + inventory + expiry + incentives + Wasfaty + ZATCA + central + expenses + cost centers. **[كود]**
+
+### 2.5 ما هو موجود بالفعل في `dotnet-pos` + `Pharmacy-App` ولا يُقترح كجديد
+
+- مبيعات، مرتجعات، ورديات، عمولات، إلغاء بسيط، عروض، خصومات، VAT fields، loyalty/points، insurance field، Wasfaty field، ZATCA credit notes، FEFO، batch، controlled drugs، prescriptions، multi-branch، stock transfers، SQL mirrors، offline queue، i18n/RTL، hardware drawer mock/printer kick + payment terminal mock + customer display two-line + audit jsonl، reproducible DB provisioning، report indexes، Prisma + raw SQL patterns.
+
+---
+
+## 3. تحليل الفجوات (Gap Analysis) — `dotnet-pos` تحديدًا
+
+### 3.1 P0 — Data Integrity / Checkout Correctness
+
+| # | Finding | Evidence | Risk | Proposed addition | Tests first |
+|---|---|---|---|---|---|
+| P0-1 | **Payment sum not reconciled** | `PosController.Create` checks `Payment.Amount > 0`, not `sum(Payments) == TotalAmount`. | under/overpaid invoice; wrong change; accounting errors | Server `PaymentCoverage` validator; `Underpaid`, `Overpaid`, `Change`, `TenderBreakdown`; per-tender max; reject invalid; allow `Other` only if policy. | equal split; partial; overpayment; change; zero; negative; insufficient; Wasfaty mapping; insurance; points; wasfaty→Other. |
+| P0-2 | **Invoice math not reconciled** | `SubTotal/VatAmount/TotalAmount` computed from fields; `LineTotal`, `UnitPrice`, `VatRate` trusted; `DiscountAmount` upstream. | wrong VAT/discount totals; bad credit note/claim | per-line `LineTotal == Qty*UnitPrice - Discount + VAT`; `SubTotal + VatAmount == TotalAmount`; rounding; negative; discount cap; VAT rate. | rounding cases; discount; offer; tier; VAT; pack conversion; `UnitPrice=0`; `LineTotal`. |
+| P0-3 | **Pricing trusted from frontend** | Comment says React runs pricing; only commission server-side. | stale offline cart, tampered request, price changed after scan | server recompute or validate `UnitPrice`, discount, `VatRate`, `LineTotal`, `salePriceOverride`, NUPCO ceiling, chain-wide price, branch rules. | price changed; discount abuse; old localStorage; insurance; Wasfaty approved price; NUPCO. |
+| P0-4 | **No DB transaction** | `Create`, `PosReturn.Create`, `Shift.Close`, `Void` multiple saves. | partial sales/returns/shift; inconsistent stock/commission | `BeginTransactionAsync`, `SaveChanges`, commit/rollback; EF `ConcurrencyToken`; snapshot. | injected failure at each step; concurrent requests; rollback. |
+| P0-5 | **No idempotency** | No idempotency key in `CreatePosRequest`; hardware `reference` only. `InvoiceNo` uniqueness not checked. | double click, retry, timeout, offline replay duplicates invoice/payment | `IdempotencyKey`, `InvoiceNo` unique per branch, `RequestHash`, `CreatedBy`, `CorrelationId`, `Duplicate` result. | duplicate submit; network retry; concurrent same key; different payload same key. |
+| P0-6 | **Shift close `ExpectedCash` incomplete** | `expectedCash = OpeningFloat + cash sales`; `totalReturns` separate; no cash return subtraction; no paid in/out. | wrong `CashVariance`, wrong drawer close | `PaidIn`, `PaidOut`, `CashReturned`, `CardReturned`, `InsuranceReturned`, `PointsReturned`, `OriginalTenderReturned`, `StoreCreditReturned`, `OpeningFloat`, `ClosingAmount`, `ExpectedCash`, `CashVariance`. | cash return; card return; store credit; points; insurance; paid in/out; split sale; void; returns from previous shift. **[قرار عمل: كيف ترد المرتجعات؟]** |
+| P0-7 | **Return `RefundMethod` missing** | `PosReturn` only `Reason`, `TotalRefund`. | can't reconcile cash/card/insurance/Wasfaty/points/store credit; no audit | `RefundMethod`, `RefundReference`, `OriginalTender`, `ApprovalCode`, `RefundedBy`, `ProcessedBy`, `CustomerId`, `ReturnReason`, `Restock`, `ReturnedAt`, `OriginalPaymentMethod`. | partial return; split payment original; card; cash; insurance; points; Wasfaty reversal; store credit; invalid refund method. |
+| P0-8 | **Void unsafe** | sets `PosStatus.Voided`; no permission; no checks; no reversal; no audit | wrong commission/shift/drawer/ZATCA/Wasfaty/stock; fraud | `VoidPolicy`, admin/owner, only open shift or reversing entries, reverse `CommissionAmount`, `ReturnedQty`, payments, shift totals if closed, drawer if cash, ZATCA credit note if cleared, Wasfaty reversal if dispensed, `VoidReason`, `VoidedBy`, `VoidedAt`, `OriginalInvoice`, `ReplacementInvoice`, `AuditEvent`. | void completed; void returned; void voided; void closed shift; void ZATCA; void Wasfaty; void paid card; void unauthorized. |
+| P0-9 | **Return validation incomplete** | checks `Qty <= remaining`; no payment refundable check; no lot recall etc. | over-refund; invalid restock; wrong credit note | refundable amount check; original payment breakdown; return lot; expired return; damaged return; restock policy; return discount proportional; credit note reference; already returned. | over return; already returned; expired; damaged; discounted; offer; pack; serial; controlled. |
+| P0-10 | **No shift per-cashier concurrency checks?** | shift checks per `CurrentCashierId`; not branch scope verified here. | wrong branch/drawer; concurrent shifts | branch-level shift; per-branch drawer; per-cashier + per-branch; shift numbering; X/Z; Z-report; close lock. **[كود؟]** | concurrent open; wrong branch; admin closing cashier shift; terminal. |
+
+### 3.2 P1 — Shift / Cash Drawer / Printing / Security
+
+| Finding | Proposed addition |
+|---|---|
+| Cash drawer only `OpenDrawer` + reason + user + audit | no-sale reasons, drawer event type (open/close/drop/pick/pay-in/pay-out/sale/return/void/service), drawer status, drawer lock, petty cash, blind close. |
+| No receipt printer driver | ESC/POS receipt printer, test print, reprint, duplicate, template, paper size (58/80mm/A4), print queue, retry, print log. |
+| No label printer | barcode label, drug label, expiry, lot, NUPCO, shelf labels. |
+| Customer display two ASCII lines | item list, total, change, amount due, Arabic UTF-8, logo, idle/ads, clear, serial profile. |
+| No Hold/Suspend in POSPage | park sales, recall, delete, split/merge, reorder last, invoice recall, per branch/cashier. |
+| No X/Z reports | X report current shift, Z report close, shift print, shift history, export. |
+| No Cash In/Out | paid in/out, drop, pick, safe drop, reason, approval, audit. |
+| No per-method reconciliation | cash, card/mada/visa/mastercard/amex, insurance, points, Wasfaty, other, store credit, original tender; terminal batch totals; card settlement. |
+| No external receipt delivery | email, WhatsApp, SMS, PDF, saved reprint. |
+| No admin/security hardening | RBAC roles, granular permissions, MFA, password policy, password change/reset, session revocation, rate limiting, lockout, audit log, secret vault, short-lived JWT + refresh. |
+| No full audit log verified | invoice create/void/return, discount, price override, drawer, login failed, print, shift, inventory, settings; immutable append-only; who/what/when/old/new. |
+| Secrets in `appsettings.json` | move connection string + JWT key to user-secrets/key vault; change dev default admin password; no production commit; rotate. **[كود]** |
+| CORS / Hosts | production `AllowedHosts`, TLS, `UseHttpsRedirection`, no wildcard; API error hygiene. **[كود + تشغيل]** |
+| Keyboard shortcuts | F1 help, F2 customer, F3 search, F4 pay, F5 hold, F6 discount, F8 void, F12 print, Ctrl+R reprint, quantity, numpad, scanner prefix/suffix, Esc. **[تصميم]** |
+| Price check | no-add price check mode. **[تصميم]** |
+| Training mode | no stock/money/ZATCA/Wasfaty claims. **[تصميم]** |
+| Accessibility | run `agent-browser a11y` + axe on representative routes; icon buttons `aria-label`; table `Actions`; MUI Select `aria-label`; focus; contrast 4.5:1; print; RTL; keyboard; screen reader. **[متاح في بيئة المشروع]** |
+
+### 3.3 P1/P2 — Pharmacy Domain
+
+**Drug safety / clinical checks (needs pharmacist + compliance; verify what `prescriptionStore` / `controlledRegisterStore` already enforce):**
+- patient profile: national ID, DOB/age, sex, weight, pregnancy/lactation, chronic conditions, allergies, language, insurance, loyalty, medication history, dispensing history, family.
+- allergy check: active ingredient, drug class, NUPCO, GS1, GTIN, brand.
+- drug–drug interactions, drug–food interactions, duplicate therapy, therapeutic duplication, duplicate dispensing window, max dose, min/max age, renal/hepatic, pregnancy/lactation, counseling, warnings, black-box, contraindications.
+- prescription validity, prescription type, prescription number, prescriber, clinic, diagnosis, patient identity, patient share, dispensing fee, early refill, refills remaining, prescription expiry, e-prescription retrieval, Wasfaty verification.
+- controlled substances: pharmacist-only, extra verification, per-patient ledger, inspection report, daily report, return/write-off/disposition, reverse.
+- recalls: lot recall, supplier recall, expired quarantine, damaged stock, recall notification, return-from-patient, replacement.
+- cold chain / temperature, storage, consignment.
+- regulatory references: **SFDA, Saudi FDA drug registry, NUPCO approved list + price, GS1, GTIN, NDC, ATC, RxNorm, WHO, pharmacy licensing, SFDA RSD, ZATCA**. **[إنترنت?]**
+
+**Wasfaty real integration:** **[كود + `.mdfile/Wasfaty-API.md`]**
+- `manual` records pharmacist-entered prescription; **not verified electronically**.
+- `mock` deterministic; `direct/hub` contract-file-driven; **fails closed** until NUPCO onboarding supplies base URL, operations, auth, field mapping, contract.
+- **NUPCO has no public Wasfaty API documentation, no open sandbox, no self-service credentials.** Do not invent endpoints.
+- Needed: accredited onboarding, contract file `server/data/wasfaty-contract.json`, provider `direct|hub`, dispense→claim, authorization amount, rejection, cancellation/reversal, claim reconciliation, claim retry, patient share, reporting, claim report, reprint. `WASFATY_PROVIDER`, `WASFATY_ENV`, `WASFATY_MOCK`, etc. **must not be switched silently**; mock mode must be obvious in UI.
+- intentionally `wasfaty → Other` in `dotnet-pos`; if commission must know Wasfaty, add `Wasfaty=6` + `POS_PAYMENT_METHOD.wasfaty=6` + reports + migration + tests, or keep separate Wasfaty claim link. **[قرار عمل]**
+
+**ZATCA additions (don't re-propose existing credit notes):**
+- verify production vs sandbox; onboarding CSID/PCSID + OTP + CSR + certificate renewal + private key; invoice type simplified/standard; VAT; invoice no per branch; PIH; ICV; QR; UBL XML; invoice + credit + **debit note**; correction policy; return references; clearing vs reporting; retry + `needsResubmission`; `classifyZatcaCheckoutFailure`; `ReSubmission`; failed dashboard; audit; reprint + reissue; original invoice lookup; immutable archive + retention. **[كود + يحتاج تحقق production]**
+
+**Insurance / claims:**
+- insurance company directory + plan + member ID + card scan + approval + patient share + co-pay + deductible + insurance discount + pre-authorization + claim + claim reconciliation + rejected claim + resubmission + insurance receivable + aging + reversal. Fields currently partial in React; not in `dotnet-pos`. **[كود]**
+
+**Customer / loyalty / promotions:**
+- customer search + history + preferences + retention + reminders + birthday + referral + family + membership + tiers + points + rewards + coupons + gift cards + store credit + promotions scheduling + scope + exclusion + margin protection + redemption caps + coupon print + loyalty receipt + abandoned cart? (retail not pharmacy-critical).
+- Verify existing `customerStore`, `offer`, `incentive`, `cartStore` coverage before claiming absent. **[كود؟]**
+
+---
+
+## 4. تحليل المخزون والمشتريات والتقارير
+
+### 4.1 Inventory
+
+**Existing:** item master + barcode + pack + units + categories + manufacturers + locations + batches + expiry + FEFO + stock value + receiving + transfers + multi-branch + catalogue version. **[كود]**
+
+**Proposed additions:**
+- expiry dashboard + days-to-expire + expired + quarantine + return-to-supplier + expiry report + FEFO override + batch print + batch reprint.
+- recalls + quarantine + wastage + breakage + shrinkage + write-off + reason + approval + audit.
+- stocktake + cycle count + blind count + count approval + variance + reconciliation + count history + barcode count.
+- reorder point + min/max + reorder suggestions + auto PO draft + supplier lead time + preferred supplier + replenishment + branch transfer suggestion.
+- full inventory ledger verification: receipt + sale + return + transfer + adjustment + void + write-off + expiry + recall + cost + batch + location + branch + user + timestamp + reference. **[كود؟]**
+- temperature + cold chain + condition + serial + GS1 + GTIN + NDC + pack/unit conversions + shelf location + bin + ESL.
+- **Catalogue sync:** full sync currently; proposed **delta sync** + `CatalogueVersion`, cache invalidation on price/unit/item changes + 304 + invalidation. **[كود + Governance §13.6]**
+
+### 4.2 Purchasing
+
+**Existing:** purchase invoices + lines + vendors + receiving + purchase returns + print + discounts + per-unit + purchase mirror + source + branch + document counters. **[كود]**
+
+**Proposed:** PO workflow + request/approval + order tracking + receiving against PO + invoice matching + invoice duplicate check + supplier price list + contracts + lead time + auto reorder + supplier returns + reversal + OCR invoice + invoice scan + item-import + supplier portal + vendor sync + XPH ERP sync + NUPCO sync + purchase analysis + aging + AP + expense claims + audit.
+
+### 4.3 Reporting / Dashboards
+
+**Existing:** dashboard + sales + returns + purchases + inventory + expiry + incentives + Wasfaty + ZATCA + central branch + expenses + cost centers + RSD + claims + stock transfers. **[كود]**
+
+**Proposed additions:**
+- sales by hour/day/week/month + cashier + product + category + manufacturer + batch + expiry + branch + customer + prescription + insurance + payment + card + Wasfaty + VAT + discount + offer + return + void + shift + commission + incentive + loyalty.
+- profit + gross + net + COGS + margin + shrinkage + inventory valuation + aging + expiry + reorder + supplier + purchase return + claims + receivables + payables + expenses + tax.
+- filters + saved filters + presets + branch comparison + KPI targets + realtime + drill-down + charts + export CSV/Excel/PDF + print + scheduled reports + email + audit export.
+- **Frontend performance:** virtualization + server-side search + pagination + no whole-catalogue loading + memoization + no duplicate requests + render measurement + SQL logical reads + P50/P95/P99 + monitoring. **[كود + قياس]**
+
+---
+
+## 5. مرجعيات تصميم جيدة لنقطة بيع الصيدلية (Design Research)
+
+### 5.1 مبادئ تصميم (professional checklist)
+
+**POS checkout layout:** three-pane (product search + cart + payment), two-pane minimal, keyboard-first, touch-optimized; scan field always focused; item name + strength + pack + price + discount + stock + expiry + batch; quantity controls; customer panel; insurance + Wasfaty + prescription; payment split; totals VAT-exclusive + VAT + discounts + total + patient share + change; action hierarchy **Pay > Hold > Cancel**; confirmation + receipt + error recovery; no blocking clinical noise unless pharmacist; **8pt spacing; min touch 44px; clear numeric typography; contrast ≥4.5; focus; dark/light; English + Arabic + RTL; print RTL; reduce cognitive load; fewer clicks; progressive disclosure; accessibility.** **[تصميم + معايير `Maindeign` + pharmacy-app-workflows]**
+
+**Saudi pharmacy specifics:** Arabic + English + RTL; NUPCO + Wasfaty; ZATCA simplified + standard + QR + credit note + reprint; SFDA/RSD; controlled; prescription; GS1 serialized drugs; expiry; batch; VAT; mada; insurance; NUPCO price; pharmacist + cashier; invoice numbering per branch; multi-branch; Arabic receipt; print paper; scanner; offline; shift + X/Z; commission; incentives. **[كود + سياق صيدلية السعودية]**
+
+### 5.2 معارض ومراجع (أسماء للبحث؛ **لم تُتحقق**)
+
+- **Dribbble:** `site:dribbble.com pharmacy POS`, `site:dribbble.com pharmacy point of sale dashboard`, `retail POS checkout`, `pharmacy POS dashboard`, `POS interface scanner`.
+- **Behance:** `site:behance.net pharmacy POS UI`, `pharmacy point of sale`, `retail checkout`.
+- **Mobbin:** `site:mobbin.com pharmacy POS`, checkout + payment + receipt + returns screens.
+- **Smashing / NN/g / Baymard:** checkout checklists + form + validation + payment + checkout usability. **[إنترنت?]**
+- **Design systems / kits:** **MUI templates**, shadcn blocks, Figma kits for MUI, Figma Marketplace POS, Material Design; `src/theme.ts`. **[إنترنت? + كود]**
+- **Real-world pharmacy POS screenshots to request/review (not verified):** **PioneerRx, BestRx, Rx30, QS/1, Nextech Pharmacy, Elated, Pharmacy-Systems, Kroll, WinRx, Cerner Pharmacy, Epic Willow, PharmaTrust, Healthware**, plus retail **Shopify POS, Square for Retail, Lightspeed, Toast, Clover**. Use only as inspiration; map to pharmacy safety + Saudi compliance. **[إنترنت?]**
+
+### 5.3 Recommendation for this repo
+
+1. **Do not redesign from scratch.** Improve existing `MUI + src/theme.ts`, `AppLayout`, `SalesHubPage`, `POSPage`, `PaymentDialog`, `ReceiptView`, `PrescriptionCaptureDialog`, `WasfatyCaptureDialog`, `StockTransfersPage`, `CentralBranchReport`.
+2. Generate **variants** in AI tools for one screen at a time; constrain with current components, RTL, Arabic, pharmacy safety, data fields, accessibility, no invented clinical features.
+3. Verify with **build + lint + unit + E2E + a11y + keyboard + RTL + print + Arabic screenshot**.
+4. Preserve `Maindeign` priority: **not UX first.**
+
+---
+
+## 6. برامج / AI / أدوات يمكن استخدامها أو إضافتها
+
+### 6.1 AI design / prototyping tools
+
+**Verified from fetched pages:**
+- **v0 (Vercel):** AI agent for real code + full-stack apps; high-fidelity UI from text, wireframes, mockups, screenshots, Figma; React components; scaffold; fix errors; dashboards; deploy. **Good fit conceptually**, but this repo uses MUI not Tailwind/shadcn.
+  Source checked: `https://v0.dev/`
+- **Uizard:** AI-powered UI; **Autodesigner** generate projects/screens/themes from prompt; Screenshot Scanner; Wireframe Scanner; component editing; multi-screen prototypes. **Good for early prototypes/wireframes**, not guaranteed MUI/RTL/production.
+  Source checked: `https://uizard.io/`
+
+**Known options — verify current features/pricing before adoption; not checked online now:**
+- **Figma Make / Figma AI**, **Framer AI**, **Google Stitch**, **Lovable**, **Bolt**, **Replit**, **Visily**, **Galileo AI**, **Magic Patterns**, **UX Pilot**, **Adobe Firefly**, **Sketch AI**.
+- **AI coding agents:** **OpenCode (current harness)**, **Cursor**, **GitHub Copilot**, **Claude Code**, **Codex**, **Windsurf**; use as implementer + verifier, not blind generator.
+- **Screenshot-to-code / Figma-to-code**, **RTL checkers**, **AI translation** for `arTranslations`, **a11y fixers**, **Playwright test generators**, **mock data generators**.
+
+### 6.2 Practical AI use cases for this POS
+
+**Lower-risk / strong ROI:**
+- generate screen **variants**, mockups, component scaffolds, print receipt templates, admin screens, charts.
+- generate **Arabic/English translations**, RTL checks, accessibility improvements.
+- generate **regression tests**, Playwright E2E scaffolds, unit tests, test data.
+- generate **SQL queries + index proposals**, logical reads analysis, migration drafts — verify against `Maindeign`, backups, EXPLAIN.
+- receipt + dosage printing improvements, help text, pharmacist counseling text drafts **for pharmacist review**.
+- **POS assistant** for help, invoice lookup, reprint, price check, returns help, open shift, shift summary, patient-friendly explanation, medicine info, dosage instruction, Arabic/English translation. Keep **clinical** answers reviewed.
+
+**Higher-risk / require rules + review:**
+- clinical interactions, allergy, dosage, pregnancy, renal, pediatric, controlled, prescription verification.
+- automatic price changes, discounts, returns approval, void approval, insurance claims, Wasfaty submission, ZATCA corrections.
+- patient data OCR + extraction + recall; **PDPL + accuracy + audit**.
+
+### 6.3 External programs / integrations
+
+| Area | Tools / services to verify | Integration points |
+|---|---|---|
+| Payments | mada PSPs, Tap, PayTabs, HyperPay, MyFatoorah, Checkout.com, Stripe, Paymob, vendor terminal (PAX, Ingenico, Verifone, Castles, IDTECH), cloud terminal | `PaymentTerminal.SaleAsync`, `CancelAsync`, `Status`, `reference`, idempotency, decline/timeout, reconciliation. |
+| Hardware | Epson, Star, Bixolon, Citizen ESC/POS receipt printer; Zebra/TSC/Brother label; drawer; scanner; scale; pin pad; signature pad; iPad; PDT; customer display RS232 | drawer + customer display exist; receipt/label/scanner/scale not in `dotnet-pos`. |
+| Printing | browser print + ESC/POS + RTL Arabic + template + reprint + cloud print | `ReceiptView`, `DosagePrintView`, `PrescriptionLabelDialog`. |
+| Communication | SMTP, WhatsApp Business, SMS, SendGrid, Twilio, Slack/Teams | receipts + invoice + reminders + expiry + recalls + shift reports + approvals. |
+| Accounting / ERP | Xero, QuickBooks, SAP, Odoo, XPH, Microsoft Dynamics, expense claims | XPH references; verify current sync; stock transfers + purchases + sales + returns + VAT + incentives. |
+| Pharmacy regulatory | NUPCO/Wasfaty, SFDA/RSD, ZATCA, insurance, national ID, drug registry, NUPCO price | verify contracts + production + legal; don't invent APIs. |
+| Drug data | SFDA registry, GS1, NDC, ATC, RxNorm, WHO, NUPCO approved, drug interactions, monographs | map + verify source + version + licensing + Arabic/English. |
+| Ops / cloud | SQL Server backup + restore testing + COPY_ONLY + PITR + encryption + offsite, Sentry, OpenTelemetry, Seq, Prometheus, Grafana, Logstash, CI/CD, Azure/Windows service, auto-update | `provision-db.ps1`, backups; monitoring gaps. |
+| Design / docs | Figma kits, MUI templates, v0, Uizard, Framer, Lovable, Bolt, Stitch, AI translation, GitBook, docs-as-code | design prototypes + implementation + verification. |
+
+---
+
+## 7. الأمن والامتثال والبيانات
+
+### 7.1 Application security
+
+- JWT short-lived + refresh + revocation + MFA + password policy + lockout + no hardcoded production secrets + `user-secrets`/Key Vault + rotate JWT + change seeded admin password + `AllowedHosts` + TLS + production exception handler + rate limiting + CSRF if cookies (N/A currently) + authorization on **every** controller + per branch/company + IDOR + input validation + output safety + no sensitive error leakage + no SQL injection + encryption at rest/in transit + backups + restore testing + audit + incident response.
+- RBAC proposed roles: `cashier`, `pharmacist`, `supervisor`, `inventory`, `purchasing`, `accountant`, `auditor`, `branch_manager`, `admin`. Granular permissions: sale, return, void, discount, price override, prescription verification, controlled, claims, transfer, inventory adjustment, reports, exports, settings, shift close, drawer, branch, print. (Repo has admin + branch/company checks in phases; verify completeness.)
+- **Confirmed `dotnet-pos`:** `[Authorize]` on controllers; `IsAdmin` checks in cashier/hardware; **no `IsAdmin` check in `Void`.** `appsettings.json` has dev-only connection + JWT secrets + comment recommending user-secrets; seeded admin dev password; CORS localhost; `AllowedHosts=*`. **[كود]**
+
+### 7.2 Pharmacy + Saudi regulatory considerations (verify against current law/source; don't assume)
+
+- pharmacy license + scope + location + staff credentials + inspection readiness.
+- **SFDA / RSD** drug serialization + pharmacy sale + return + cancellation + reporting + reconciliation + serial storage + dispensing; no silent mock/production switching.
+- **Controlled / hazardous / narcotics** register + retention + inspection + two-person + patient verification + quantity + prescriber + disposition + audit.
+- **Prescription retention + e-prescription verification + patient confidentiality + pharmacist responsibility.**
+- **Saudi PDPL:** collect minimum patient data; purpose; consent/legitimate basis; access; retention/deletion; backups; encryption; breach; sensitive health data; transfer; user access logs.
+- **ZATCA:** invoice UBL + QR + XML + PIH + ICV + invoice numbering + VAT + credit/debit notes + corrected invoices + retention + immutability + reprint rules + production certificate + retention period. **Credit note for returns exists in app; verify production readiness.**
+- Audit retention + immutable logs + clock sync + backup integrity + offsite + disaster recovery.
+
+---
+
+## 8. خطة تنفيذ مقترحة (Phased Roadmap)
+
+**Rule:** Regression tests first. No pricing/tax/stock/sale/return rule changes without tests. No schema assumption. No business logic change without understanding + approval.
+
+### Phase A — Checkout Integrity (P0)
+
+1. Discover current rounding + discount + VAT + payment + returns + void + shift rules in React + `Pharmacy-App` `pricing`, `salesStore`, `cartStore`, returns + `dotnet-pos`. **No changes yet.**
+2. Tests:
+   - `PaymentCoverageTests`: equal, split, under, over, change, zero, negative, insurance, points, Wasfaty→Other, `Other`.
+   - `InvoiceMathTests`: per-line + totals + VAT + discount + rounding + pack + `LineTotal`.
+   - `PricingValidationTests`: stale price + discount cap + offers + customer tier + NUPCO + salePriceOverride + branch chain-wide.
+   - `IdempotencyTests`: duplicate `InvoiceNo`, duplicate key, concurrent, retry, timeout.
+   - `TransactionTests`: failure rollback.
+3. Implement server-side validation + transaction + idempotency **minimally**; don't move pricing pipeline without approval.
+4. Gate + performance: existing checkout E2E + Wasfaty + ZATCA + returns + shifts + build/lint/unit/E2E + SQL plans if query changes + regression evidence.
+
+### Phase B — Returns + Void + Shifts (P0/P1)
+
+1. Confirm **[قرار عمل]**: refund method policy; cash vs card vs store-credit vs insurance vs Wasfaty vs points; void policy; shift-close policy; correction method (void vs credit note vs return); returns-from-previous-shift policy; ZATCA correction policy; Wasfaty reversal policy.
+2. Add `RefundMethod`, `RefundReference`, `ApprovalCode`, `Restock`, `ProcessedBy`, `CustomerId`, `OriginalTender`, `ReturnReason`, `ReturnedAt`.
+3. Shift fields + calculations after verifying refund policy: `PaidIn`, `PaidOut`, `CashReturned`, `TotalReturns`, `ExpectedCash`, `CashVariance`, per-method totals + reconciliation + snapshots + X/Z.
+4. Void hardening + audit; return corrections; credit note flow.
+5. Regression tests incl. existing commission clawback; shift cash; original-shift patch; returns after shift closed; void after returned; void closed shift; double return.
+
+### Phase C — Cashier UX (P1)
+
+- hold/recall; shortcuts; print/reprint/email/WhatsApp; customer display; price check; print test; templates; labels; accessibility; Arabic + RTL print; receipt + shift printing; `agent-browser a11y`; verify no XLSX in cashier hot path; no whole catalog; no render regressions; perf baseline.
+
+### Phase D — Pharmacy Safety + Patient + Prescription (P1/P2)
+
+- patient profile; allergies; interactions; duplicate; max dose; prescription validity; early refill; controlled verification; recalls; pharmacist review; clinical + compliance validation; tests + audit + permissions + PDPL; **not silently shipping clinical checks.**
+
+### Phase E — Wasfaty + ZATCA + RSD Production (P1/P2)
+
+- `WASFATY_PROVIDER=direct|hub`, contract file, NUPCO onboarding, verification, dispense/claim/reject/cancel/reversal/reconciliation; `ZATCA_MODE=production`, onboarding, production test, corrected invoices; `RSD_MODE` production checklist; branch identity complete + fallback obvious; tests + reconciliation; no silently switching integration modes; no invented NUPCO.
+
+### Phase F — Inventory + Purchasing + Reports + AI (P2)
+
+- expiry + recall + quarantine + return-to-supplier + wastage + shrinkage + stocktake + reorder + PO + invoice matching + supplier sync + **delta catalog sync** + reports + exports + KPIs + scheduled + central + incentives + AI assist + OCR + translation + reorder + fraud, all tested + measured + documented.
+
+### Quick Wins (high impact / low effort; verify policy)
+
+- `sum(Payments) == TotalAmount` validation + payment errors + change.
+- per-line invoice math + totals reconciliation.
+- `InvoiceNo` uniqueness + idempotency key.
+- `VoidReason`, `VoidedBy`, `VoidedAt`, admin-only void **if policy allows**.
+- `RefundMethod` + `RefundReference`.
+- `PaidIn`, `PaidOut`, cash return in shift **after verifying refunds**.
+- Hold/Suspend + recall.
+- print shift report + reprint + test print.
+- a11y audit + Arabic print verification + `CatalogueVersion` **delta sync** investigation.
+- secrets hygiene + default admin password change + HTTPS + rate limiting.
+- Governance/report update + claude-mem durable note.
+
+---
+
+## 9. Risks
+
+- **Business rule unknowns:** refund method, void policy, discount, VAT rounding, insurance, Wasfaty, prescription, shift, return-from-previous-shift, stock restocking, ZATCA correction. **Stop and ask; don't assume.**
+- **Pricing/tax/stock correctness:** pharmacy POS = data integrity + business correctness first; no shortcut.
+- **Clinical safety:** allergy/interaction/dosage/prescription/controlled features need pharmacist + legal + SFDA review.
+- **Compliance:** ZATCA, SFDA/RSD, NUPCO, PDPL, Saudi pharmacy regulations need current authoritative verification; don't rely on this document as legal advice.
+- **Integration reality:** NUPCO has no public API/sandbox; ZATCA production needs certificates + test; payment terminals need vendor SDK; Wasfaty needs accredited contract.
+- **Architecture boundary:** `dotnet-pos` mirrors sales; actual sale + pricing + returns + stock local/SQL in `Pharmacy-App`. Changes must preserve `pendingSyncStore`, no backend failure blocking till, no silent mock/production, no `localStorage` mistakes.
+- **Concurrency/offline:** two terminals same branch; offline duplicate invoice; stale stock; local reconciliation; print retry; server sync conflict; idempotency; shift concurrency; return concurrency.
+- **Performance:** no whole-catalogue; server-side search; pagination; virtualization; indexes; logical reads before/after; render before/after; backup before DB migration; test migration reversibility; verify catalogue 100k barcodes + concurrent scanning requirement.
+- **Security:** secrets; admin; audit; PDPL; encryption; backups; restore; least privilege.
+- **Scope:** verify suggestions against actual code; don't re-propose existing; don't start implementation without chosen P0 + confirmed business rules + regression tests.
+
+---
+
+## 10. Next Move
+
+1. اختر بندًا من **Phase A** (مقترح: **Payment coverage + invoice math validation**، أو **Shift `ExpectedCash` + returns**، أو **Idempotency + transaction**).
+2. أجب عن **[قرار عمل]**: طريقة استرداد المرتجعات، وسياسة Void، وسياسة overpayment/change، وسياسة الإغلاق والمرتجعات.
+3. سأكتب **regression tests أولًا**، ثم patch صغير، ثم أعرض **files changed + DB objects + risks + tests + perf before/after + Governance update**. **لا commit إلا إن طُلب.**
+
+---
+
+## 11. Phase A1 — Checkout Integrity implementation report
+
+**Status:** implemented + tested, **not committed**.
+**Repo touched:** `F:\SOURCE\React\dotnet-pos`. **No `Pharmacy-App` source changes.**
+**Scope chosen from Phase A:** safe server-side **PaymentCoverage + InvoiceMath**; explicitly **not** full Phase A.
+
+### Discovery / analysis
+
+- Traced `Pharmacy-App` checkout → `POSPage.completeSale` → `posApi.createSale` → `dotnet-pos /Pos/Create`.
+- Confirmed current React pricing pipeline sends per-line `unitPrice` (`round2(netExclVat/qty)`), `vatRate`, `lineTotal`, and `payments`; `PaymentDialog` verifies patient share; Wasfaty coverage leg is added in `completeSale`; `chargeCardTenders` enriches card tenders without changing `amount`.
+- Confirmed real checkout math rounding: `lineVat`, `lineTotalInclVat`, `round2`, `computeCartTotals`, discounts/offers/tier.
+- **Safe checks verified on real `dotnet_pos` + persisted `pos` invoices:**
+  - `sum(Payments) == TotalAmount`: **0 violations / 36 invoices**
+  - `sum(LineTotal) == TotalAmount`: **0 violations**
+  - no negative quantities/prices/VAT/line totals/payments
+  - no invalid `PosPaymentMethod`
+- **Check disproven / not enforced:** `SubTotal + VatAmount == TotalAmount`. Real invoices `SIM-000001`, `SIM-000002`, `SIM-000012` drift **±0.01/±0.02**. Scratch reproduction confirms per-unit rounded `UnitPrice` + per-line VAT rounding can differ by a halala on valid invoices. **No pricing/VAT rules changed.**
+- **`wasfaty`:** `dotnet-pos` has no `Wasfaty` enum; `Pharmacy-App` maps `wasfaty → Other`; tested `Other` in valid split, not a new tender.
+
+### Files changed (dotnet-pos)
+
+- **`Validation/CheckoutValidator.cs`** *(new)*
+  - `CheckoutPayment`
+  - `CheckoutValidator`
+  - `CurrencyTolerance = 0.005m`
+  - `ValidatePaymentCoverage(totalAmount, payments)`
+  - `ValidateCompletedSale(Pos)`
+  - checks `Qty > 0`, `Barcode`, `UnitPrice >= 0`, `VatRate >= 0`, `LineTotal >= 0`, `TotalAmount >= 0`, `TotalAmount == sum(LineTotal)`, payments non-empty for completed sale, `Payment.Amount > 0`, `Enum.IsDefined(PosPaymentMethod)`, `sum(Payments) == TotalAmount`, invoice + payment consistency.
+- **`Controllers/PosController.cs`**
+  - `using PharmaApp.Validation;`
+  - called `CheckoutValidator.ValidateCompletedSale(sale)` after computing `SubTotal`, `VatAmount`, `TotalAmount`, before `_db.Pos.Add`.
+  - returns `BadRequest(message)`.
+  - existing checks remain; no transaction/idempotency/pricing rewrite in this slice.
+- **`dotnet-pos.csproj`**
+  - excludes nested `dotnet-pos.Tests/**` from `Compile`, `Content`, `None`, `EmbeddedResource`.
+- **`dotnet-pos.Tests/`** *(new test project)*
+  - `dotnet-pos.Tests.csproj` xUnit + project reference + `Microsoft.EntityFrameworkCore.InMemory`.
+  - **`CheckoutValidatorTests.cs`** PaymentCoverage + InvoiceMath regression tests.
+  - **`PosControllerCheckoutValidationTests.cs`** controller rejection + valid split + no-save-on-reject tests.
+
+### Regression tests added
+
+- Equal single payment; equal split (`cash/card/insurance/points/other`, incl. Wasfaty-as-Other at POS boundary); cents.
+- Underpaid `0.01`, `0.02`, `1.00`; overpaid `0.01`, `0.02`, `1.00`; split mismatch; empty payments; wrong total.
+- Payment amount `0`, negative; invalid `PosPaymentMethod`; negative total.
+- Qty `0`, negative; negative `UnitPrice`; negative `VatRate`; negative `LineTotal`.
+- `TotalAmount == sum(LineTotal)`; PaymentCoverage; no items/payments.
+- **`SubtotalPlusVatRoundingDrift_DoesNotRejectSale`** using real drift shape `82.97 + 7.05` vs `90.01`.
+- Controller `Create`: underpaid rejected; overpaid rejected; split mismatch rejected; invalid method rejected; valid equal split saved; rejected invoice saves no `Pos` / `PosPayment` / `PosItem`.
+
+### Database objects / migration
+
+- **No DB schema changes.** No migration. No query changes. No stock/pricing/tax/sale/return business rule changed.
+- Rejects invalid API requests before insert; previously persisted invoices are untouched.
+- Empirical checks run against live `dotnet_pos` `pos`, `pos_item`, `pos_payment`, read-only `SELECT`; **no live rows written**.
+- The currently running Debug `dotnet-pos` server was not stopped; tests were run in **Release** to avoid locked `bin\Debug`. Two pre-existing NuGet vulnerability warnings (`System.Security.Cryptography.Pkcs` GHSA...); **0 build errors**.
+
+### Verification
+
+**dotnet-pos**
+```text
+dotnet test dotnet-pos.Tests -c Release
+Passed: 36, Failed: 0, Skipped: 0
+dotnet build dotnet-pos -c Release
+0 errors; pre-existing NU19 warnings only
+```
+
+**Pharmacy-App**
+```text
+npm run build      PASS
+npm run lint       EXIT 0; pre-existing warnings only
+npm test           88 files / 894 tests PASS
+```
+**Relevant E2E**
+```text
+pos-sale + wasfaty + pos-expired-batch + offer-split-batch + prescription
+21 passed
+```
+**Caveat:** `Pharmacy-App` E2E stubs `http://localhost:5000/**`, including `/Pos/Create`; it verifies no payload regression in the app, **not** live `dotnet-pos`. Real `dotnet-pos` acceptance/rejection is proven by controller tests + read-only inspection of real historical invoices. Full suite previously passed **51/51**; full re-run not repeated for this backend-only slice.
+
+### Performance
+
+- **No SQL query added**; no index required.
+- Added O(n) in-memory scans over items + payments; server already computes `SubTotal`, `VatAmount`, `TotalAmount`, `sum(LineTotal)`, `sum(Payments)`. No I/O added.
+- Per `Maindeign`, no performance before/after measurement required unless queries change; correctness measurements substituted: real-data reconciliation query + scratch rounding reproduction.
+- Checkout integrity does not affect stock/query paths.
+
+### Risks / known follow-ups
+
+- **`SubTotal + VatAmount` halala drift** exists in real invoices; intentionally not rejected. If exact reconciliation is desired, it needs a **report** or correction proposal, not blocking. Don't infer per-line VAT from rounded `UnitPrice`.
+- **Server-side pricing authority still open:** UnitPrice/VatRate/LineTotal still trusted from React except totals consistency; discounts/offers/price changes not recomputed server-side. Separate P0.
+- **Transaction + idempotency still open:** `Pos.Create`, `PosReturn.Create`, `Shift.Close`, `Void` not transactional; no duplicate `InvoiceNo` / idempotency key checks in this slice.
+- **Rounding not changed.** No existing sales rewritten. No Governance update in this slice unless requested.
+- Confirm production checkout `sum(Payments)==TotalAmount` after Wasfaty/insurance/points/card/cash live flows; E2E here was stubbed.
+
+
+
+---
+
+## 12. Phase A2 — Checkout Transactions + Concurrency + Idempotency
+
+**Status:** implemented + tested, **not committed**.
+**Scope:** `POS POST /Pos/Create` (`PosController.Create`) — checkout insertion only. **Not** `PosReturn`, `Shift.Close`, `Void`, stock, or pricing.
+**Repo touched:** `F:\SOURCE\React\dotnet-pos` + `Pharmacy-App`. **No pricing/tax/stock/sale-return business rule changed.**
+
+### Analysis findings addressed
+
+- `PosController.Create`, `PosReturnController.Create`, `ShiftController.Close`, `Void` inventory showed non-transactional workflows; this slice implements explicit transaction + concurrency + persistent retry **for checkout `PosController.Create`.**
+- Live DB check: `InvoiceNo` has **no uniqueness**; real historical duplicates `SIM-000001` 15, `SIM-000002` 4, `SIM-000003` 2. **No unique `InvoiceNo`.**
+- Separate `IdempotencyKey`, optional, max 200; not conflated with invoice number.
+- `RequestHash`, SHA-256, 64 lowercase hex.
+- `Pharmacy-App` already computes `InvoiceNo`, but this slice adds per-attempt `checkout-${crypto.randomUUID()}` `IdempotencyKey` for actual checkout; retried identical request must reuse key + payload.
+- `PosResponse.Duplicate` tells caller replay vs newly created.
+
+### `CheckoutRequestFingerprint`
+
+- SHA-256 canonical JSON of `InvoiceNo`, `CustomerName`, ordered `Items`, ordered `Payments`.
+- Item fields: `Barcode`, `Name`, `Qty`, `UnitPrice`, `VatRate`, `LineTotal`.
+- Payment fields: `Method`, `Amount`.
+- `IdempotencyKey` itself excluded from payload identity.
+- Same key + identical payload replays original `Pos` + `Items` + `Payments`.
+- Same key + any `InvoiceNo`, `CustomerName`, item, payment change → `409 Conflict`.
+- Blank key treated as absent; legacy callers unaffected; key `Trim`; >200 rejected.
+- Rejected checkout does not reserve key; corrected retry with same key can succeed.
+
+### `PosController.Create` transaction + concurrency
+
+- `await using IDbContextTransaction?`; explicit transaction when `_db.Database.IsRelational()`.
+- Checks `Cashier`, open `Shift`, per-line + payment + `CheckoutValidator`, inside transaction.
+- `_db.Pos.Add(sale); SaveChangesAsync`; `transaction.CommitAsync` only after all saves.
+- Disposal rollback on early reject/unauthorized/error; injected failure tests verified rollback.
+- Non-relational test provider keeps logic tests running; production SQL Server uses real transaction.
+- Optional `IdempotencyKey` unique-filtered index `IX_pos_IdempotencyKey`.
+- Concurrent same key race: `DbUpdateException` containing `IX_pos_IdempotencyKey`; `Rollback`; `ChangeTracker.Clear`; re-query key; replay if `RequestHash` matches else `Conflict`.
+- Concurrency test on scratch SQL Server `dotnet_pos_a2_test`, restored `COPY_ONLY` backup, generated migration applied **only to scratch**, run two controllers concurrently; scratch + backup removed.
+- **Concurrency cannot rely on `InvoiceNo`.**
+
+### `Void` / returns / shifts
+
+- Existing `Void`, `PosReturnController.Create`, `ShiftController.Close` remain in this slice unchanged; still need separate Phase A items.
+- `PosReturn` concurrency findings still open: concurrent return `ReturnedQty`; return restock; commission; shift totals; original status.
+- `Shift.Close` concurrent close + `CashVariance`, returns, shift reconciliation still open.
+- `Void` reversal + permission + audit + already-returned + shift-closed still open.
+- PosReturn `DbUpdateConcurrencyException`, `[ConcurrencyCheck]`, `[Timestamp]`, SQL `UPDLOCK` not added yet.
+
+### Migration
+
+`Migrations/20261209001044_AddCheckoutConcurrencyAndIdempotency.{cs,Designer.cs}` + snapshot.
+
+```sql
+ALTER TABLE [pos] ADD [IdempotencyKey] NVARCHAR(200) NULL;
+ALTER TABLE [pos] ADD [RequestHash] NVARCHAR(64) NULL;
+CREATE UNIQUE NONCLUSTERED INDEX [IX_pos_IdempotencyKey]
+ON [pos]([IdempotencyKey])
+WHERE [IdempotencyKey] IS NOT NULL;
+```
+
+Equivalent EF `migrationBuilder.AddColumn` + `CreateIndex(unique + filter)`.
+**Not applied to live `dotnet_pos`.** Live `IdempotencyKey` / `RequestHash` columns absent. Before applying live: full backup; pending-migration review; `dotnet ef database update`; `Program.cs` also applies pending migrations with `db.Database.Migrate()` at startup after backup. No live schema change made. Live reads verified `live_idempotency_cols=0`. `InvoiceNo` duplicates mean don't add `InvoiceNo` unique.
+
+### `Pharmacy-App`
+
+- `src/types/pos.ts`: `CreatePosPayload.idempotencyKey?`.
+- `POSPage.completeSale`: sends `idempotencyKey: checkout-${crypto.randomUUID()}`.
+- `posApi.createSale` passes payload through.
+- Hardware `CardChargeRequest.reference`, `InvoiceNo-index`, payment terminal idempotency already separate + preserved.
+- `chargeCardTenders` doesn't change payment `amount`; checkout fingerprint remains same on identical retry.
+- Pharmacy-App E2E `/Pos/Create` stubs don't test live unique; SQL verification was separate scratch.
+
+### Regression tests
+
+**`CheckoutRequestFingerprintTests`**
+- identical payload same hash
+- key excluded
+- changing invoice/customer + each item field + payment method/amount changes hash
+
+**`PosControllerIdempotencyTests`**
+- same key + same payload replay, one `Pos`, one `PosItem`, one `PosPayment`, same id, `Duplicate=true`
+- first `Duplicate=false`
+- same key + changed customer → `Conflict`, no second
+- same key + changed invoice → `Conflict`, no second
+- no key → backwards-compatible duplicates
+- blank key → absent
+- key >200 rejected
+- rejected request does not poison key; corrected retry succeeds
+
+**`PosControllerCheckoutValidationTests` (Phase A1, still green)**
+- rejected checkout saves no `Pos` / `PosPayment` / `PosItem`
+- valid + invalid checkout
+
+**SQL Server scratch verification (temporary, removed)**
+- `ConcurrentSameKeySamePayload_OnlyOneSale`
+- `ConcurrentSameKeyDifferentPayload_OneSaleOneConflict`
+- `FailureOnPayment_RollsBackPosAndItem`
+- injected check-constraint failure on `pos_payment`, after `pos` + `pos_item`, verifies rollback, no key, no invoice, no orphan item
+- generated SQL contains only two nullable columns + filtered unique index.
+
+### Verification results
+
+```text
+dotnet-pos.Tests -c Release
+Passed: 54 / Failed: 0 / Skipped: 0
+
+dotnet build dotnet-pos -c Release
+0 errors; pre-existing warnings only
+
+Pharmacy-App npm run build   PASS
+Pharmacy-App npm run lint    EXIT 0; pre-existing warnings only
+Pharmacy-App npm test        88 files / 894 tests PASS
+
+Relevant Playwright E2E
+pos-sale + wasfaty + pos-expired-batch + offer-split-batch + prescription
+21 passed
+```
+
+**Performance / DB risk**
+- One filtered unique index on nullable key; historical rows `NULL`; no `InvoiceNo` index added.
+- No query rewrite to sales paths except `FindByIdempotencyKeyAsync` only when key supplied + checkout replay check.
+- Explicit transaction holds work across `ComputeCommission`, inserts; no external payment call happens in `dotnet-pos`; hardware card terminal charging happens in Pharmacy-App **before** `/Pos/Create`, outside this DB transaction.
+- Same-key retry while first request still in-flight relies on DB uniqueness, then replays after committed winner; does not return early before checking DB.
+- Same key + reordered lines/payments hashes differently; same business retry must reuse original serialized payload. Hardware metadata (`terminalReference`, etc.) isn't part of `CreatePosPaymentPayload`; no impact.
+- `IdempotencyKey` key collision returns `Conflict`, never silently returns unrelated sale.
+- Unique violation handler checks index name; other `DbUpdateException`s propagate + roll back.
+- `.mdfile/.posbuild` extensionless restored.
+
+
+
+---
+
+## 13. Phase B1 — Returns + Void + Shifts: Transactions + Concurrency (checkout-adjacent hardening)
+
+**Status:** implemented + tested, **not committed**.
+**Scope:** `PosReturnController.Create`, `ShiftController.Close`, `PosController.Void`.
+**Not in scope:** persistent return idempotency; `RefundMethod`; `PaidIn/PaidOut`; returns affecting `ExpectedCash`; `X/Z`; void reversal; audit; correction/ZATCA/Wasfaty reversal; shift per-method reconciliation.
+**Business logic preserved:** refund amount, VAT-inclusive unit refund, proportional commission clawback, original-shift clawback, commission routing, shift sales/returns totals, `CashVariance`, pricing, stock, return rules; no schema data changes.
+
+### `PosReturnController.Create`
+
+- Explicit relational DB transaction + rollback + commit.
+- Transaction starts before original sale, cashier, shift, return checks.
+- `PosReturn`, `PosReturnItem`, `PosItem.ReturnedQty`, `Pos.Status`, original-shift `CommissionEarned` all saved + committed together.
+- **Validate every line before mutating any original line**; calculate in a `PlannedReturnLine`.
+- All invalid lines reject before any in-memory/database changes.
+- Preserves multiple return lines against same original `PosItemId` with cumulative `remaining`, `Qty`, `RefundAmount`, `CommissionClawback`.
+- **Optimistic concurrency:** `[ConcurrencyCheck]` on `PosItem.ReturnedQty`, `Pos.Status`, `Shift.CommissionEarned`, `Shift.Status`.
+- Concurrent return vs return, return vs void, return vs close conflicts instead of stale `ReturnedQty` over-return, double clawback, or lost shift update.
+- `DbUpdateConcurrencyException` → rollback + `ChangeTracker.Clear` + `409 Conflict`; caller reloads + rechecks remaining quantity.
+- `BadRequest`, `NotFound`, `Unauthorized`, reject no partial data.
+
+### `ShiftController.Close`
+
+- Explicit relational DB transaction + commit + rollback.
+- All shift reads + sales + returns + `PosReturns` clawback + snapshot calculation inside transaction.
+- **Concurrency:** `Shift.Status` + `Shift.CommissionEarned` checks; concurrent close/close, close/return, close/void scenarios conflict rather than silently overwriting.
+- `DbUpdateConcurrencyException` → rollback + clear + `409 Conflict`.
+- Concurrent close when another request committed first may return `400 no open shift` instead of `409`; still no double snapshot; no business recalculation change.
+- No `CashVariance` formula change; `ExpectedCash` unchanged. In particular, **returns are not newly subtracted** because refund policy remains `[business decision]`.
+
+### `PosController.Void`
+
+- Explicit relational DB transaction + commit + rollback.
+- Concurrency check on `Pos.Status`.
+- **Idempotent repeated Void:** already `Voided` returns `Ok`, doesn't rewrite status or run reversal.
+- Concurrent repeated Void → rollback + re-query; if concurrent void won returns `Ok`; other concurrent change returns `Conflict`.
+- Concurrent `DbUpdateConcurrencyException` handled, no silent success unless current status really is `Voided`.
+- **No reversal added** for `ReturnedQty`, payments, commission, shift snapshots, drawer, ZATCA, Wasfaty, stock. Void after returned / void closed shift still only changes `Pos.Status`, as before; full void policy is blocked.
+- No admin/owner permission added; no `VoidReason`, `VoidedBy`, `VoidedAt`, audit event added; no correction/credit note flow.
+
+### Regression tests
+
+New committed test classes:
+- `PosReturnControllerPhaseBTests`
+- `ShiftControllerPhaseBTests`
+- `PosControllerVoidPhaseBTests`
+
+Coverage includes:
+- invalid later line → reject whole return + no in-memory/db mutation
+- split duplicate return lines + cumulative remaining + proportional clawback
+- `CommissionClawback` + `RefundAmount`
+- proportional + original-shift vs return-shift commission routing
+- original shift closed + return after shift closed + original shift patch
+- **`DoubleReturn`** + over-return rejection + no extra `ReturnedQty` + no extra clawback
+- commission clawback from `PosReturn` in `ShiftController.Close`
+- cash + split-card + opening float + `ExpectedCash` + `CashVariance` current behavior
+- `Void` normal + repeated + missing + returned + closed shift + concurrency token
+- `Void` no returnedQty/shift reversal in Phase B1
+- model `IsConcurrencyToken` checks.
+
+### Actual SQL Server verification (temporary scratch restored DB; removed)
+
+```text
+Concurrent returns on same item
+  → one Ok, one Conflict/BadRequest
+  → ReturnedQty=1
+  → one PosReturn + one PosReturnItem
+  → original shift CommissionEarned reduced once
+
+Concurrent shift close
+  → one close winner
+  → second rejected/conflict
+  → no double snapshot
+
+Concurrent void on same sale
+  → one transition
+  → second returns Ok replay/conflict replay
+  → final Status=Voided
+  → no second effects
+```
+Scratch DB `dotnet_pos_b1_test`, scratch backup, temp test file all removed. Live `dotnet_pos` unchanged.
+
+### Migration
+
+`Migrations/20261209021454_AddReturnShiftVoidConcurrency.{cs,Designer.cs}` + snapshot updates.
+
+- `Up` / `Down` are intentionally **empty**: `[ConcurrencyCheck]` is generated SQL `WHERE` concurrency, **not** DB schema.
+- **No DB migration needs applying for this slice**, but live must first have `AddCheckoutConcurrencyAndIdempotency` pending requirements if earlier phases are used. `AddReturnShiftVoidConcurrency` itself adds nothing.
+- **Not applied to live DB.**
+- EF `has-pending-model-changes`: **No changes since last migration**.
+- `dotnet ef` tool 9.0.2 warns it is older than runtime 10.0.9; generation succeeded.
+
+### Full Phase B remains blocked on explicit business decisions
+
+Confirm:
+1. **Refund method policy:** cash / card / original-tender / store-credit / insurance / Wasfaty reversal / points / other; required fields `RefundMethod`, `RefundReference`, `ApprovalCode`, `OriginalTender`, `ProcessedBy`, `CustomerId`, `ReturnReason`, `ReturnedAt`, `Restock`.
+2. **Cash shift policy:** which returns reduce `ExpectedCash`, `CashReturned`, `CardReturned`, `InsuranceReturned`, `PointsReturned`, `WasfatyReturned`, `StoreCreditReturned`, `OriginalTenderReturned`; `PaidIn`, `PaidOut`, `Drop`, `Pick`, `SafeDrop`, petty cash, blind close.
+3. **Void policy:** admin-only? shift-open-only? void-after-returned? void-closed-shift? shift reversal? commission reversal? payment/drawer reversal? ZATCA/Wasfaty/RSD reversal? stock restocking? reason + audit + replacement invoice vs credit note.
+4. **Correction policy:** Void vs CreditNote vs Return vs Cancel; ZATCA correction + Wasfaty reversal + claim adjustments + returned from previous shift + returned after original shift closed.
+5. **Idempotency scope for returns:** which caller key + canonical payload + replay semantic; currently only checkout `PosController.Create`, not `PosReturn`, has persistent `IdempotencyKey` + `RequestHash`.
+6. **X/Z report** content + print + snapshot + per-method + returns + cash + commission + incentives + shift totals + `PaidIn/PaidOut`.
+7. **Shift-close policy:** concurrent returns during close; returns-from-previous-shift; already returned items; void after returned; void closed shift; original-shift patch; reconciliation tolerance.
+8. **Concurrency recovery:** `409` + reload + retry workflow at React; no UI changes in Phase B1.
+
+### Final verification
+
+```text
+dotnet-pos.Tests -c Release
+Passed 70 / Failed 0 / Skipped 0
+
+dotnet build dotnet-pos -c Release
+0 errors; pre-existing warnings only
+
+Pharmacy-App npm run build   PASS
+Pharmacy-App npm run lint    EXIT 0; pre-existing warnings only
+Pharmacy-App npm test        88 files / 894 tests PASS
+
+Relevant Playwright E2E
+returns + pos-sale + wasfaty = 15 passed
+Phase A/B relevant previous runs still pass
+```
+
+
+
+---
+
+## 14. Phase B2 — `PaidIn` / `PaidOut`
+
+**Status:** implemented + tested, **not committed**.
+**Scope chosen:** shift-level **cash PaidIn / PaidOut** + **returns reduce `ExpectedCash`**. `CashReturned` output; no X/Z, `RefundMethod`, per-method reconciliation, Void reversal, `PaidIn/Out` reason/audit, petty-cash lifecycle, `SafeDrop`, `Pick`.
+
+### `dotnet-pos`
+
+**Model `Shift`**
+- `PaidIn decimal(18,2)` nonnull default `0`
+- `PaidOut decimal(18,2)` nonnull default `0`
+- `[ConcurrencyCheck]` on both.
+- `PaidIn` = cash placed into drawer: float top-up / paid-in.
+- `PaidOut` = cash removed: drop / pay-out / petty cash.
+- Separate from sales + returns.
+
+**Endpoints**
+```http
+POST /Shift/PaidIn
+POST /Shift/PaidOut
+Content-Type: application/json
+
+{ "amount": 50.00 }
+```
+- `ShiftCashMovementRequest`.
+- `amount > 0`.
+- currently **own `ShiftStatus.Open` shift** only.
+- `PaidIn` / `PaidOut` accumulate on current shift.
+- `DbUpdateConcurrencyException` → rollback + clear + `409`.
+- explicit relational DB transaction + commit.
+- concurrency protected; no lost update; conflict + reload + retry.
+- response `ShiftResponse` includes `PaidIn`, `PaidOut`.
+- `GET /Shift/Current` includes fields.
+- `POST /Shift/Close` output includes `PaidIn`, `PaidOut`.
+
+**Shift-close calculation**
+```text
+ExpectedCash
+= OpeningFloat
++ PaidIn
++ CashSales
+- CashReturned
+- PaidOut
+```
+where `CashSales` = active (`not Voided`) sales' `PosPayment.Method == Cash`; card / insurance / points / Wasfaty-as-Other / other excluded.
+```text
+CashVariance = ClosingAmount - ExpectedCash
+```
+**Superseded by Phase B2.2.** Phase B2.1 history only.
+
+### Regression tests (`ShiftControllerPaidInOutTests`)
+- `Returns_ReduceExpectedCash_AndCashReturned`
+- `PaidIn`, `PaidOut` reduce / increase `ExpectedCash` in `PaidIn_PaidOut_AffectExpectedCash_CloseSummary`
+- `PaidIn_PaidOut_DoNotAffectNonCashSales`
+- accumulation `PaidIn`, `PaidOut`
+- `PaidIn`, `PaidOut`, `CashVariance` + `ExpectedCash`
+- close `PaidIn`, `PaidOut` output
+- `CashSales` + `PaidIn/Out` + `OpeningFloat` scenario:
+```text
+OpeningFloat=100; PaidIn=50; PaidOut=20; CashSales=60
+ExpectedCash=190; ClosingAmount=190; CashVariance=0
+```
+- `amount` `0`, negative rejected for both
+- requires own shift + `Open`
+- `Shift.Status` closed rejected
+- wrong `CashierId` rejected
+- model concurrency checks
+
+### Migration
+```text
+Migrations/20261209031136_AddShiftPaidInOut
+```
+Exact generated name discovered from `Migrations`; current generated `AddShiftPaidInOut`. `Up`:
+```sql
+ALTER TABLE [shift] ADD [PaidIn] decimal(18,2) NOT NULL DEFAULT 0;
+ALTER TABLE [shift] ADD [PaidOut] decimal(18,2) NOT NULL DEFAULT 0;
+```
+`Down` drops columns.
+**Not applied to live DB.** Requires backup + migration ordering + existing `AddReturnShiftVoidConcurrency`, `AddCheckoutConcurrencyAndIdempotency`.
+No `CHECK` constraints; positive amounts enforced in controller, accumulated totals can't go negative through these endpoints. Historical shifts receive `0`.
+EF `has-pending-model-changes`: no changes since last migration.
+
+### `Pharmacy-App`
+
+**API** `posApi.paidIn(amount)`, `posApi.paidOut(amount)`, `POST /Shift/PaidIn`, `POST /Shift/PaidOut`, `{ amount }`.
+**Store** `shiftStore.paidIn`, `shiftStore.paidOut`, returns + stores updated shift.
+**Types** `Shift.paidIn?`, `Shift.paidOut?`, `ShiftCloseResult.paidIn?`, `ShiftCloseResult.paidOut?`.
+**UI `CloseDrawerDialog`**
+- `Cash Movements`
+- `Paid in/out Amount (SAR)`
+- `Paid in`
+- `Paid out`
+- `amount > 0`, finite
+- `Current shift: Paid in X · Paid out Y`
+- `Paid in`, `Paid out` in close summary
+- paid-in/out uses currently selected shift from server, no frontend shift id trusted.
+- error messages + Arabic translations.
+- no separate PaidIn/Out dialog; no reason field.
+
+### E2E regression (`e2e/shift-paid-in-out.spec.ts`)
+- `Paid in` sends `{ amount: 50 }`
+- `Paid out` sends `{ amount: 20 }`
+- `PaidIn`, `PaidOut` accumulated + rendered
+- invalid `0` rejected client-side
+- route stubs + `OPEN_SHIFT.paidIn/out`.
+**Passed:** 2 tests.
+
+### Verification
+
+```text
+dotnet-pos.Tests -c Release
+Passed 81 / Failed 0 / Skipped 0
+
+Pharmacy-App npm run build   PASS
+Pharmacy-App npm run lint    EXIT 0; pre-existing warnings only
+Pharmacy-App npm test        88 files / 894 tests PASS
+
+Relevant Playwright
+shift-paid-in-out = 2 passed
+returns + pos-sale + wasfaty = 15 passed
++ earlier relevant suites
+```
+No full-suite re-run in this slice; no claim `51 + N` unless run. No live DB writes; scratch not used for PaidIn/Out verification.
+
+
+
+---
+
+## 15. Phase B2.1 — only **Cash returns** reduce `ExpectedCash`; `RefundMethod=Cash|Other`
+
+**User choice:** option `1`. Supersedes Phase B2 provisional `CashReturned == TotalReturns`.
+**Status:** implemented + tested, **not committed**. **Migration not applied to live DB.**
+
+### Business rule now in code
+
+```text
+CashReturned = shift.Returns
+    .Where(r => r.RefundMethod == PosReturnRefundMethod.Cash)
+    .Sum(r => r.TotalRefund)
+
+TotalReturns = shift.Returns.Sum(r => r.TotalRefund)
+
+ExpectedCash
+= OpeningFloat
++ PaidIn
++ CashSales
+- CashReturned
+- PaidOut
+
+CashVariance = ClosingAmount - ExpectedCash
+```
+
+- **Only `RefundMethod.Cash` returns remove cash from drawer.**
+- `RefundMethod.Other` returns still count in `TotalReturns`, but **not** `CashReturned`, `ExpectedCash`, `CashVariance`.
+- `Other` covers non-cash returns in this scope: card / insurance / points / Wasfaty / store-credit / original-tender / etc.; **no per-method breakdown**.
+- `Unknown=0` preserves legacy rows; migration historical returns default `Unknown`; **new returns accept only `Cash=1` or `Other=2`.**
+- `PosReturnController.Create` validates `RefundMethod`, stores it, rejects `Unknown`, invalid values; explicit `Other` supported; default for existing callers is `Cash`.
+- No `RefundMethod` value changes `RefundAmount`, `TotalRefund`, commission clawback, stock, ZATCA, Wasfaty, payment reversal, `PaidIn/Out`, or pricing rules.
+
+### Model + migration
+
+**`PosReturnRefundMethod`.**
+```text
+Unknown = 0
+Cash = 1
+Other = 2
+```
+**`PosReturn.RefundMethod`.**
+```text
+PosReturnRefundMethod.RefundMethod = Cash
+```
+
+**`Migration 20261209064813_AddReturnRefundMethod`.**
+```sql
+ALTER TABLE [pos_return]
+ADD [RefundMethod] int NOT NULL DEFAULT 0; -- Unknown for pre-existing rows
+```
+`Down` drops `[RefundMethod]`.
+`AddReturnRefundMethod` comes after `AddShiftPaidInOut`, `AddReturnShiftVoidConcurrency`, `AddCheckoutConcurrencyAndIdempotency`. EF `has-pending-model-changes`: no pending changes.
+**No new return idempotency, per-method output, schema check constraint**; controller validation + EF property. Live historical returns can't be retrospectively classified without reconciliation; `Unknown` doesn't reduce `ExpectedCash` under new rule.
+
+### `Pharmacy-App`
+
+**`PosReturnRefundMethod = 1 | 2`.**
+**`CreatePosReturnPayload.refundMethod?`.**
+`ReturnsPage` adds `refundMethod` state + `Refund Method` `TextField select`:
+- `Cash` = `1`
+- `Other` = `2`
+- default `Cash`.
+- sends `refundMethod` only to dotnet-pos mirror.
+- `Other` can record non-cash return in dotnet-pos shift ledger; local-first return + ZATCA credit note still operate independently + unchanged.
+- Arabic `Refund Method` translation + reuse existing `Cash`, `Other`.
+- E2E route `/PosReturn/Create` doesn't assert field in existing specs; default `Cash` keeps them valid.
+
+### Regression tests
+
+**Backend `ShiftControllerPaidInOutTests`.**
+```text
+Returns_ReduceExpectedCash_AndCashReturned       // renamed scenario still checks CashReturned
+OnlyCashReturns_ReduceExpectedCash_TotalReturnsStillIncludesOtherRefunds
+```
+Scenario `OnlyCashReturns`:
+```text
+CashReturned=15; OtherReturned=30; TotalReturns=45
+OpeningFloat=100; CashSales=60
+ExpectedCash=145; ClosingAmount=145; CashVariance=0
+```
+**Backend `PosReturnControllerPhaseBTests`.**
+```text
+RefundMethod_CashOrOther_IsValidated_AndStored
+```
+- `Unknown` rejected + no mutation
+- `Other` persisted
+- `Cash` default preserves existing tests.
+
+### Verification
+
+```text
+dotnet-pos.Tests -c Release
+Passed 84 / Failed 0 / Skipped 0
+
+Pharmacy-App npm run build   PASS
+Pharmacy-App npm run lint    EXIT 0; pre-existing warnings only
+Pharmacy-App npm test        88 files / 894 tests PASS
+
+Relevant Playwright E2E
+returns + shift-paid-in-out + pos-sale = 10 passed
+returns + pos-sale + wasfaty (earlier Phase B2.1-compatible runs) = verified separately
+```
+No full-suite re-run in this slice; no claim `51 + N`. No live DB writes; `AddReturnRefundMethod` pending; no commit.
+
+### Still blocked
+
+- **Per-method reconciliation:** `CashReturned`, `CardReturned`, `InsuranceReturned`, `PointsReturned`, `WasfatyReturned`, `StoreCreditReturned`, `OriginalTenderReturned`; replace `Other`.
+- **Historical return backfill:** `Unknown` rows need business review; cannot infer `Cash` vs `Card`.
+- **Returns from previous shifts:** clarify original shift vs processing shift cash reconciliation.
+- **Refund reference / approval / processed by / customer / restock / `ReturnedAt`;** `Restock` may already need inventory review but not used by this backend.
+- **X/Z**, `Drop`, `Pick`, `SafeDrop`, blind close, `PaidIn/Out` reason/audit.
+
+
+
+---
+
+## 16. Phase B2.2 — `PaidFromDrawer`, not `RefundMethod`, controls drawer reduction
+
+**User clarification:** any return whose payment was made from the drawer reduces `ExpectedCash`.
+Supersedes Phase B2.1 formula `CashReturned`. **No X/Z.**
+**Status:** implemented + tested, **not committed**. **Migration not applied to live DB.**
+
+### Final shift formula
+
+```text
+DrawerReturned = shift.Returns.Where(r => r.PaidFromDrawer).Sum(r => r.TotalRefund)
+
+ExpectedCash
+= OpeningFloat
++ PaidIn
++ CashSales
+- DrawerReturned
+- PaidOut
+
+CashVariance = ClosingAmount - ExpectedCash
+```
+
+- `PaidFromDrawer=true` on any `PosReturn` → subtract `TotalRefund` from `ExpectedCash`.
+- `PaidFromDrawer=false` → returns count in `TotalReturned`, per-method output, commission as existing, but not `DrawerReturned`, `ExpectedCash`, `CashVariance`.
+- **Not restricted by `RefundMethod.Cash`.** Card / insurance / Wasfaty / points / store-credit / original-tender / other returned **from the drawer** still reduce drawer cash if `PaidFromDrawer=true`, per user.
+- `PaidFromDrawer` tracks source, independently from `RefundMethod` which tracks payment/reimbursement method.
+- `CashReturned` output remains per-method `RefundMethod.Cash`, separate from `DrawerReturned`.
+- `DrawerReturned` output.
+- No physical drawer kick added; `openDrawerOnCashRefund` setting still isn't wired to `ReturnsPage`. This change records/reconciles source; it doesn't infer it.
+- No `PaidFromDrawer` inference for historical returns; migration default `false`.
+
+### `dotnet-pos`
+
+- `PosReturn.PaidFromDrawer bool`.
+- `CreateReturnRequest.PaidFromDrawer bool` default `true`.
+- `PosReturnController.Create` stores `PaidFromDrawer`.
+- `PosReturnRefundMethod` expanded independently; `Unknown` legacy only + rejected new, `Cash=1`, `Other=2`, `Card=3`, `Insurance=4`, `Points=5`, `Wasfaty=6`, `StoreCredit=7`, `OriginalTender=8`.
+- `CashReturned`, `CardReturned`, `InsuranceReturned`, `PointsReturned`, `WasfatyReturned`, `StoreCreditReturned`, `OriginalTenderReturned`, `OtherReturned`, `TotalReturns`, `DrawerReturned`, `PaidIn`, `PaidOut`, `ExpectedCash`, `CashVariance`.
+- `CashReturned` is no longer used as `DrawerReturned`.
+- `Shift.Close` query `shift.Returns`; `PaidFromDrawer` filter only.
+
+### Migration
+
+**`Migration 20261209072113_AddReturnPaidFromDrawer`.**
+```sql
+ALTER TABLE [pos_return]
+ADD [PaidFromDrawer] bit NOT NULL DEFAULT 0; -- historical returns cannot be inferred
+```
+`Down` drops `[PaidFromDrawer]`.
+**Separate `20261209064813_AddReturnRefundMethod`.**
+**Not applied to live DB.** Migration ordering after `AddReturnRefundMethod`; repo migration `AddReturnRefundMethod` adds `RefundMethod`, `AddReturnPaidFromDrawer` adds source flag. EF `has-pending-model-changes`: no pending changes.
+No check constraint needed; boolean + controller + caller. No backfill without reconciliation.
+
+### Regression tests
+
+- **`OnlyDrawerReturns_ReduceExpectedCash_RegardlessOfRefundMethod`**
+  - `PaidFromDrawer=true + RefundMethod=Card` amount `15`
+  - `PaidFromDrawer=false + RefundMethod=Cash` amount `30`
+  - `DrawerReturned=15`, `CashReturned=30`, `TotalReturns=45`
+  - `OpeningFloat=100`, `CashSales=60`
+  - `ExpectedCash=145`, `ClosingAmount=145`, `CashVariance=0`
+- **`Returns_ReduceExpectedCash_AndCashReturned`** updated `PaidFromDrawer=true`.
+- **`Close_Returns_PerMethodReconciliation_Totals`** per-method + `DrawerReturned`.
+- **`PosReturnControllerPhaseBTests.RefundMethod_PerMethod_IsValidated_AndStored`.**
+- Removed `OnlyCashReturns...`; `CashReturned` alone no longer drives `ExpectedCash`.
+
+### `Pharmacy-App`
+
+- `CreatePosReturnPayload.paidFromDrawer?`.
+- `PaidFromDrawer` UI `FormControlLabel Checkbox` `Paid from drawer`, default `true`.
+- `ReturnsPage` sends `paidFromDrawer`.
+- `RefundMethod` menu expanded `Cash`, `Other`, `Card`, `Insurance`, `Points`, `Wasfaty`, `StoreCredit`, `OriginalTender`.
+- `PosReturnRefundMethod` expanded.
+- `ShiftCloseResult.drawerReturned?`, `cashReturned?`, per-method.
+- `CloseDrawerDialog` `Drawer returned`.
+- Arabic `Paid from drawer`, `Drawer returned`, `Store Credit`, `Original Tender`, `Refund Method`.
+- Local-first return + ZATCA + commission + stock unchanged.
+
+### Verification
+
+```text
+dotnet-pos.Tests -c Release
+Passed 85 / Failed 0 / Skipped 0
+
+Pharmacy-App npm run build   PASS
+Pharmacy-App npm run lint    EXIT 0; pre-existing warnings only
+Pharmacy-App npm test        88 files / 894 tests PASS
+
+Relevant Playwright E2E
+returns + shift-paid-in-out + pos-sale = 10 passed
+```
+No live schema applied; no commit. Historical `Unknown` return method + `PaidFromDrawer=false` rows need reconciliation before changing shift reconciliation on live closed shifts. Open shifts require migration ordering + backup.
+
+
+
+---
+
+## 17. Phase C1 — Hold / Suspend + Recall
+
+**Status:** implemented + tested, **not committed**.
+**Scope:** current checkout **Park sale / Hold + Recall + Delete**. No `Split`, `Merge`, `Reorder last`, `Invoice recall`, print, customer display, shortcuts, X/Z, accessibility fixes, pricing changes.
+**Priority preserved:** Data Integrity > Business Logic > Performance > Security > Scalability > Maintainability > UX; no pricing/tax/stock/sale/return rule changed; no query/schema change.
+
+### `HeldCartStore`
+
+New `src/store/heldCartStore.ts`; in-memory **session-scoped** holds (not persisted to disk/localStorage).
+
+**`HeldCartSnapshot`.**
+```ts
+id
+label
+createdAt
+branchId
+cashierId
+lines: CartLine[]
+customer: Customer
+wasfatySession: WasfatySession | null
+prescription: PrescriptionInfo | null
+prescriptionDispense: PrescriptionCaptureResult | null
+```
+**`HoldCartInput`.**
+- requires `lines`, `customer`, `wasfatySession`, `prescription`, `prescriptionDispense`, `branchId`, `cashierId`, optional `label`.
+- rejects `lines.length===0`.
+- deep `structuredClone`; later edits to current cart can't mutate held snapshot; `recallCart` returns clone.
+- `makeLabel` uses first item + `+n`; optional `label` trim.
+- `id=crypto.randomUUID`; `createdAt=new Date().toISOString`.
+- `holdCart`, `recallCart`, `removeHeldCart`, `clearHeldCarts`, `heldCartsFor`.
+- `recallCart(id)` returns + removes only that held sale.
+- `removeHeldCart(id)`.
+- `heldCartsFor(branchId,cashierId)` scope + clones.
+- `scopeKey = branchId::cashierId`; no cross-branch/cashier recall.
+- `MAX_HELD_CARTS_PER_SCOPE=20`; per-scope cap + evict oldest; other scope unaffected.
+- no stock reservation; no payment reservation; no `Payment` snapshot; no invoice no; no ZATCA; no shift/drawer; no prescription registry `recordDispense`; no Wasfaty dispense; no claim.
+
+### `cartStore.restoreCart`
+
+```ts
+restoreCart({
+  lines,
+  customer,
+  wasfatySession
+})
+```
+- restores cloned `CartLine[]`, `Customer`, `WasfatySession`.
+- preserves per-line `qty`, `unitPrice`, `discountAmount`, `manualDiscountType`, `manualDiscountValue`, `offerLabel`, `vatRate`, `netExclVat`, `vatAmount`, `totalInclVat`, `baseQty`, `packLevel`, `batchId`, `batchNo`, `expiryDate`, `serials`, `dosage`, `wasfaty`, `nupcoCode`, `id`, etc.
+- **doesn't re-price on recall.** Checkout + later mutations revalidate/reprice as existing cart logic requires.
+- `CartLine` + customer + Wasfaty + POSPage prescription snapshot preserved in `HeldCartSnapshot`.
+
+### `POSPage`
+
+**`holdCurrentCart`.**
+- only `lines.length>0`.
+- disabled/blocked when `isSubmittingSale`.
+- snapshot current `lines`, `customer`, `wasfatySession`, `prescription`, `prescriptionDispense`, `branchId`, `cashierId`.
+- `branchId=currentBranchId()`; `cashierId=session?.cashierId ?? 'anonymous'`.
+- `clear()` current cart; reset `prescription`, `prescriptionDispense`, `prescriptionDialogOpen`, `paymentOpen`, scan + highlight; `clear()` resets customer + `wasfatySession`.
+- **No payment history / PaymentDialog row data preserved**; `PaymentDialog` closed, payments not holdable in C1.
+- **Holding doesn't call `/Pos/Create`, hardware, stock `decrementBatch`, ZATCA, sales, returns, shift.**
+- notify `Sale held. Stock and payments were not changed.`
+
+**`recallHeldCart`.**
+- only recall into **empty current cart**; `lines.length>0` reject.
+- `recallCartSnapshot(id)`.
+- `restoreCart`, restore `prescription`, `prescriptionDispense`.
+- `setPaymentOpen(false)`, reset scan; preserve no payment.
+- notify `Held sale recalled. Check stock, expiry and prices before checkout.`
+- **No automatic repricing/clamp;** checkout uses existing `refuseExpiredLines`, stock, Wasfaty `unmappedWasfaty`, prescription, shift, ZATCA gates. No automatic recall into a non-empty sale; cashier holds/clears current first.
+- `Delete` uses `removeHeldCartSnapshot`; no undo.
+- scope filter `allHeldCarts` by current `branchId` + `cashierId`, `useMemo`; no new arrays returned from Zustand selector.
+- no `XLSX`, no whole-catalogue reads, no query additions, no persistence.
+
+### UI
+
+Before cart `Paper` + table:
+- **Hold sale** `Button`.
+- `Held sales`.
+- per held `Paper` + `Recall {label}` + `Delete {label}` icon.
+- `Recall` disabled when current `lines.length>0`.
+- `Hold sale` disabled when `lines.length===0`.
+- icon `DeleteOutlineIcon`, explicit `aria-label`s, `T`, `tr`.
+- **Cashier scanner** `autoFocus` returns after hold/recall/delete.
+- no dedicated `Park sales` admin screen.
+
+### Regression tests
+
+**`src/store/heldCartStore.test.ts`.**
+- full snapshot recall + preservation:
+  `lines`, `customer`, `wasfatySession`, `prescription`, `prescriptionDispense`, `manualDiscount`, `dosage`, `serials`, `Wasfaty`, `nupcoCode`
+- deep clone
+- reject empty
+- branch + cashier scope
+- remove
+- per-scope `MAX_HELD_CARTS_PER_SCOPE`
+- oldest per-scope eviction + other scope unaffected
+- actual `DosageSnapshot`, real `PrescriptionSource`, `PrescriptionInfo`, `PrescriptionCaptureResult`.
+**`e2e/hold-recall.spec.ts`.**
+- scan `Amoxicillin Syrup 125mg/5ml`, `Hold`, empty cart, `Recall`, item + price restored, no `/Pos/Create`.
+- `Delete`.
+- correct selectors for name + strength.
+**CartStore existing** tests remain; `restoreCart` covered indirectly E2E + HeldCartStore tests; build type.
+
+### Verification
+
+```text
+Pharmacy-App npm test       89 files / 900 tests PASS   // 6 HoldRecall store tests + existing
+Pharmacy-App npm run build  PASS
+Pharmacy-App npm run lint   EXIT 0; pre-existing react(purity) warnings only
+
+Relevant Playwright E2E
+hold-recall + pos-sale + prescription + wasfaty = 17 passed
+hold-recall standalone re-run = 2 passed
+```
+
+**A11y smoke.**
+- `agent-browser` `a11y` on `/login`: runs; **3 pre-existing violations** `landmark-one-main`, `page-has-heading-one`, `region`; incomplete color contrast. **No claim zero violations. POS a11y not verified in C1.**
+- Existing `AppLayout` + MUI patterns + explicit labels used for new controls.
+- Browser Chrome version warning irrelevant.
+
+**Performance.**
+- No SQL query, migration, index, API call, full-catalogue loading, or persisted state.
+- `useMemo`, cloning only current sale snapshot; recall O(n) scan for one held id + per-scope cap; no rendering regressions in relevant + unit + builds.
+- No formal render before/after baseline in C1; previous POS baselines unchanged. **No whole-catalogue**, no `XLSX` on cashier hot path.
+- Scratch servers not killed; accidental Vite `5174` from timed-out server + existing `5173` untouched. Agent-browser closed.
+
+### Remaining Phase C
+
+- **Shortcuts** F1/F2/F3/F4/F5 hold/F6 discount/F8 void/F12 print/Ctrl+R reprint etc.; in C1 F5 not implemented to avoid browser refresh conflicts.
+- `Split`, `Merge`, `Reorder last`, `Invoice recall`, persisted held sales across restart.
+- Receipt + shift print, templates, test print, labels, customer display richer.
+- **Training mode**, payment snapshot.
+- **Accessibility** full POS + `agent-browser a11y`, keyboard, screen reader, contrast, focus, print RTL Arabic.
+- **Per-method returns** separate Phase B; X/Z separate.
+
+## Prescription print diagnostic — blank pages reproduced; not fixed
+
+**Scope correction from Print test:** inspect **`PrescriptionLabelDialog`, not only `ReceiptView`.** No template redesign, no claim `Print test`, no claim `DosagePrintView`, `ReceiptView`, `DosagePrintView`, `DosagePrintView`. No sale/prescription/stock/ZATCA/Wasfaty/RSD changes.
+
+### Existing `PrescriptionLabelDialog`
+- `LABEL_WIDTH_MM=50`, `PrescriptionLabel`, `key`, `labels.map`, `render`, `formatMoney`, `render`, `tr`, `query`, `status`.
+- `handlePrint`: `printAreaRef`, `pageSizeStyleRef`, `scrollHeight`, `(scrollHeight / 96) * 25.4 + 2`, `@page { size: 50mm <height>mm; margin: 0; }`, `window.print`.
+- `autoPrint`, `batchKey`, `autoPrintedForRef`, `window.setTimeout(..., 250)`, `clearTimeout`, one per `key`, `labels.length`; `Directions` separate; `Prescription` snapshot not duplicated by rendering.
+- `@media print body * {visibility:hidden;}` + `#rx-label-print-area * {visibility:visible;}` + `position:absolute`, `left/top=0`, `width=50mm`, `padding=2mm`, `margin`; no `display`, `@page break`, `page-break`, `overflow`, `height`, `min-height`, `box-sizing`, `render`, `format`.
+- `@page` outside `@media print`. Existing comments confirm `@page size`, margins, explicit height, not nesting. No other `@page` in print job in diagnostic. No `DosagePrintView`, `ReceiptView`, `DosagePrintView` `@page` simultaneously.
+- `buildPrescriptionLabels`: `One label per line`, `key`, `event`, `fill`, `item`, `lines`; directions, quantity, refills, batch, expiry, patient, prescription, prescriber, contact. No duplicate key / duplicate `window.print`.
+- Callers `POSPage.openPrescriptionLabels`, `ReceiptView.onOpenPrescriptionLabel`, `PrescriptionsPage.openLabels`, `PrescriptionLabelDialog`, `buildPrescriptionLabels`, `render`, `DosagePrintView`, `printDirectionsAfter`, `onOpenDosages`. Receipt `Rx label` closes `ReceiptView`, `DosagePrintView` not auto-chained by receipt `handlePrint` unless separately chosen; `Rx label` not `printDirectionsAfter`. No hidden simultaneous print area in diagnostic.
+- `DosagePrintView` separately uses `LABEL_WIDTH_MM=50`, `@page`, `visibility`, `position`, `padding`, `scrollHeight`, `window.print`, `autoPrint`; not confused with `PrescriptionLabelDialog`.
+
+### Actual PDF reproduction (temporary Playwright + `page.pdf`, `preferCSSPageSize`, `printBackground`, `window.print` noop)
+- Real prescription `Tramadol`, `PrescriptionLabelDialog`, `Print label`.
+- **Page count `3`** in initial run: **page 1 contains entire label**, **pages 2 + 3 blank**. Other run **`1` filled + `1` blank.** Not duplicated content; `text_len` on blank pages `0`, no image. Content includes name AR/EN, directions, Qty/Fill, refills, batch/expiry, patient/prescription/prescriber, dispense. Full content on page 1 does not prove no clipping; PDF images not rendered; no screenshot/OCR verified.
+- `@page size` generated **50mm x 50.7mm** in test; PDF media box measured **50.12mm x 50.8mm**; prescription content `scrollHeight=184px`, `scrollWidth=187px`. Required size vs actual rendered size difference unresolved; **size not shown correct on real hardware**. Current contract says 50mm die-cut, not A4; no printer roll settings invented.
+- **Blank pages persist** when `@page` height +10mm. Failed hypothesis not claim disproof for all heights. Hidden-document `html/body` reset `margin`, `padding`, `height`, `min-height`, `overflow` reduced test `3 -> 2`, not to `1`; **not shipped**.
+- **Untested completed print-only portal test.** Proposed `body > * display:none`, `#rx-label-print-area display:block`, move print area to `document.body`, hide siblings not `body *`, reveal children, `display` reset; separate `@page height` test. User interrupted diagnostic. Temporary PDF test + PDFs removed; no `PrescriptionLabelDialog` source edit.
+- Need **real prescription print test on actual `PrescriptionLabelDialog` + actual `window.print` + real label roll**; browser print `@page`, body `scrollHeight`, output page count, print dialog, Chromium version, margins `None`, scale `100%`, paper size matching 50mm; distinguish `page-count`, `blank-pages`, `clipping`, `wrong-size`, `duplicate`.
+- Blocked actual hardware verification; **blank pages + duplicated + inappropriate size not claimed fixed.**
+
+### Verification changes in this checkpoint
+- No new Print test. Build **no chunk-size warning** via app `receipt` shared chunk + existing `price-check`, `keyboard`, vendor splits; no `chunkSizeWarningLimit`. Current `index`, `receipt`, `xlsx`, `mui`, `i18n` outputs measured; `xlsx` not hot-path added. No query changes.
+
+## Prescription print fix — `print-only portal` + `@page` slack +4mm
+
+### Root cause found + minimal implementation
+- Replace global `@media print body * { visibility:hidden; }` + nested `#rx-label-print-area * {visibility:visible;}` with **print-only body portal** + **`display` hiding**.
+- `PrescriptionLabelDialog` now has separate `#rx-label-preview` inside `MuiDialog` + `#rx-label-print-area` rendered `createPortal(..., document.body)`; same `renderedLabels`, `PrescriptionLabel`, `key`, `render`, `format`, `tr`, `Directions`, `Batch`, `Expiry`, `Qty`, `Fill`, `Refills`, `Patient`, `Prescriber`, `Store`, `Contact`, `item`, `source`, `duration`, `additional`, `AR`, `RTL`. No `DosagePrintView`, `ReceiptView`, `Rx label`, `Print directions` chaining changes; no template redesign.
+- `@media print`:
+  ```css
+  body > * { display: none !important; }
+  body > #rx-label-print-area { display: block !important; }
+  #rx-label-print-area * { display: revert !important; }
+  #rx-label-print-area {
+    position:absolute; left:0; top:0; width:50mm; padding:2mm; margin:0;
+    background:#fff; color:#000;
+  }
+  html, body { margin:0; padding:0; min-height:0; height:auto; overflow:hidden; }
+  ```
+- Screen `#rx-label-print-area` `display:none`, revealed in print; `#rx-label-preview` `width=50mm`, `padding=2mm`, `boxSizing=border-box`; print output `boxSizing=border-box`; `margin=0`.
+- `@page size` remains `50mm`; height remains **measured** from real `scrollHeight`, not hardcoded; conversion `(scrollHeight / 96) * 25.4`; **slack `+4mm`, replacing `+2mm`.** Reason: `+2mm` reproducible overflow on `1 page + 1 page`, `+3mm` passed tested case, **`+4mm` chosen safe minimal tested**; not a claim larger blank page. `scrollHeight` integer rounding + print margin collapse considered.
+- **`@page` output** tested `@page { size: 50mm <measured>mm; margin: 0; }`, output width `50.12mm`, output height matching generated, page `margin=0`, no `@page break`, no `page-break`, no template changes.
+- No `Prescription` business logic / saved `Prescription`, `PrescriptionLine`, `DispenseEvent`, `Fill`, `Refill`, `Render`, `Price`, `Stock`, `Cart`, `Invoice`, `Payment`, `Customer`, `Shift`, `ZATCA`, `Wasfaty`, `RSD`, `POS`, `prescriptionLabel`, `buildPrescriptionLabels`, `formatMoney`, `render`, `query`, `status`, `CartLine`. No live migration. No X/Z. No commits in this slice until full verification; verification complete.
+
+### Reproduction + regression evidence
+- **Before** `PrescriptionLabelDialog` print CSS `visibility`, `renderedLabels`, `@page`, `scrollHeight`, generated `@page`; diagnostic `@page +2`, `@page +10`, body reset, `page.pdf`, output **1 filled + N blank**; in full diagnostic `1 filled + 2 blank`, content on page 1 + nothing on blanks, **not duplicate**. `@page height +10` did not solve while hidden `visibility` flow remained.
+- **Print-only portal + `+2mm`** hidden-layout removes blank-only output but actual PDF in taller test **`2 pages`, last line overflow**, not simply blank.
+- **Print-only portal + `+3mm`** tested `1 page`.
+- **Print-only portal + `+4mm`** tested **actual PDF `1 page`, all content incl Arabic + English + directions + Qty + Fill + refills + Batch + Expiry + patient/prescription/prescriber + dispense, no blank pages, no duplicate; generated page `50mm` width + measured `+4`, actual `50.12x52.58mm`, no clipped last line.** Source checks `@page`, `print area`, `hidden`, `render`, `format`.
+- **Permanent `e2e/prescription-print.spec.ts`.** `#rx-label-preview`, `#rx-label-print-area`, `document.body`, `display`, `@page`, `@media print`, `50mm`, `margin`, `padding`, generated `@page height` +4, no `visibility`, no `Dosage`, no `Receipt`, no print chaining, no duplicate print area, `renderedLabels`, `format`, `render`, `tr`, `query`, `status`. Re-run **`prescription-print` + `prescription` = 6 passed**; full verification results follow.
+- **Separate** `DosagePrintView` `+2`, `ReceiptView`, `printDirectionsAfter`, `Print test`, `PrescriptionLabelDialog` screen UI unaffected; **Dosage/Prescription blank pages in other print jobs not claimed fixed.**
+- **Actual hardware not verified.** Browser PDF `printBackground`, `preferCSSPageSize`, `@page`, page count + blank + duplicate + output size tested; not claim physical `Prescription` printer output, die-cut roll, Chromium print dialog margins/scale, Arabic rendering hardware.
+- Temporary `tmp-prescription-pdf`, short/extra diagnostic specs removed; generated PDFs/screenshots in `test-results`, `dist`, `.tmp`, scratch not committed.
+
+### Full verification checkpoint
+```text
+Pharmacy-App npm run build      PASS; CHUNK_WARNING_ABSENT; index 493.80 kB + receipt 262.06 + xlsx 492.07 separate; no chunkSizeWarningLimit
+Pharmacy-App npm run lint       EXIT 0; pre-existing warnings only; no PrescriptionLabelDialog warnings
+Pharmacy-App npm test           94 files / 944 tests PASS   // includes earlier run; final run appended totals may vary by added test checkpoint
+Pharmacy-App npm test final     94 files / 944 tests PASS   // after print-only change + prescription-print regression
+Pharmacy-App test:e2e           57 passed
+dotnet-pos.Tests dotnet test -c Release   87 passed
+```
+- Final `npm test` reported **94 passed / 944 tests**, matching checkpoint; full **57 E2E** + targeted **6** + actual PDF + build + lint.
+- `NU1902` / `NU1903` `System.Security.Cryptography.Pkcs 9.0.4` advisory warnings in `dotnet-pos` restore; tests pass; **not fixed in this print slice.**
+- Node `ExperimentalWarning localStorage...`, Playwright output, pre-existing `lint` warnings; no print test failures.
+- **No actual hardware verification; no commits yet.**
+
+## Phase C Price check — implemented no-add `PriceCheck`
+
+### Analysis / design
+- Existing `scan` resolves **ERP + local read**, `findItemsByBarcode`, `gtinCandidates`, `looksLikeGs1`, `parseGs1`, `fefoSort`, `isExpired`, `resolveScannedItem`, shared cosmetic `choose-item`, named GS1 `batchNo` / expiry, FEFO; it normally calls `pickItem`, `addLineForBatch`, `applyScanResult`. Price check **must not reuse `scan`, `pickItem`, `chooseItem`, `applyScanResult`, `addLineForBatch`, or `upsertErpItem`.**
+- Existing pricing reused unchanged: `resolveSalePrice`, `priceCartLine`, `activeOfferFor`, `salePriceOverride`, `basePrice`, per-item `vatRate`, `TIER_DISCOUNT`, offer percent/value/BOGO + chain vs `branchId`, discounts, `PackLevel='box'`, **no pricing/tax/stock/sale-return rules changed**.
+- Existing Wasfaty unchanged: `isWasfatyCoveredItem`, `wasfatyPricingItem`, `wasfatyPricingBatch`, `wasfatyUnitPrice` semantics via existing Option A, `nupcoCode`, `wasfatyEligible`, `wasfatyPrice`, `wasfatySession`; no `isWasfatyEligible`, no `wasfatyEligible ?? item.isWasfatyEligible`; `salePriceOverride` not added for cashier.
+- Branch reads use existing `currentBranchId`; stock uses `catalogStore.batchesForItem`, which scopes `Batch.branchId` with `belongsToBranch`. No SQL, query, API, migration, server, cache, payment, invoice, stock, `CartLine`, `Customer`, `Prescription`, `Wasfaty`, `RSD`, `ZATCA`, or stock-transfer changes.
+- **Risk:** price check reflects currently loaded local/shared branch snapshot, not a new ERP read; checkout remains a separate revalidation. Single-line PriceCheck is not a full multi-line BOGO checkout simulation; checkout reprices actual `CartLine[]`. PriceCheck currently reads local catalog rather than inventing an ERP mutation.
+
+### `src/utils/priceCheck.ts`
+- `PriceCheckResult`, `PriceCheckStatus`, `PriceCheckContext`, `PriceCheckItemOption`, `checkPrice`.
+- `PriceCheckStatus`: `ok`, `not-found`, `out-of-stock`, `all-batches-expired`, `expired-batch`, `no-batch-matched`, `choose-item`.
+- `query`, `status`, `itemId`, bilingual `itemNameEn` / `itemNameAr`, `batchNo`, `expiryDate`, `unit`, `unitPriceExclVat`, `saleUnitPriceExclVat`, `netUnitPriceExclVat`, `totalInclVat`, `vatRate`, `vatAmount`, `discountAmount`, `offerLabel`, `stockQtyOnHand`, `stockUnit`, `nupcoCode`, `wasfatyEligible`, `wasfatyCovered`, `wasfatyPrice`, `options`.
+- Plain barcode + extra barcode + `GS1` `01` `GTIN` + `10` `batchNo` / `17` expiry + `GS` + serialized physical scans; `gtinCandidates`; named batch cannot silently FEFO fallback; named expired returns `expired-batch`; named unknown returns `no-batch-matched`; expired + zero-stock filtered; FEFO earliest unexpired in-stock; null expiry sorts last per `fefoSort`.
+- FEFO + named-batch price + stock shown; VAT-exclusive + sale + discounted unit + VAT inclusive total + VAT amount + discount + offer + stock + batch + expiry + NUPCO + Wasfaty + unit outputs.
+- **Read-only invariant:** input `Item`, `Batch`, `Offer`, `CartLine`, `Customer`, `Wasfaty`, `Prescription`, payments, stock, invoice unchanged; no `Date.now` side effects in `checkPrice`; `priceCartLine` `id` generated internally is discarded.
+
+### `src/components/POS/PriceCheckDialog.tsx`
+- `PriceCheckDialog`, explicit `open`, `result`, `onClose`, `onSelectItem`.
+- `scan`, `query`, `status`, `render`, `formatMoney`, `formatQty`, `tr`, `T`; bilingual names + Arabic inner `dir="rtl"`, inherited app RTL, logical `textAlign`.
+- Output all `ok` fields + honest statuses + `choose-item`; nothing added message; close; no automatic checkout, print, payment, email, recall, or mutation.
+- **Accessible custom modal:** `role="dialog"`, `aria-modal`, `aria-label`, `h2`, visible field labels, `role="status"`, `Close`, backdrop close; `Escape` + F8 close in `POSPage`. Full focus-trap/POS a11y remains Phase C full accessibility, not falsely claimed.
+- `PriceCheckDialog` **`React.lazy` + local `<Suspense fallback={null}>`**, separate `PriceCheckDialog` chunk; POS `PriceCheck` does not mount dialog until `priceCheckResult`.
+- **MUI `Dialog` note:** lazy `Dialog` alone did not mount in verified environment; local `Suspense` was required; no change to shared MUI/App `Suspense`. We do not claim MUI Dialog; current output is plain accessible HTML.
+- `Vite manualChunks` app split `scannerConfig.ts`, `priceCheck.ts`; no `chunkSizeWarningLimit`, no `XLSX`; `XLSX` emitted vendor chunk is not imported on cashier hot path.
+
+### `POSPage` + keyboard + scanner
+- `priceCheckMode`, `PriceCheckResult`, `priceCheckResult`, `Price check` button, `aria-pressed`, F3-compatible `handleScanSubmit`, `runPriceCheck`, `checkPrice`, `selectedItemId`.
+- `handleScanKeyDown` **`matchesScannerTerminator`**; `normalizeScannerValue`; `scannerTerminatorKey`; configured `scannerPrefix`, `scannerSuffix`; terminator `Enter`, `CR`, `LF`, `Tab`, `Space`, `F1`, `F2`, `F3`, `F4`, `F12`; existing scanner F-key precedence preserved. `F3` focuses scan; in `priceCheckMode`, scan terminator `runPriceCheck`, **not `scan`.**
+- `pickFromSuggestions` in PriceCheck calls read-only `runPriceCheck(item.barcode)`, never `pickItem`. Named GS1 `pickScannedItem`, `pickBatch`, `chooseItem`, `applyScanResult`, `addLineForBatch` not reached.
+- `pickFromSuggestions` normal path unchanged. `PriceCheckMode` exits without altering sale. `Escape` closes scan/overlays/dialog; clears `scanValue`, does **not** cancel/clear sale. `F8` in PriceCheck closes `priceCheckResult`, does not cancel sale. `F4`, `F5`, `F6`, checkout, hold, discount suppressed while `dialogOpen`; no sale mutation from PriceCheck. `F1`, `F12`, `Ctrl+R` existing shortcuts untouched; `F12` / `Ctrl+R` in `ReceiptView`.
+- No mutation from `render`, `query`, `scan`, `formatMoney`, `render`, `tr`, `PriceCheck`; **scan adds nothing.**
+- **Checkout independently retained:** `startCheckout`, `refuseExpiredLines`, `unmappedWasfaty`, `CheckoutValidator`, `PaymentDialog`, backend validation, `priceLines`, `recordSale`, `decrementBatch`, invoice flow; **checkout revalidates actual current cart; PriceCheck result is not passed into checkout.** We did not claim we added checkout repricing. Existing checkout rules verified by regression/E2E.
+
+### i18n + keyboard help
+- `Price check`, `Price check - scan without adding to sale`, `Price check - scan barcode / GS1`, output labels + statuses + `No active offer`, `No expiry`, `Unit`, `Sale price`, `VAT-exclusive price`, `VAT inclusive total`, `VAT amount`, `VAT rate`, `Discount`, `Offer`, `Batch`, `Expiry`, `Stock on hand`, `Stock unit`, `NUPCO`, `Wasfaty`, `Wasfaty coverage`, `Wasfaty price`, bilingual Arabic translations added; no duplicate keys.
+- `KeyboardShortcutsDialog` PriceCheck + F3 scan note + `Price check` toggle; `PriceCheck` translation no conflict.
+
+### Tests
+**`src/utils/priceCheck.test.ts`.**
+- `not-found`, `out-of-stock`, `all-batches-expired`, `expired-batch`, `no-batch-matched`, `choose-item`, `ok`.
+- `salePriceOverride`, `basePrice`, `vatRate`, `saleUnitPriceExclVat`, `unitPriceExclVat`, `netUnitPriceExclVat`, `totalInclVat`, `vatAmount`, `discountAmount`, `offerLabel`, `stockQtyOnHand`, `batchNo`, `expiryDate`, `unit`, `stockUnit`.
+- `priceCartLine` equivalence + `activeOfferFor` chain-wide vs `branchId` + `customerTier` + active offer percent + `salePriceOverride` + discount + VAT; no re-pricing outside existing helper.
+- FEFO + expired + zero stock; GS1 `GTIN` + named `batchNo`; named missing + expired; no silent FEFO; Wasfaty Option A + no offer + no tier + no `salePriceOverride` when `wasfatyPrice`; `wasfatyEligible`; `nupcoCode`.
+- Non-mutation + read-only; input snapshot equality; no mutation calls.
+**`e2e/price-check.spec.ts`.**
+- Existing `CartLine`, `Customer`, `Cart`, payment/prescription/Wasfaty/invoice untouched; `CartLine` count/content + customer snapshot before/after; no added line; no quantity/discount/stock changes.
+- `render`, output `PriceCheck`, bilingual name, Unit, VAT-exclusive, Sale, Discount, Net unit, VAT rate, VAT amount, VAT inclusive total, Offer, Batch, Expiry, Stock on hand, NUPCO, Wasfaty, no-add message; scan does not add.
+- No `XLSX`, no query/API added; no SQL.
+**Unit + targeted run.** `npx vitest run src/utils/priceCheck.test.ts src/utils/pricing.test.ts src/utils/wasfaty.test.ts src/utils/scannerConfig.test.ts src/store/heldCartStore.test.ts` **81 passed**; `npx vitest run src/utils/priceCheck.test.ts` **7 passed**; `npx vitest run src/utils/priceCheck.test.ts src/utils/pricing.test.ts src/utils/wasfaty.test.ts` **63 passed**.
+**Relevant Playwright.** `price-check` + `hold-recall` + `pos-sale` + `wasfaty` + `prescription` + `offer-split-batch` = **21 passed**.
+**Full unit.** `npm test` = **93 files / 934 tests PASS**. Node `ExperimentalWarning localStorage...` only; no test failures.
+**Build.** `npm run build` PASS; **no chunk-size warning**, no `INEFFECTIVE_DYNAMIC_IMPORT`. `index` **499.49 kB** + separate `PriceCheckDialog`, `price-check`, `keyboard`; previous POS baseline `index` **499.52 kB** before PriceCheck; **PriceCheckDialog addition does not require increasing `chunkSizeWarningLimit`.**
+**Lint.** `npm run lint` EXIT 0; **no `priceCheck` / `PriceCheckDialog` warnings**; pre-existing repo warnings only.
+**Performance.** No SQL/logical reads, no execution plan required; no query changes. No new API calls; no rendering `useMemo` changes; `checkPrice` reads only passed snapshots + currently loaded branch batches; no whole-catalogue loading; no `XLSX`. Pure `checkPrice` **10,000 calls = 230.13 ms wall, ~23.013 µs/call** on local Node microbenchmark; **not a before baseline** because previous `checkPrice` was incomplete + invalid; no invented render speedup. E2E render verified. Bundle **499.49 kB `index` + 4.35 kB `PriceCheckDialog`**; output order read from Vite. Remaining full render baseline belongs Phase C rendering/performance.
+**No commits. No live migration. No print/X-Z/labels/shift printing scope.**

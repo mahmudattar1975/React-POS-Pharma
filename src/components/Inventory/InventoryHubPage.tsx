@@ -13,7 +13,7 @@ import FactoryIcon from '@mui/icons-material/Factory';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import LocalPharmacyOutlinedIcon from '@mui/icons-material/LocalPharmacyOutlined';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
-import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import TwoWheelerOutlinedIcon from '@mui/icons-material/TwoWheelerOutlined';
 import InventoryPage from './InventoryPage';
 import ItemMasterPage from './ItemMasterPage';
 import ManufacturersPage from './ManufacturersPage';
@@ -30,7 +30,7 @@ const TABS = [
   { path: '/dosages', label: 'Dosage Instructions', icon: <MedicationOutlinedIcon fontSize="small" />, color: '#00695c' }, // clinical
   { path: '/wasfaty-mapping', label: 'Wasfaty / NUPCO Mapping', icon: <LocalPharmacyOutlinedIcon fontSize="small" />, color: '#7b1fa2' }, // external program
   { path: '/stock-transfers', label: 'Stock Transfers', icon: <SwapHorizIcon fontSize="small" />, color: '#6a1b9a' }, // inter-branch ledger
-  { path: '/delivery-orders', label: 'Delivery Orders', icon: <LocalShippingOutlinedIcon fontSize="small" />, color: '#2e7d32' }, // customer home delivery
+  { path: '/delivery-orders', label: 'Delivery Orders', icon: <TwoWheelerOutlinedIcon fontSize="small" />, color: '#1b5e20' }, // customer home delivery
 ];
 
 export default function InventoryHubPage() {

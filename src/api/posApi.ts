@@ -42,6 +42,20 @@ export function getCurrentShift(): Promise<Shift | null> {
   return request<Shift | null>('/Shift/Current');
 }
 
+export function paidIn(amount: number): Promise<Shift> {
+  return request<Shift>('/Shift/PaidIn', {
+    method: 'POST',
+    body: JSON.stringify({ amount }),
+  });
+}
+
+export function paidOut(amount: number): Promise<Shift> {
+  return request<Shift>('/Shift/PaidOut', {
+    method: 'POST',
+    body: JSON.stringify({ amount }),
+  });
+}
+
 export function openShift(openingFloat: number): Promise<Shift> {
   return request<Shift>('/Shift/Open', {
     method: 'POST',

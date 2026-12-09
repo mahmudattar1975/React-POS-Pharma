@@ -7,11 +7,34 @@ import { T, useT } from '../../i18n';
 export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) {
   const tr = useT();
   const [closingAmount, setClosingAmount] = useState('');
+  const [cashMovementAmount, setCashMovementAmount] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const shift = useShiftStore((s) => s.shift);
+  const paidIn = useShiftStore((s) => s.paidIn);
+  const paidOut = useShiftStore((s) => s.paidOut);
   const close = useShiftStore((s) => s.close);
   const lastClose = useShiftStore((s) => s.lastClose);
   const clearLastClose = useShiftStore((s) => s.clearLastClose);
+
+  async function handlePaid(kind: 'in' | 'out') {
+    const amount = Number(cashMovementAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError('Enter a valid paid in/out amount.');
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      if (kind === 'in') await paidIn(amount);
+      else await paidOut(amount);
+      setCashMovementAmount('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record cash movement.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleClose() {
     const amount = Number(closingAmount);
@@ -40,6 +63,10 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
           <Stack spacing={1}>
             <Row label={tr('Total Sales')} value={`${formatMoney(lastClose.totalSales)} SAR`} />
             <Row label={tr('Total Returns')} value={`${formatMoney(lastClose.totalReturns)} SAR`} />
+            <Row label={tr('Drawer returned')} value={`${formatMoney(lastClose.drawerReturned ?? 0)} SAR`} />
+            <Divider />
+            <Row label={tr('Paid in')} value={`${formatMoney(lastClose.paidIn ?? 0)} SAR`} />
+            <Row label={tr('Paid out')} value={`${formatMoney(lastClose.paidOut ?? 0)} SAR`} />
             <Divider />
             <Row label={tr('Commission Earned')} value={`${formatMoney(lastClose.commissionEarned)} SAR`} bold />
             <Divider />
@@ -74,6 +101,29 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
       <DialogTitle><T>Close Drawer</T></DialogTitle>
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        <Stack spacing={1.25} sx={{ mb: 2 }}>
+          <Typography variant="subtitle2"><T>Cash Movements</T></Typography>
+          <TextField
+            label={tr('Paid in/out Amount (SAR)')}
+            type="number"
+            value={cashMovementAmount}
+            onChange={(e) => setCashMovementAmount(e.target.value)}
+            fullWidth
+            disabled={submitting}
+            slotProps={{ htmlInput: { min: 0.01, step: 0.01 } }}
+          />
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" fullWidth disabled={submitting} onClick={() => void handlePaid('in')}>
+              <T>Paid in</T>
+            </Button>
+            <Button variant="outlined" fullWidth disabled={submitting} onClick={() => void handlePaid('out')}>
+              <T>Paid out</T>
+            </Button>
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
+            <T>Current shift</T>: {tr('Paid in')} {formatMoney(shift?.paidIn ?? 0)} · {tr('Paid out')} {formatMoney(shift?.paidOut ?? 0)}
+          </Typography>
+        </Stack>
         <TextField
           label={tr('Cash Counted (SAR)')}
           type="number"

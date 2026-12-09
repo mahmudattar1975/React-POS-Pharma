@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Box, Typography, TextField, Button, Paper, Stack, Table, TableHead, TableRow, TableCell, TableBody, Alert,
-  List, ListItemButton, ListItemText, Chip,
+  List, ListItemButton, ListItemText, Chip, MenuItem, Checkbox, FormControlLabel,
 } from '@mui/material';
 import { useSalesStore } from '../../store/salesStore';
 import { useBranchSales, useBranchSalesReturns } from '../../store/branchSelectors';
@@ -10,6 +10,7 @@ import { useCustomerStore } from '../../store/customerStore';
 import { useControlledRegisterStore } from '../../store/controlledRegisterStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import type { ReturnHeader, ReturnLine, SaleHeader } from '../../types/sales';
+import type { PosReturnRefundMethod } from '../../types/pos';
 import { round2 } from '../../utils/vat';
 import { formatMoney, formatQty } from '../../utils/format';
 import * as posApi from '../../api/posApi';
@@ -67,6 +68,8 @@ export default function ReturnsPage() {
   const [results, setResults] = useState<SaleHeader[] | null>(null);
   const [qtyByLine, setQtyByLine] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
+  const [refundMethod, setRefundMethod] = useState<PosReturnRefundMethod>(1); // dotnet-pos Cash=1, Other=2, Card=3...
+  const [paidFromDrawer, setPaidFromDrawer] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [messageSeverity, setMessageSeverity] = useState<'success' | 'error'>('success');
   const [busyReturnId, setBusyReturnId] = useState<string | null>(null);
@@ -302,7 +305,7 @@ export default function ReturnsPage() {
         .filter((l): l is { posItemId: number; qty: number } => l !== null);
       if (mirrorItems.length > 0) {
         try {
-          await posApi.createReturn({ originalPosId: invoice.posSaleId, reason: reason.trim(), items: mirrorItems });
+          await posApi.createReturn({ originalPosId: invoice.posSaleId, reason: reason.trim(), items: mirrorItems, refundMethod, paidFromDrawer });
         } catch (err) {
           console.warn('dotnet-pos return mirror failed (commission clawback not tracked for this return):', err);
         }
@@ -424,6 +427,28 @@ export default function ReturnsPage() {
               })}
             </TableBody>
           </Table>
+          <TextField
+            select
+            label={tr('Refund Method')}
+            value={refundMethod}
+            onChange={(e) => setRefundMethod(Number(e.target.value) as PosReturnRefundMethod)}
+            fullWidth
+            sx={{ mt: 2 }}
+          >
+            <MenuItem value={1}><T>Cash</T></MenuItem>
+            <MenuItem value={2}><T>Other</T></MenuItem>
+            <MenuItem value={3}><T>Card</T></MenuItem>
+            <MenuItem value={4}><T>Insurance</T></MenuItem>
+            <MenuItem value={5}><T>Points</T></MenuItem>
+            <MenuItem value={6}><T>Wasfaty</T></MenuItem>
+            <MenuItem value={7}><T>Store Credit</T></MenuItem>
+            <MenuItem value={8}><T>Original Tender</T></MenuItem>
+          </TextField>
+          <FormControlLabel
+            sx={{ mt: 1 }}
+            control={<Checkbox checked={paidFromDrawer} onChange={(e) => setPaidFromDrawer(e.target.checked)} />}
+            label={<T>Paid from drawer</T>}
+          />
           <TextField label={tr('Reason')} value={reason} onChange={(e) => setReason(e.target.value)} fullWidth sx={{ mt: 2 }} />
           <Button variant="contained" sx={{ mt: 2 }} onClick={submitReturn}><T>Process Return</T></Button>
           {message && <Alert severity={messageSeverity} sx={{ mt: 2 }}>{message}</Alert>}

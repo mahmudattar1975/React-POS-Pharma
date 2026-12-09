@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, TextField, Table, TableHead, TableRow, TableCell, TableBody, IconButton, Typography,
@@ -11,10 +11,12 @@ import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import LocalPharmacyOutlinedIcon from '@mui/icons-material/LocalPharmacyOutlined';
 import type { Item, Batch, PackLevel } from '../../types/catalog';
 import { useCartStore, type ScanResult } from '../../store/cartStore';
+import { useHeldCartStore } from '../../store/heldCartStore';
 import { useCatalogStore } from '../../store/catalogStore';
 import { useSalesStore } from '../../store/salesStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useCustomerStore } from '../../store/customerStore';
+import { useAuthStore } from '../../store/authStore';
 import { useIncentiveStore } from '../../store/incentiveStore';
 import { computeLineIncentive } from '../../utils/incentive';
 import * as incentiveApi from '../../api/incentiveApi';
@@ -36,6 +38,10 @@ import { activeOfferFor } from '../../utils/pricing';
 import { formatUnitPrice, PACK_LEVEL_LABEL_PLURAL, SELLABLE_PACK_LEVELS } from '../../utils/packUnits';
 import { pointsEarnedFor, sarToPoints } from '../../utils/loyalty';
 import { round2 } from '../../utils/vat';
+import { currentBranchId } from '../../utils/branchScope';
+import { customerDisplayLines } from '../../utils/customerDisplay';
+import { checkPrice, type PriceCheckResult } from '../../utils/priceCheck';
+import { matchesScannerTerminator, normalizeScannerValue, scannerTerminatorKey } from '../../utils/scannerConfig';
 import { formatMoney, formatQty } from '../../utils/format';
 import type { SaleHeader, SaleLine, Payment, ZatcaSubmissionStatus, PrescriptionInfo } from '../../types/sales';
 import type { WasfatyDispenseLineInput } from '../../types/wasfaty';
@@ -64,6 +70,8 @@ import OtherBranchStockDialog from './OtherBranchStockDialog';
 import PrescriptionCaptureDialog, { type PrescriptionCaptureResult } from './PrescriptionCaptureDialog';
 import PrescriptionLabelDialog from '../Prescriptions/PrescriptionLabelDialog';
 import WasfatyCaptureDialog from './WasfatyCaptureDialog';
+const KeyboardShortcutsDialog = lazy(() => import('./KeyboardShortcutsDialog'));
+const PriceCheckDialog = lazy(() => import('./PriceCheckDialog'));
 
 import { T, useT } from '../../i18n';
 export default function POSPage() {
@@ -77,8 +85,20 @@ export default function POSPage() {
   const {
     lines, customer, wasfatySession, startWasfaty, endWasfaty, setCustomer, scan, chooseItem, pickItem,
     addLineForBatch, setLinePackLevel, setLineDosage, updateQty, setLineDiscount, removeLine,
-    totals, clear,
+    restoreCart, totals, clear,
   } = useCartStore();
+
+  const allHeldCarts = useHeldCartStore((s) => s.heldCarts);
+  const holdCartSnapshot = useHeldCartStore((s) => s.holdCart);
+  const recallCartSnapshot = useHeldCartStore((s) => s.recallCart);
+  const removeHeldCartSnapshot = useHeldCartStore((s) => s.removeHeldCart);
+  const cashierId = useAuthStore((s) => s.session?.cashierId) ?? 'anonymous';
+  const heldCartBranchId = currentBranchId();
+  const heldCarts = useMemo(
+    () => allHeldCarts.filter((h) => h.branchId === heldCartBranchId && String(h.cashierId) === String(cashierId)),
+    [allHeldCarts, heldCartBranchId, cashierId],
+  );
+
   const { items, offers, decrementBatch, itemById } = useCatalogStore();
   const { nextInvoiceNo, recordSale, updateInvoiceDosages, patchInvoiceWasfaty, reservedInvoiceRange, reserveInvoiceRange } = useSalesStore();
   const settings = useSettingsStore((s) => s.settings);
@@ -91,6 +111,10 @@ export default function POSPage() {
   const costCenters = useCostCenterStore((s) => s.centers);
 
   const [scanValue, setScanValue] = useState('');
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [priceCheckMode, setPriceCheckMode] = useState(false);
+  const [priceCheckResult, setPriceCheckResult] = useState<PriceCheckResult | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
@@ -175,14 +199,20 @@ export default function POSPage() {
     [coveredLines],
   );
   const patientDue = round2(t.totalInclVat - coveredTotal);
-  // Customer display: mirror the amount owed as soon as the payment step opens. Best effort - a
-  // display fault must never block the sale.
+  // Customer display: currently supported output is TWO fixed-width ASCII lines. Mirror idle /
+  // cart / amount-due frames; best effort - a display fault must never block the sale.
   useEffect(() => {
-    if (!paymentOpen) return;
     const hardware = useHardwareStore.getState().hardware;
     if (hardware.customerDisplayConnection === 'disabled') return;
-    hardwareApi.showCustomerDisplay('TOTAL DUE', `SAR ${formatMoney(patientDue)}`).catch(() => undefined);
-  }, [paymentOpen, patientDue]);
+    const [line1, line2] = customerDisplayLines({
+      paymentOpen,
+      linesCount: lines.length,
+      totalInclVat: t.totalInclVat,
+      patientDue,
+      idleLine1: settings.storeNameEn,
+    });
+    hardwareApi.showCustomerDisplay(line1, line2).catch(() => undefined);
+  }, [paymentOpen, patientDue, lines, t.totalInclVat, settings.storeNameEn]);
   const unmappedWasfaty = useMemo(
     () => unmappedWasfatyLines(lines),
     [lines],
@@ -282,23 +312,160 @@ export default function POSPage() {
     } else if (result.type === 'added') noteOfferIfAny(result.item);
   }
 
+  // Global cashier shortcuts. Registered every render with fresh cart/dialog state; scan field
+  // stops propagation for scanner terminator keys. No checkout rule is bypassed by F4.
+  useEffect(() => {
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing) return;
+
+      const key = e.key;
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+      const dialogOpen =
+        paymentOpen ||
+        receipt !== null ||
+        prescriptionDialogOpen ||
+        wasfatyDialogOpen ||
+        customerDialogOpen ||
+        picker.open ||
+        itemPicker.open ||
+        discountEditor !== null ||
+        shortcutsOpen ||
+        priceCheckResult !== null ||
+        branchStockItem !== null ||
+        prescriptionLabels.length > 0 ||
+        dosageLineId !== null ||
+        dosageInvoice !== null ||
+        directionsSale !== null;
+
+      if (key === 'F1') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (key === 'F2' && !dialogOpen) {
+        e.preventDefault();
+        setCustomerDialogOpen(true);
+        return;
+      }
+      if (key === 'F3') {
+        e.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
+      if (key === 'F4' && !dialogOpen && lines.length > 0) {
+        e.preventDefault();
+        startCheckout();
+        return;
+      }
+      if (key === 'F5' && !dialogOpen) {
+        e.preventDefault();
+        holdCurrentCart();
+        return;
+      }
+      if (key === 'F6' && !dialogOpen && lines.length > 0) {
+        e.preventDefault();
+        openDiscount();
+        return;
+      }
+      if (key === 'F8') {
+        e.preventDefault();
+        if (paymentOpen) setPaymentOpen(false);
+        else if (priceCheckResult) setPriceCheckResult(null);
+        else if (discountEditor) setDiscountEditor(null);
+        else if (shortcutsOpen) setShortcutsOpen(false);
+        else cancelCurrentSale();
+        return;
+      }
+      // F12 + Ctrl+R are implemented in ReceiptView, which owns print-page measurement.
+      if (key === 'Escape') {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        setPriceCheckResult(null);
+        setDiscountEditor(null);
+        setPaymentOpen(false);
+        setPrescriptionDialogOpen(false);
+        setWasfatyDialogOpen(false);
+        setCustomerDialogOpen(false);
+        setPrescriptionLabels([]);
+        setBranchStockItem(null);
+        setDosageLineId(null);
+        setPicker({ open: false, item: null, batches: [], expiredBatches: [] });
+        setItemPicker({ open: false, items: [], scan: '' });
+        setScanValue('');
+        setIsSearchFocused(false);
+        // Esc clears scan/closes overlays; it does not cancel or clear the sale.
+        return;
+      }
+
+      const incKey =
+        (ctrlOrMeta && (key === 'ArrowUp' || key === '=' || key === '+')) ||
+        e.code === 'NumpadAdd';
+      const decKey =
+        (ctrlOrMeta && (key === 'ArrowDown' || key === '-')) ||
+        e.code === 'NumpadSubtract';
+      if (!dialogOpen && incKey) {
+        e.preventDefault();
+        adjustQuantity(1);
+        return;
+      }
+      if (!dialogOpen && decKey) {
+        e.preventDefault();
+        adjustQuantity(-1);
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   async function handleScanSubmit() {
     if (!scanValue.trim() || isScanning) return;
     setIsScanning(true);
-    const value = scanValue;
+    const value = normalizeScannerValue(scanValue);
     setScanValue('');
     try {
-      applyScanResult(await scan(value));
+      if (priceCheckMode) {
+        runPriceCheck(value); // Price check never calls `scan`, `applyScanResult`, or any add-line path.
+      } else {
+        applyScanResult(await scan(value));
+      }
     } finally {
       setIsScanning(false);
       inputRef.current?.focus();
     }
   }
 
+  function runPriceCheck(rawScan: string, selectedItemId?: string) {
+    const query = rawScan.trim();
+    if (!query) return;
+
+    const catalog = useCatalogStore.getState();
+    // Read-only: no `scan`, `pickItem`, `chooseItem`, `addLineForBatch`, `upsertErpItem`, payment,
+    // prescription, stock, customer, Wasfaty or invoice mutation. Rechecks stock at checkout separately.
+    const result = checkPrice(
+      query,
+      {
+        findItemsByBarcode: catalog.findItemsByBarcode,
+        batchesForItem: catalog.batchesForItem,
+        offers,
+        customerTier: customer.tier,
+        branchId: currentBranchId(),
+        wasfatySession: !!wasfatySession,
+      },
+      selectedItemId,
+    );
+    setPriceCheckResult(result);
+    inputRef.current?.focus();
+  }
+
   function pickFromSuggestions(item: Item) {
     if (isScanning) return;
     setScanValue('');
     setHighlightedIndex(-1);
+    if (priceCheckMode) {
+      runPriceCheck(item.barcode);
+      return;
+    }
     applyScanResult(pickItem(item));
     inputRef.current?.focus();
   }
@@ -312,6 +479,131 @@ export default function POSPage() {
     inputRef.current?.focus();
   }
 
+  function startCheckout() {
+    if (lines.length === 0) return;
+    if (settings.branchIsActive === false || settings.branchConfigured === false) {
+      notify(
+        settings.branchIsActive === false
+          ? 'This branch is deactivated. Contact an administrator before selling.'
+          : 'This terminal has no configured branch (server branch.json). Contact an administrator.',
+        'warning',
+      );
+      return;
+    }
+    if (refuseExpiredLines()) return;
+    // A covered line with no NUPCO code must never be quietly charged to the patient:
+    // the cashier is sent to the mapping screen instead of being allowed to checkout.
+    if (unmappedWasfaty.length > 0) {
+      notify(
+        `Map these items before dispensing: ${unmappedWasfaty.join(', ')}.`,
+        'warning',
+        { label: 'Map items', onClick: () => navigate('/wasfaty-mapping') },
+      );
+      return;
+    }
+    if (controlledLines.length > 0 && !prescription) setPrescriptionDialogOpen(true);
+    else setPaymentOpen(true);
+  }
+
+  function openDiscount() {
+    if (lines.length === 0) {
+      notify('Nothing to discount.', 'warning');
+      return;
+    }
+    const line = lines.find((l) => l.id === selectedLineId) ?? lines[0];
+    if (line.offerLabel) {
+      notify('Manual discount is unavailable while this item has an active offer.', 'warning');
+      return;
+    }
+    if (line.wasfaty) {
+      notify('Wasfaty-covered lines cannot take a manual discount.', 'warning');
+      return;
+    }
+    setSelectedLineId(line.id);
+    setDiscountEditor({ anchorEl: inputRef.current ?? document.body, lineId: line.id });
+  }
+
+  function adjustQuantity(delta: 1 | -1) {
+    const line = lines.find((l) => l.id === selectedLineId) ?? lines[0];
+    if (!line) return;
+    setSelectedLineId(line.id);
+
+    if (line.serials?.length) {
+      notify('Serialized lines cannot adjust quantity without scanning/removing packs.', 'warning');
+      return;
+    }
+    if (delta === -1 && line.qty <= 1) removeLine(line.id);
+    else updateQty(line.id, line.qty + delta);
+  }
+
+  function cancelCurrentSale() {
+    const hasSale = lines.length > 0 || !!prescription || !!prescriptionDispense || !!wasfatySession;
+    if (!hasSale) return;
+    if (!window.confirm(tr('Cancel current unsaved sale?'))) return;
+
+    clear();
+    setPrescription(null);
+    setPrescriptionDispense(null);
+    setPrescriptionDialogOpen(false);
+    setPaymentOpen(false);
+    setDiscountEditor(null);
+    setScanValue('');
+    setSelectedLineId(null);
+    inputRef.current?.focus();
+  }
+
+  function holdCurrentCart() {
+    if (lines.length === 0) {
+      notify('Nothing to hold.', 'warning');
+      return;
+    }
+    if (isSubmittingSale) return;
+
+    holdCartSnapshot({
+      lines: structuredClone(lines),
+      customer: structuredClone(customer),
+      wasfatySession: wasfatySession ? structuredClone(wasfatySession) : null,
+      prescription: prescription ? structuredClone(prescription) : null,
+      prescriptionDispense: prescriptionDispense ? structuredClone(prescriptionDispense) : null,
+      branchId: heldCartBranchId,
+      cashierId,
+    });
+
+    clear();
+    setPrescription(null);
+    setPrescriptionDispense(null);
+    setPrescriptionDialogOpen(false);
+    setPaymentOpen(false);
+    setScanValue('');
+    setSelectedLineId(null);
+    setHighlightedIndex(-1);
+    inputRef.current?.focus();
+    notify('Sale held. Stock and payments were not changed.', 'success');
+  }
+
+  function recallHeldCart(id: string) {
+    if (lines.length > 0) {
+      notify('Hold or clear the current sale before recalling another.', 'warning');
+      return;
+    }
+
+    const snapshot = recallCartSnapshot(id);
+    if (!snapshot) return;
+
+    restoreCart({
+      lines: snapshot.lines,
+      customer: snapshot.customer,
+      wasfatySession: snapshot.wasfatySession,
+    });
+    setPrescription(snapshot.prescription);
+    setPrescriptionDispense(snapshot.prescriptionDispense);
+    setPaymentOpen(false);
+    setScanValue('');
+    setSelectedLineId(snapshot.lines[0]?.id ?? null);
+    inputRef.current?.focus();
+    notify('Held sale recalled. Check stock, expiry and prices before checkout.', 'success');
+  }
+
   function handleScanKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (dropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
@@ -323,13 +615,18 @@ export default function POSPage() {
       });
       return;
     }
-    if (e.key === 'Enter') {
+    if (matchesScannerTerminator(e, scannerTerminatorKey())) {
       if (dropdownOpen && highlightedIndex >= 0 && suggestions[highlightedIndex]) {
-        e.preventDefault();
-        pickFromSuggestions(suggestions[highlightedIndex]);
-        return;
+        if (priceCheckMode || scannerTerminatorKey() === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          pickFromSuggestions(suggestions[highlightedIndex]);
+          return;
+        }
       }
-      handleScanSubmit();
+      e.preventDefault();
+      e.stopPropagation();
+      void handleScanSubmit();
       return;
     }
     if (e.key === 'Escape') setIsSearchFocused(false);
@@ -548,6 +845,10 @@ export default function POSPage() {
       const posResult = await posApi.createSale({
         invoiceNo,
         customerName: customer.nameEn || customer.nameAr,
+        // Stable retry key for THIS checkout attempt. A caller retrying this exact request
+        // must reuse it with identical payload; dotnet-pos replays the committed sale instead
+        // of recording commission/shift value twice.
+        idempotencyKey: `checkout-${crypto.randomUUID()}`,
         payments: settledPayments.map((p) => ({ method: POS_PAYMENT_METHOD[p.method], amount: p.amount })),
         items: lines.map((l) => ({
           barcode: itemById(l.itemId)?.barcode ?? l.itemId,
@@ -819,7 +1120,7 @@ export default function POSPage() {
             inputRef={inputRef}
             autoFocus
             fullWidth
-            label={tr('Scan barcode or type item name / SKU, then Enter')}
+            label={tr(priceCheckMode ? 'Price check - scan barcode / GS1' : 'Scan barcode or type item name / SKU, then Enter')}
             value={scanValue}
             disabled={isScanning}
             onChange={(e) => {
@@ -867,6 +1168,19 @@ export default function POSPage() {
           spacing={1}
           sx={{ alignItems: 'stretch', justifyContent: 'end', flexWrap: 'wrap' }}
         >
+          <Button
+            variant={priceCheckMode ? 'contained' : 'outlined'}
+            aria-pressed={priceCheckMode}
+            aria-label={tr('Price check - scan without adding to sale')}
+            sx={{ minWidth: 150, height: 56, px: 1.5, justifyContent: 'center' }}
+            onClick={() => {
+              setPriceCheckMode((value) => !value);
+              setPriceCheckResult(null);
+              inputRef.current?.focus();
+            }}
+          >
+            <T>Price check</T>
+          </Button>
           {/* Customer and Wasfaty describe WHO the basket is for, so they sit beside the scan field
               as two equal-height controls. Keeping them one row high leaves the vertical space to
               the cart, where the cashier actually works. */}
@@ -979,6 +1293,42 @@ export default function POSPage() {
         }}
       />
 
+      <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Button
+          variant="outlined"
+          onClick={holdCurrentCart}
+          disabled={lines.length === 0 || isSubmittingSale}
+          aria-label={tr('Hold sale')}
+        >
+          <T>Hold sale</T>
+        </Button>
+        {heldCarts.length > 0 && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', flex: 1 }}>
+            <Typography variant="caption" color="text.secondary"><T>Held sales</T></Typography>
+            {heldCarts.map((held) => (
+              <Paper key={held.id} variant="outlined" sx={{ px: 0.75, py: 0.25, display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <Button
+                  size="small"
+                  onClick={() => recallHeldCart(held.id)}
+                  disabled={lines.length > 0 || isSubmittingSale}
+                  aria-label={`${tr('Recall')} ${held.label}`}
+                  sx={{ textTransform: 'none' }}
+                >
+                  {held.label}
+                </Button>
+                <IconButton
+                  size="small"
+                  onClick={() => removeHeldCartSnapshot(held.id)}
+                  aria-label={`${tr('Delete')} ${held.label}`}
+                >
+                  <DeleteOutlineIcon fontSize="small" />
+                </IconButton>
+              </Paper>
+            ))}
+          </Box>
+        )}
+      </Stack>
+
       <Paper variant="outlined" sx={{ flex: 1, overflow: 'auto' }}>
         <Table stickyHeader size="small" sx={{ '& th, & td': { px: 1.25 } }}>
           <TableHead>
@@ -1005,7 +1355,14 @@ export default function POSPage() {
               </TableRow>
             )}
             {lines.map((l) => (
-              <TableRow key={l.id} hover sx={{ '& td': { py: 1.25 } }}>
+              <TableRow
+  key={l.id}
+  hover
+  selected={selectedLineId === l.id}
+  onClick={() => setSelectedLineId(l.id)}
+  onFocus={() => setSelectedLineId(l.id)}
+  sx={{ '& td': { py: 1.25 } }}
+>
                 <TableCell sx={{ minWidth: 240 }}>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>{l.itemNameEn}</Typography>
                   {l.itemNameAr && (
@@ -1199,7 +1556,11 @@ export default function POSPage() {
                   <Typography sx={{ fontWeight: 600 }}>{formatMoney(l.totalInclVat)}</Typography>
                 </TableCell>
                 <TableCell>
-                  <IconButton size="small" aria-label={`Remove ${l.itemNameEn} from sale`} onClick={() => removeLine(l.id)}>
+                  <IconButton size="small" aria-label={`Remove ${l.itemNameEn} from sale`} onClick={(e) => {
+  e.stopPropagation();
+  if (selectedLineId === l.id) setSelectedLineId(null);
+  removeLine(l.id);
+}}>
                     <DeleteOutlineIcon fontSize="small" />
                   </IconButton>
                 </TableCell>
@@ -1264,21 +1625,7 @@ export default function POSPage() {
               variant="contained"
               size="large"
               disabled={lines.length === 0 || settings.branchIsActive === false || settings.branchConfigured === false}
-              onClick={() => {
-                if (refuseExpiredLines()) return;
-                // A covered line with no NUPCO code must never be quietly charged to the patient:
-                // the cashier is sent to the mapping screen instead of being allowed to checkout.
-                if (unmappedWasfaty.length > 0) {
-                  notify(
-                    `Map these items before dispensing: ${unmappedWasfaty.join(', ')}.`,
-                    'warning',
-                    { label: 'Map items', onClick: () => navigate('/wasfaty-mapping') },
-                  );
-                  return;
-                }
-                if (controlledLines.length > 0 && !prescription) setPrescriptionDialogOpen(true);
-                else setPaymentOpen(true);
-              }}
+              onClick={startCheckout}
             >
               <T>Checkout</T>
             </Button>
@@ -1364,6 +1711,19 @@ export default function POSPage() {
         }
         onClose={() => setReceipt(null)}
       />
+      {shortcutsOpen && (
+        <KeyboardShortcutsDialog open onClose={() => setShortcutsOpen(false)} />
+      )}
+      {priceCheckResult && (
+        <Suspense fallback={null}>
+          <PriceCheckDialog
+            open
+            result={priceCheckResult}
+            onClose={() => setPriceCheckResult(null)}
+            onSelectItem={(itemId, query) => runPriceCheck(query, itemId)}
+          />
+        </Suspense>
+      )}
       <DosagePrintView
         open={!!dosageInvoice}
         invoice={dosageInvoice}

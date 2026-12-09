@@ -7,6 +7,7 @@
 // measured from the real content right before printing. Everything it prints comes from frozen
 // snapshots (utils/prescriptionLabel.ts), so a reprint months later is the label that was issued.
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Typography,
 } from '@mui/material';
@@ -29,7 +30,7 @@ interface Props {
 
 export default function PrescriptionLabelDialog({ open, labels, onClose, autoPrint = false, batchKey }: Props) {
   const tr = useT();
-  const printAreaRef = useRef<HTMLDivElement>(null);
+  const printAreaRef = useRef<HTMLDivElement>(null); // screen preview measurement source
   const pageSizeStyleRef = useRef<HTMLStyleElement>(null);
   const autoPrintedForRef = useRef<string | null>(null);
 
@@ -37,7 +38,7 @@ export default function PrescriptionLabelDialog({ open, labels, onClose, autoPri
     const el = printAreaRef.current;
     const styleEl = pageSizeStyleRef.current;
     if (el && styleEl) {
-      const heightMm = (el.scrollHeight / 96) * 25.4 + 2;
+      const heightMm = (el.scrollHeight / 96) * 25.4 + 4;
       styleEl.textContent = `@page { size: ${LABEL_WIDTH_MM}mm ${heightMm.toFixed(1)}mm; margin: 0; }`;
     }
     window.print();
@@ -56,130 +57,164 @@ export default function PrescriptionLabelDialog({ open, labels, onClose, autoPri
 
   if (labels.length === 0) return null;
 
-  return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <style>{`
-        @media print {
-          body * { visibility: hidden; }
-          #rx-label-print-area, #rx-label-print-area * { visibility: visible; }
-          #rx-label-print-area {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: ${LABEL_WIDTH_MM}mm;
-            padding: 2mm;
-            background: #fff;
-            color: #000;
-          }
-        }`}</style>
-      <style ref={pageSizeStyleRef} />
-      <DialogTitle>
-        <T>Prescription label</T>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          {LABEL_WIDTH_MM}<T>mm label ·</T> {labels[0].prescriptionNo} · {labels.length} <T>item(s)</T>
+  const renderedLabels = labels.map((label, index) => (
+    <Box
+      key={label.key}
+      sx={{
+        pt: index === 0 ? 0 : '2mm',
+        mt: index === 0 ? 0 : '2mm',
+        borderTop: index === 0 ? undefined : '1px dashed',
+        borderColor: 'grey.500',
+      }}
+    >
+      <Typography sx={{ fontSize: 9, fontWeight: 700, lineHeight: 1.2, textAlign: 'right' }} dir="rtl">
+        {label.storeNameAr}
+      </Typography>
+      <Typography sx={{ fontSize: 7.5, fontWeight: 600, lineHeight: 1.2 }}>{label.storeNameEn}</Typography>
+      {label.contact && (
+        <Typography sx={{ fontSize: 6.5, lineHeight: 1.25, color: 'grey.800' }}>{label.contact}</Typography>
+      )}
+
+      <Divider sx={{ my: '1mm', borderColor: 'grey.500' }} />
+
+      <Typography sx={{ fontSize: 7.5, lineHeight: 1.25 }}>
+        {label.patientName || tr("Patient")} · {label.patientId}
+      </Typography>
+      <Typography sx={{ fontSize: 6.5, lineHeight: 1.25 }}>
+        {label.prescriptionNo} · {label.sourceEn}
+      </Typography>
+
+      <Typography sx={{ fontSize: 9, fontWeight: 700, lineHeight: 1.2, mt: '1mm' }}>
+        {label.itemNameEn}
+      </Typography>
+      <Typography sx={{ fontSize: 8, fontWeight: 600, lineHeight: 1.25, textAlign: 'right' }} dir="rtl">
+        {label.itemNameAr}
+      </Typography>
+
+      <Typography
+        sx={{ fontSize: 9, fontWeight: 700, lineHeight: 1.35, mt: '1mm', textAlign: 'right' }}
+        dir="rtl"
+      >
+        {label.directionsAr}
+        {label.durationAr ? ` ${label.durationAr}` : ''}
+      </Typography>
+      <Typography sx={{ fontSize: 8, fontWeight: 600, lineHeight: 1.3 }}>
+        {label.directionsEn}
+        {label.durationEn ? ` ${label.durationEn}` : ''}
+      </Typography>
+
+      {label.additionalAr && (
+        <Typography sx={{ fontSize: 6.5, lineHeight: 1.3, mt: '0.5mm', textAlign: 'right' }} dir="rtl">
+          {label.additionalAr}
         </Typography>
-      </DialogTitle>
-      <DialogContent sx={{ px: 2, py: 2, bgcolor: 'grey.100' }}>
-        <Box
-          id="rx-label-print-area"
-          ref={printAreaRef}
-          sx={{
-            width: `${LABEL_WIDTH_MM}mm`,
-            mx: 'auto',
-            p: '2mm',
-            bgcolor: '#fff',
-            color: '#000',
-            fontFamily: 'monospace',
-            border: '1px solid',
-            borderColor: 'divider',
-            boxShadow: 1,
-          }}
-        >
-          {labels.map((label, index) => (
-            <Box
-              key={label.key}
-              sx={{
-                pt: index === 0 ? 0 : '2mm',
-                mt: index === 0 ? 0 : '2mm',
-                borderTop: index === 0 ? undefined : '1px dashed',
-                borderColor: 'grey.500',
-              }}
-            >
-              <Typography sx={{ fontSize: 9, fontWeight: 700, lineHeight: 1.2, textAlign: 'right' }} dir="rtl">
-                {label.storeNameAr}
-              </Typography>
-              <Typography sx={{ fontSize: 7.5, fontWeight: 600, lineHeight: 1.2 }}>{label.storeNameEn}</Typography>
-              {label.contact && (
-                <Typography sx={{ fontSize: 6.5, lineHeight: 1.25, color: 'grey.800' }}>{label.contact}</Typography>
-              )}
+      )}
+      {label.additionalEn && (
+        <Typography sx={{ fontSize: 6.5, lineHeight: 1.3 }}>
+          {label.additionalEn}
+        </Typography>
+      )}
 
-              <Divider sx={{ my: '1mm', borderColor: 'grey.500' }} />
+      <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1, mt: '1mm' }}>
+        <Typography sx={{ fontSize: 7, fontWeight: 600 }}>{label.quantityEn}</Typography>
+        <Typography sx={{ fontSize: 7 }}>{label.fillEn}</Typography>
+      </Stack>
+      <Typography sx={{ fontSize: 8, fontWeight: 700, mt: '0.5mm' }}>{label.refillsEn}</Typography>
+      <Typography sx={{ fontSize: 7, fontWeight: 600, textAlign: 'right' }} dir="rtl">
+        {label.refillsAr}
+      </Typography>
 
-              <Typography sx={{ fontSize: 7.5, lineHeight: 1.25 }}>
-                {label.patientName || tr("Patient")} · {label.patientId}
-              </Typography>
-              <Typography sx={{ fontSize: 6.5, lineHeight: 1.25 }}>
-                {label.prescriptionNo} · {label.sourceEn}
-              </Typography>
+      <Divider sx={{ my: '1mm', borderColor: 'grey.400' }} />
+      <Typography sx={{ fontSize: 6.5, lineHeight: 1.3 }}>
+        {[label.batchNo ? `${tr("Batch ")}${label.batchNo}` : null, label.expiryDate ? `${tr("Exp ")}${label.expiryDate}` : null]
+          .filter(Boolean)
+          .join(' · ')}
+      </Typography>
+      <Typography sx={{ fontSize: 6.5, lineHeight: 1.3 }}>
+        {label.dispensedDate} · {label.prescriberName}
+      </Typography>
+    </Box>
+  ));
 
-              <Typography sx={{ fontSize: 9, fontWeight: 700, lineHeight: 1.2, mt: '1mm' }}>
-                {label.itemNameEn}
-              </Typography>
-              <Typography sx={{ fontSize: 8, fontWeight: 600, lineHeight: 1.25, textAlign: 'right' }} dir="rtl">
-                {label.itemNameAr}
-              </Typography>
+  const printOnlyArea = (
+    <Box
+      id="rx-label-print-area"
+      sx={{
+        display: 'none', // revealed only by `@media print`
+        width: `${LABEL_WIDTH_MM}mm`,
+        p: '2mm',
+        m: 0,
+        bgcolor: '#fff',
+        color: '#000',
+        fontFamily: 'monospace',
+        boxSizing: 'border-box',
+      }}
+    >
+      {renderedLabels}
+    </Box>
+  );
 
-              <Typography
-                sx={{ fontSize: 9, fontWeight: 700, lineHeight: 1.35, mt: '1mm', textAlign: 'right' }}
-                dir="rtl"
-              >
-                {label.directionsAr}
-                {label.durationAr ? ` ${label.durationAr}` : ''}
-              </Typography>
-              <Typography sx={{ fontSize: 8, fontWeight: 600, lineHeight: 1.3 }}>
-                {label.directionsEn}
-                {label.durationEn ? ` ${label.durationEn}` : ''}
-              </Typography>
-
-              {label.additionalAr && (
-                <Typography sx={{ fontSize: 6.5, lineHeight: 1.3, mt: '0.5mm', textAlign: 'right' }} dir="rtl">
-                  {label.additionalAr}
-                </Typography>
-              )}
-              {label.additionalEn && (
-                <Typography sx={{ fontSize: 6.5, lineHeight: 1.3 }}>{label.additionalEn}</Typography>
-              )}
-
-              <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1, mt: '1mm' }}>
-                <Typography sx={{ fontSize: 7, fontWeight: 600 }}>{label.quantityEn}</Typography>
-                <Typography sx={{ fontSize: 7 }}>{label.fillEn}</Typography>
-              </Stack>
-              <Typography sx={{ fontSize: 8, fontWeight: 700, mt: '0.5mm' }}>{label.refillsEn}</Typography>
-              <Typography sx={{ fontSize: 7, fontWeight: 600, textAlign: 'right' }} dir="rtl">
-                {label.refillsAr}
-              </Typography>
-
-              <Divider sx={{ my: '1mm', borderColor: 'grey.400' }} />
-              <Typography sx={{ fontSize: 6.5, lineHeight: 1.3 }}>
-                {[label.batchNo ? `${tr("Batch ")}${label.batchNo}` : null, label.expiryDate ? `${tr("Exp ")}${label.expiryDate}` : null]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Typography>
-              <Typography sx={{ fontSize: 6.5, lineHeight: 1.3 }}>
-                {label.dispensedDate} · {label.prescriberName}
-              </Typography>
-            </Box>
-          ))}
-        </Box>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
-        <Button variant="outlined" startIcon={<PrintIcon />} onClick={handlePrint} sx={{ whiteSpace: 'nowrap' }}>
-          <T>Print label</T>
-        </Button>
-        <Button variant="contained" onClick={onClose} sx={{ flex: 1, minWidth: 120 }}>
-          <T>Done</T>
-        </Button>
-      </DialogActions>
-    </Dialog>
+  return (
+    <>
+      <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+        <style>{`
+          @media print {
+            body > * { display: none !important; }
+            body > #rx-label-print-area { display: block !important; }
+            #rx-label-print-area * { display: revert !important; }
+            #rx-label-print-area {
+              position: absolute;
+              left: 0;
+              top: 0;
+              width: ${LABEL_WIDTH_MM}mm;
+              padding: 2mm;
+              background: #fff;
+              color: #000;
+              margin: 0;
+            }
+            html, body {
+              margin: 0;
+              padding: 0;
+              min-height: 0;
+              height: auto;
+              overflow: hidden;
+            }`}</style>
+        <style ref={pageSizeStyleRef} />
+        <DialogTitle>
+          <T>Prescription label</T>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            {LABEL_WIDTH_MM}<T>mm label ·</T> {labels[0].prescriptionNo} · {labels.length} <T>item(s)</T>
+          </Typography>
+        </DialogTitle>
+        <DialogContent sx={{ px: 2, py: 2, bgcolor: 'grey.100' }}>
+          <Box
+            id="rx-label-preview"
+            ref={printAreaRef}
+            sx={{
+              width: `${LABEL_WIDTH_MM}mm`,
+              mx: 'auto',
+              p: '2mm',
+              bgcolor: '#fff',
+              color: '#000',
+              fontFamily: 'monospace',
+              border: '1px solid',
+              borderColor: 'divider',
+              boxShadow: 1,
+              boxSizing: 'border-box',
+            }}
+          >
+            {renderedLabels}
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+          <Button variant="outlined" startIcon={<PrintIcon />} onClick={handlePrint} sx={{ whiteSpace: 'nowrap' }}>
+            <T>Print label</T>
+          </Button>
+          <Button variant="contained" onClick={onClose} sx={{ flex: 1, minWidth: 120 }}>
+            <T>Done</T>
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {typeof document !== 'undefined' ? createPortal(printOnlyArea, document.body) : null}
+    </>
   );
 }

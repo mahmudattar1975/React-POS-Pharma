@@ -5,12 +5,14 @@ import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import QRCode from 'qrcode';
 import type { SaleHeader, SaleLine, CardNetwork, Payment } from '../../types/sales';
 import { useSettingsStore } from '../../store/settingsStore';
+import { useCustomerStore } from '../../store/customerStore';
 import { groupVatByRate, round2 } from '../../utils/vat';
 import { formatMoney, formatQty } from '../../utils/format';
 import { CONTROLLED_STATUS_LABEL } from '../../utils/controlledSubstances';
 import { PACK_LEVELS, PACK_LEVEL_LABEL, PACK_LEVEL_LABEL_PLURAL } from '../../utils/packUnits';
 import { zatcaStatusLabel } from '../../utils/zatcaInvoice';
 import { hasDosages } from '../../utils/dosages';
+import { openExternalShareUrl, receiptMailtoUrl, receiptWhatsAppUrl } from '../../utils/receiptShare';
 
 import { T, useT } from '../../i18n';
 interface Props {
@@ -114,6 +116,7 @@ export default function ReceiptView({
 }: Props) {
   const tr = useT();
   const settings = useSettingsStore((s) => s.settings);
+  const customers = useCustomerStore((s) => s.customers);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   // On by default when the sale carries directions: the counter wants the invoice and the patient
   // sheet in one action. The switch makes that explicit and lets a pharmacist reprint the invoice
@@ -150,6 +153,24 @@ export default function ReceiptView({
       onOpenDosages(true);
     }
   }
+
+  // F12 print / Ctrl+R reprint. `ReceiptView` owns print-page measurement; Ctrl+R prints the
+  // currently displayed receipt, while ledger reprints remain available from invoice history.
+  useEffect(() => {
+    if (!open || !invoice) return;
+
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
+      const reprint = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r';
+      if (event.key !== 'F12' && !reprint) return;
+      event.preventDefault();
+      event.stopPropagation();
+      handlePrint();
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   if (!invoice) return null;
 
@@ -362,6 +383,33 @@ export default function ReceiptView({
       <DialogActions sx={{ px: 3, pb: 2.5, gap: 1, flexWrap: 'wrap' }}>
         <Button variant="outlined" startIcon={<PrintIcon />} onClick={handlePrint}>
           <T>Print receipt</T>
+        </Button>
+        <Button
+          variant="outlined"
+          onClick={() => {
+            if (!invoice) return;
+            const customer = invoice.customerId
+              ? customers.find((c) => c.id === invoice.customerId)
+              : undefined;
+            openExternalShareUrl(receiptMailtoUrl(invoice, customer?.email ?? '', settings.storeNameEn));
+          }}
+          aria-label={tr('Email receipt - open mail app prefill')}
+        >
+          <T>Email</T>
+        </Button>
+        <Button
+          variant="outlined"
+          color="success"
+          onClick={() => {
+            if (!invoice) return;
+            const customer = invoice.customerId
+              ? customers.find((c) => c.id === invoice.customerId)
+              : undefined;
+            openExternalShareUrl(receiptWhatsAppUrl(invoice, customer?.phone ?? '', settings.storeNameEn));
+          }}
+          aria-label={tr('WhatsApp receipt - open wa.me prefill')}
+        >
+          <T>WhatsApp</T>
         </Button>
         {hasDosages(invoice.lines) && onOpenDosages && (
           <Button variant="outlined" color="secondary" startIcon={<MedicationOutlinedIcon />} onClick={() => onOpenDosages(false)}>

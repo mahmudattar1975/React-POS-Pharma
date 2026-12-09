@@ -16,7 +16,14 @@ export default defineConfig({
         // a loose `includes('react')` above the MUI rule pulled React's runtime into the MUI chunk
         // as well, leaving two React copies and a blank production screen (t is not a function).
         manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined
+          if (!id.includes('node_modules')) {
+            // Keep the small keyboard/scanner helpers in reusable chunks; PriceCheck stays out of
+            // the eager POS shell without changing any chunk-size limits.
+            if (id.endsWith('scannerConfig.ts')) return 'keyboard'
+            if (id.endsWith('priceCheck.ts')) return 'price-check'
+            if (id.endsWith('ReceiptView.tsx')) return 'receipt'
+            return undefined
+          }
           if (id.includes('xlsx')) return 'xlsx'
           if (id.includes('qrcode')) return 'qrcode'
           if (/(^|[\\/])node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react'

@@ -39,6 +39,9 @@ export interface CreatePosPayload {
   customerName?: string;
   payments: CreatePosPaymentPayload[];
   items: CreatePosLinePayload[];
+  // Caller-generated retry key. A retry of THIS checkout must reuse the same key + payload;
+  // the server then returns the already-committed sale instead of creating a second one.
+  idempotencyKey?: string;
 }
 
 export interface PosSaleResult {
@@ -51,8 +54,16 @@ export interface CreatePosReturnLinePayload {
   qty: number;
 }
 
+export type PosReturnRefundMethod = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+// dotnet-pos PosReturnRefundMethod:
+// Cash=1, Other=2, Card=3, Insurance=4, Points=5, Wasfaty=6, StoreCredit=7, OriginalTender=8.
+
 export interface CreatePosReturnPayload {
   originalPosId: number;
   reason?: string;
   items: CreatePosReturnLinePayload[];
+  // Per-method returned reconciliation. PaidFromDrawer independently controls which returns
+  // reduce shift ExpectedCash.
+  refundMethod?: PosReturnRefundMethod;
+  paidFromDrawer?: boolean;
 }

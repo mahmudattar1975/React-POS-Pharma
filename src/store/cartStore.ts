@@ -79,6 +79,9 @@ interface CartState {
   updateQty: (lineId: string, qty: number) => { appliedQty: number; requestedQty: number };
   setLineDiscount: (lineId: string, discount: { type: 'amount' | 'percent'; value: number } | null) => void;
   removeLine: (lineId: string) => void;
+  // Reinstate a held-cart snapshot exactly, preserving line ids, per-line discounts, dosage,
+  // serials, Wasfaty + prescription-adjacent cart fields. Checkout revalidates stock/expiry.
+  restoreCart: (snapshot: { lines: CartLine[]; customer: Customer; wasfatySession: WasfatySession | null }) => void;
   clear: () => void;
 }
 
@@ -551,6 +554,13 @@ export const useCartStore = create<CartState>()((set, get) => ({
         s.customer.tier
       ),
     })),
+
+  restoreCart: (snapshot) =>
+    set({
+      lines: structuredClone(snapshot.lines),
+      customer: structuredClone(snapshot.customer),
+      wasfatySession: snapshot.wasfatySession ? structuredClone(snapshot.wasfatySession) : null,
+    }),
 
   clear: () => set({ lines: [], customer: walkInCustomer(), wasfatySession: null }),
 }));

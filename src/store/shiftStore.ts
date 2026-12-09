@@ -8,6 +8,8 @@ interface ShiftState {
   error: string | null;
   lastClose: ShiftCloseResult | null;
   refresh: () => Promise<void>;
+  paidIn: (amount: number) => Promise<void>;
+  paidOut: (amount: number) => Promise<void>;
   open: (openingFloat: number) => Promise<void>;
   close: (closingAmount: number) => Promise<ShiftCloseResult>;
   clearLastClose: () => void;
@@ -28,6 +30,14 @@ export const useShiftStore = create<ShiftState>()((set) => ({
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err), loading: false });
     }
+  },
+  paidIn: async (amount) => {
+    const shift = await posApi.paidIn(amount);
+    set({ shift });
+  },
+  paidOut: async (amount) => {
+    const shift = await posApi.paidOut(amount);
+    set({ shift });
   },
   open: async (openingFloat) => {
     const shift = await posApi.openShift(openingFloat);
