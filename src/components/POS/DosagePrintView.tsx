@@ -12,6 +12,7 @@
 // Content comes from the SALE's frozen snapshots, so a reprint months later shows exactly what was
 // dispensed even if the DOS library has changed since.
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
 import type { SaleHeader } from '../../types/sales';
@@ -45,8 +46,8 @@ export default function DosagePrintView({ open, invoice, autoPrint = false, onCl
     const styleEl = pageSizeStyleRef.current;
     if (el && styleEl) {
       // The element is already 50mm wide on screen, so this height is real and not an estimate for
-      // a wider preview. +2mm covers sub-pixel rounding on the label pitch.
-      const heightMm = (el.scrollHeight / 96) * 25.4 + 2;
+      // a wider preview. +4mm gives small roll slack (same verified pattern as PrescriptionLabelDialog).
+      const heightMm = (el.scrollHeight / 96) * 25.4 + 4;
       styleEl.textContent = `@page { size: ${LABEL_WIDTH_MM}mm ${heightMm.toFixed(1)}mm; margin: 0; }`;
     }
     window.print();
@@ -67,23 +68,82 @@ export default function DosagePrintView({ open, invoice, autoPrint = false, onCl
 
   if (!invoice) return null;
 
+  const printLabels = (
+    <Box
+      id="dosage-print-area"
+      sx={{
+        display: 'none', // revealed only by `@media print`
+        width: `${LABEL_WIDTH_MM}mm`,
+        p: '2mm',
+        boxSizing: 'border-box',
+        bgcolor: '#fff',
+        color: '#000',
+        fontFamily: 'monospace',
+      }}
+    >
+      {groups.length === 0 && (
+        <Typography sx={{ fontSize: 8, lineHeight: 1.3 }}>
+          <T>No written directions recorded for this invoice.</T>
+        </Typography>
+      )}
+      {groups.map((group, index) => {
+        const label = buildDosageLabel(group.dosage);
+        return (
+          <Box key={group.key} sx={{ mb: index === groups.length - 1 ? 0 : '2mm' }}>
+            <Typography sx={{ fontSize: 9, fontWeight: 700, lineHeight: 1.2 }}>
+              {group.itemNameEn || group.itemNameAr}
+            </Typography>
+            <Typography
+              dir="rtl"
+              sx={{ fontSize: 8, fontWeight: 600, lineHeight: 1.35, mt: '0.8mm', textAlign: 'right' }}
+            >
+              {label.labelAr}
+            </Typography>
+            <Typography sx={{ fontSize: 8, fontWeight: 600, lineHeight: 1.25, mt: '0.4mm' }}>
+              {label.labelEn}
+            </Typography>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+      {/* Print-only area is portaled to body (like PrescriptionLabelDialog) so print hides body children
+          and reveals only the label. This avoids visibility-hidden layout leaving blank roll pages. */}
       <style>{`
         @media print {
-          body * { visibility: hidden; }
-          #dosage-print-area, #dosage-print-area * { visibility: visible; }
-          #dosage-print-area {
+          body > * { display: none !important; }
+          body > #dosage-print-root { display: block !important; }
+          #dosage-print-root, #dosage-print-root * { display: revert !important; }
+          #dosage-print-root {
             position: absolute;
             left: 0;
             top: 0;
             width: ${LABEL_WIDTH_MM}mm;
-            padding: 2mm;
+            margin: 0;
+            padding: 0;
             background: #fff;
             color: #000;
           }
+          #dosage-print-area {
+            width: ${LABEL_WIDTH_MM}mm;
+            padding: 2mm;
+            box-sizing: border-box;
+            background: #fff;
+            color: #000;
+          }
+          html, body {
+            margin: 0;
+            padding: 0;
+            min-height: 0;
+            height: auto;
+            overflow: hidden;
+          }
         }`}</style>
       <style ref={pageSizeStyleRef} />
+      {typeof document !== 'undefined' ? createPortal(<div id="dosage-print-root">{printLabels}</div>, document.body) : null}
       <DialogTitle>
         <T>Directions label</T>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
@@ -93,7 +153,7 @@ export default function DosagePrintView({ open, invoice, autoPrint = false, onCl
       <DialogContent sx={{ px: 2, py: 2, bgcolor: 'grey.100' }}>
         {/* True-size preview: item name + the two direction sentences, nothing else. */}
         <Box
-          id="dosage-print-area"
+          id="dosage-print-preview"
           ref={printAreaRef}
           sx={{
             width: `${LABEL_WIDTH_MM}mm`,
@@ -105,6 +165,7 @@ export default function DosagePrintView({ open, invoice, autoPrint = false, onCl
             border: '1px solid',
             borderColor: 'divider',
             boxShadow: 1,
+            boxSizing: 'border-box',
           }}
         >
           {groups.length === 0 && (

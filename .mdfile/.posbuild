@@ -1394,3 +1394,19 @@ dotnet-pos.Tests dotnet test -c Release   87 passed
 - Build PASS no chunk warning (index 493.84 kB, receipt 262.43 kB). Lint EXIT 0 (pre-existing warnings). Unit 94/944 PASS. E2E 58 PASS (includes receipt-print-test). git diff --check clean before commit.
 
 **Not claimed:** actual printer/hardware output, Arabic/RTL physical print, no blank pages on all receipts/printers, template correctness beyond existing pipeline.
+
+## Phase C Directions label print - print-only portal + measured 50mm
+
+**Scope.** DosagePrintView only. No receipt/prescription template redesign, no sale/cart/customer/stock/payment/ZATCA/Wasfaty/RSD/shift/prescription mutation, no X/Z/labels templates/hardware.
+
+### Implementation
+- Added print-only portal root `#dosage-print-root` in `document.body`; preview remains `#dosage-print-preview` (measured true 50mm width). Print root is hidden on screen, revealed only by `@media print`.
+- Replaced `body * { visibility: hidden }` with display-based hiding: body children hidden, print root block, descendants revert. Added `html, body` print margin/padding/height/overflow reset.
+- `@page` remains measured from preview scrollHeight and height slack changed from +2mm to verified +4mm (same pattern as PrescriptionLabelDialog).
+- AutoPrint chain unchanged (same 250ms after receipt; once per invoice id); print-only area shares `renderedLabels`/groups content.
+
+### Verification
+- New `e2e/dosage-label-print.spec.ts`: real Amoxicillin sale + DOS-000003 selection -> Directions label -> Print label; asserts one `window.print` call, generated `@page { size: 50mm ...mm; margin: 0; }`, one print root + one preview, print area computed display none on screen, no Rx label area, sale localStorage unchanged.
+- Actual PDF diagnostic (temp test removed): `@page { size: 50mm 17.5mm; margin: 0; }` -> **1 page**, **50.12 x 17.61 mm**, content exactly item name + Arabic direction + English direction; no blank page, no duplicate body content.
+- Build PASS no chunk-size warning (`index 495.18 kB`, `receipt 262.43 kB`). Lint EXIT 0 (pre-existing warnings only). Unit 94/944 PASS. E2E **59 passed** (includes `dosage-label-print`).
+- **Not claimed:** actual label printer/hardware, Arabic/RTL physical print, die-cut/margins/scale, no blank pages on all printers. No push.
