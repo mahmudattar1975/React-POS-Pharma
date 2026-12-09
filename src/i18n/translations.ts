@@ -2547,6 +2547,7 @@ export const arTranslations: Record<string, string> = {
   "Last sale": "آخر بيع",
   "No stocked-out items with recent sales.": "لا توجد أصناف نافدة ذات مبيعات حديثة.",
   "Seasonal factor": "العامل الموسمي",
+  "Target cover": "تغطية الهدف",
   "New item — manual estimate": "صنف جديد — تقدير يدوي",
   "items at critical cover need attention today": "أصناف بتغطية حرجة تحتاج متابعة اليوم",
   // Replenishment Phase 5 — external notifications settings.

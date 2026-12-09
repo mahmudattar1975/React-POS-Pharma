@@ -40,6 +40,7 @@ function item(overrides: Partial<ShortageItem> = {}): ShortageItem {
     fsnClass: 'S',
     seasonalFactor: 1,
     isNewItem: false,
+    targetCoverDays: 30,
     ...overrides,
   };
 }

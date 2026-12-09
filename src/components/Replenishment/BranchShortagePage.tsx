@@ -274,6 +274,7 @@ export default function BranchShortagePage() {
         fsnClass: 'N',
         seasonalFactor: 1,
         isNewItem: true,
+        targetCoverDays: 7,
       };
       setManual((prev) => [...prev, manualItem]);
       setLines((prev) => ({
@@ -698,7 +699,7 @@ export default function BranchShortagePage() {
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   ABC {whyItem.abcClass} · FSN {whyItem.fsnClass} · {tr('Seasonal factor')}{' '}
-                  {whyItem.seasonalFactor.toFixed(2)}
+                  {whyItem.seasonalFactor.toFixed(2)} · {tr('Target cover')} {whyItem.targetCoverDays}d
                   {whyItem.isNewItem ? ` · ${tr('New item — manual estimate')}` : ''}
                 </Typography>
               </Stack>

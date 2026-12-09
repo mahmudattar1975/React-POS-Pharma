@@ -52,6 +52,7 @@ export interface ShortageItem {
   fsnClass: 'F' | 'S' | 'N';
   seasonalFactor: number;
   isNewItem: boolean;
+  targetCoverDays: number;
 }
 
 export interface ShortageResponse {

@@ -23,7 +23,7 @@ const SHORTAGE = {
       avgDaily: 10, coverDays: 3.8, targetQty: 330, suggestedQty: 300, packCount: 12,
       inboundQty: 0, openRequest: null, reorderLevel: 0, maxLevel: null,
       severity: 'soon', reasonCode: 'cover_lt_7', abcClass: 'A', fsnClass: 'F',
-      seasonalFactor: 1, isNewItem: false,
+      seasonalFactor: 1, isNewItem: false, targetCoverDays: 30,
     },
   ],
 };

@@ -90,6 +90,8 @@ export interface ShortageItemDto {
   fsnClass: 'F' | 'S' | 'N';
   seasonalFactor: number;
   isNewItem: boolean;
+  /** Cover horizon actually used for this item's target (FSN-differentiated, Phase 7). */
+  targetCoverDays: number;
 }
 
 export interface ShortageResponse {
@@ -188,6 +190,21 @@ export function zForServiceLevel(serviceLevel: number): number {
 }
 
 /**
+ * Movement-differentiated cover (design §16 Q1 / §3.1 #5): fast movers keep the full policy
+ * cover, medium movers cap at 21 days, slow movers at 7 — a flat 30 days for every item
+ * over-stocks slow lines. Unknown movement data (older callers without 90-day history) is
+ * treated as fast so behavior is unchanged until real selling-day data exists.
+ */
+export function effectiveCoverDays(
+  policy: ReplenishmentPolicyValues,
+  fsnClass: 'F' | 'S' | 'N',
+): number {
+  if (fsnClass === 'S') return Math.min(policy.coverDays, 21);
+  if (fsnClass === 'N') return Math.min(policy.coverDays, 7);
+  return policy.coverDays;
+}
+
+/**
  * Pure suggestion math. Returns null for items with no positive net demand in the window (slow or
  * return-heavy), and for items whose sellable stock already covers the target.
  * Slow-mover fallback (§5.1): no sales in the window but sales in 90 days -> average over 90 days.
@@ -216,6 +233,10 @@ export function computeShortageItem(
   const maxLevel = row.maximumStock === null ? null : Math.max(0, num(row.maximumStock));
   const packFactor = Math.max(1, Math.floor(num(row.packSize) || 1));
 
+  const fsnClass: 'F' | 'S' | 'N' =
+    row.daysActive90 === undefined || row.daysActive90 === null ? 'F' : fsnClassFor(row.daysActive90);
+  const coverHorizon = effectiveCoverDays(policy, fsnClass);
+
   let targetQty: number;
   if (policy.safetyMode === 'statistical') {
     // Statistical safety (§3.1 #3): z(service) x sigma(daily demand) x sqrt(lead + 1) on top of
@@ -223,11 +244,11 @@ export function computeShortageItem(
     const sigma = Math.max(0, num(row.sigmaDaily));
     const safetyQty = zForServiceLevel(policy.serviceLevel) * sigma * Math.sqrt(Math.max(0, policy.branchLeadTimeDays) + 1);
     targetQty = Math.min(
-      avgDaily * Math.max(0, policy.coverDays) + safetyQty,
+      avgDaily * coverHorizon + safetyQty,
       avgDaily * Math.max(1, policy.maxCoverDays),
     );
   } else {
-    const targetDays = Math.min(policy.coverDays + policy.safetyDays, policy.maxCoverDays);
+    const targetDays = Math.min(coverHorizon + policy.safetyDays, policy.maxCoverDays);
     targetQty = avgDaily * targetDays;
   }
   if (maxLevel !== null && maxLevel > 0) targetQty = Math.min(targetQty, maxLevel);
@@ -302,9 +323,10 @@ export function computeShortageItem(
     severity,
     reasonCode,
     abcClass: 'C',
-    fsnClass: fsnClassFor(row.daysActive90),
+    fsnClass,
     seasonalFactor,
     isNewItem: row.isNewItem ?? false,
+    targetCoverDays: coverHorizon,
   };
 }
 

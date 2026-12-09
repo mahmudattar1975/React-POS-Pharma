@@ -213,6 +213,23 @@ describe('Phase 4 classification & seasonality', () => {
     expect(byId.get('3')).toBe('C');
   });
 
+  it('differentiates cover by movement: fast 30d, medium 21d, slow 7d (design §16 Q1)', () => {
+    const fast = computeShortageItem(row({ daysActive90: 45 }), DEFAULT_POLICY);
+    expect(fast).toMatchObject({ targetCoverDays: 30, targetQty: 330, suggestedQty: 300, fsnClass: 'F' });
+
+    const medium = computeShortageItem(row({ daysActive90: 10 }), DEFAULT_POLICY);
+    // cover 21 + safety 3 = 24d x 10 = 240 target; 240-38=202 -> 9 packs of 25 = 225
+    expect(medium).toMatchObject({ targetCoverDays: 21, targetQty: 240, suggestedQty: 225, fsnClass: 'S' });
+
+    const slow = computeShortageItem(row({ daysActive90: 2 }), DEFAULT_POLICY);
+    // cover 7 + safety 3 = 10d x 10 = 100 target; 100-38=62 -> 3 packs of 25 = 75
+    expect(slow).toMatchObject({ targetCoverDays: 7, targetQty: 100, suggestedQty: 75, fsnClass: 'N' });
+
+    // No movement data at all (older callers) keeps the full policy cover — backward compatible.
+    const unknown = computeShortageItem(row({ daysActive90: undefined }), DEFAULT_POLICY);
+    expect(unknown).toMatchObject({ targetCoverDays: 30, suggestedQty: 300 });
+  });
+
   it('flags new items (first sale <14 days ago) with the new_item reason', () => {
     const item = computeShortageItem(row({ isNewItem: true, stockQty: 100, expiringQty: 0 }), DEFAULT_POLICY);
     expect(item).toMatchObject({ isNewItem: true, reasonCode: 'new_item' });
