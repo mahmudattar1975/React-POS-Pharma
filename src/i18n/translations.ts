@@ -1580,6 +1580,8 @@ export const arTranslations: Record<string, string> = {
   "Print purchase invoice": "طباعة فاتورة الشراء",
   "Print receipt": "طباعة الإيصال",
   "Print Receipt": "طباعة الإيصال",
+  "Print test": "اختبار الطباعة",
+  "Print test - print current receipt only": "اختبار الطباعة - طباعة الإيصال الحالي فقط",
   "Print return": "طباعة العودة",
   "Printed on every invoice QR code.": "مطبوع على كل فاتورة رمز الاستجابة السريعة.",
   "Printed on prescription labels as the pharmacy contact line.": "مطبوع على ملصقات الوصفات الطبية كخط اتصال بالصيدلية.",

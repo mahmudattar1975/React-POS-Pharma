@@ -137,8 +137,9 @@ export default function ReceiptView({
   // writing it into a SEPARATE <style> tag via a direct DOM write (not React state) avoids both:
   // this has to be synchronous and already in the DOM before window.print() runs in the same
   // click handler, and a setState-triggered re-render isn't guaranteed to flush in time for that.
-  function handlePrint() {
-    if (!invoice) return;
+  // Shared real print pipeline. `Print test`, `Print receipt`, F12 and Ctrl+R use the same measured
+  // `@page` + `window.print()`; only `handlePrint` (not test print) can chain a separate print job.
+  function printReceipt() {
     const el = printAreaRef.current;
     const styleEl = pageSizeStyleRef.current;
     if (el && styleEl) {
@@ -146,12 +147,22 @@ export default function ReceiptView({
       styleEl.textContent = `@page { size: 80mm ${heightMm.toFixed(1)}mm; margin: 0; }`;
     }
     window.print();
+  }
+
+  function handlePrint() {
+    if (!invoice) return;
+    printReceipt();
     // The direction label is a SECOND print job, so it starts only after the receipt's print
     // dialog has been dismissed. Opening it here (rather than mounting it alongside the receipt)
     // also keeps the two print areas - and their @page rules - from ever being visible together.
     if (printDirectionsAfter && hasDosages(invoice.lines) && onOpenDosages) {
       onOpenDosages(true);
     }
+  }
+
+  function handlePrintTest() {
+    if (!invoice) return;
+    printReceipt(); // no `printDirectionsAfter`, `onOpenDosages`, `onOpenPrescriptionLabel`, or other print job
   }
 
   // F12 print / Ctrl+R reprint. `ReceiptView` owns print-page measurement; Ctrl+R prints the
@@ -383,6 +394,14 @@ export default function ReceiptView({
       <DialogActions sx={{ px: 3, pb: 2.5, gap: 1, flexWrap: 'wrap' }}>
         <Button variant="outlined" startIcon={<PrintIcon />} onClick={handlePrint}>
           <T>Print receipt</T>
+        </Button>
+        <Button
+          variant="outlined"
+          startIcon={<PrintIcon />}
+          onClick={handlePrintTest}
+          aria-label={tr('Print test - print current receipt only')}
+        >
+          <T>Print test</T>
         </Button>
         <Button
           variant="outlined"

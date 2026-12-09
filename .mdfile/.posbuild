@@ -1376,3 +1376,21 @@ dotnet-pos.Tests dotnet test -c Release   87 passed
 **Lint.** `npm run lint` EXIT 0; **no `priceCheck` / `PriceCheckDialog` warnings**; pre-existing repo warnings only.
 **Performance.** No SQL/logical reads, no execution plan required; no query changes. No new API calls; no rendering `useMemo` changes; `checkPrice` reads only passed snapshots + currently loaded branch batches; no whole-catalogue loading; no `XLSX`. Pure `checkPrice` **10,000 calls = 230.13 ms wall, ~23.013 µs/call** on local Node microbenchmark; **not a before baseline** because previous `checkPrice` was incomplete + invalid; no invented render speedup. E2E render verified. Bundle **499.49 kB `index` + 4.35 kB `PriceCheckDialog`**; output order read from Vite. Remaining full render baseline belongs Phase C rendering/performance.
 **No commits. No live migration. No print/X-Z/labels/shift printing scope.**
+
+## Phase C Print test - implemented ReceiptView Print test (no chaining / no mutation)
+
+**Scope.** ReceiptView only; existing print pipeline reused. No DosagePrintView, PrescriptionLabelDialog, template redesign, F8 void, X/Z, shift printing, labels, Arabic/RTL hardware, accessibility/perf full pass.
+
+### Implementation
+- src/components/POS/ReceiptView.tsx: extracted printReceipt() (existing measured @page 80mm height + window.print(); same DOM/refs/style-tag measurement).
+- handlePrint() unchanged: calls printReceipt() then existing printDirectionsAfter && hasDosages(...) && onOpenDosages(true) chain only when enabled.
+- handlePrintTest() calls printReceipt() only when invoice exists; no printDirectionsAfter, onOpenDosages, onOpenPrescriptionLabel, DosagePrintView, PrescriptionLabelDialog, or business mutation.
+- UI: Print test button (outlined, PrintIcon, aria-label Print test - print current receipt only). F12/Ctrl+R unchanged (handlePrint).
+- i18n: Print test / aria Arabic translations.
+
+### Verification
+- e2e/receipt-print-test.spec.ts: real sale+ReceiptView; intercepts window.print; clicks Print test; asserts 1 print call, generated @page 80mm measured, rendered receipt HTML unchanged, no #dosage-print-area/#rx-label-print-area, only #receipt-print-area, pharmacy-sales+pharmacy-customer unchanged; printDirectionsAfter checked when present; no chaining.
+- Actual PDF diagnostic (page.pdf, preferCSSPageSize, printBackground) temp test: @page 80mm 162.1mm, 2 pages (80.09x161.88mm). Page 1 receipt content. Page 2 only ZATCA placeholder text overflow - not blank duplicate, not caused by Print test; same pipeline as Print receipt. Not hardware-verified; no template redesign.
+- Build PASS no chunk warning (index 493.84 kB, receipt 262.43 kB). Lint EXIT 0 (pre-existing warnings). Unit 94/944 PASS. E2E 58 PASS (includes receipt-print-test). git diff --check clean before commit.
+
+**Not claimed:** actual printer/hardware output, Arabic/RTL physical print, no blank pages on all receipts/printers, template correctness beyond existing pipeline.

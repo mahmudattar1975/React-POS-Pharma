@@ -66,7 +66,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}::
 .toolbar-search{margin-inline-start:auto;position:relative}
 .toolbar-search .ic{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%);color:#8aa09a}
 .toolbar-search input{border:1px solid var(--line);background:#fbfdfc;border-radius:10px;padding:8px 12px;padding-inline-start:34px;font-size:12px;width:250px}
-.tbl-wrap{overflow-x:auto}table.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:980px}
+.tbl-wrap{overflow-x:auto;contain:paint}table.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:980px}
 .tbl th{font-size:10.5px;font-weight:600;color:#6b817b;text-align:start;padding:9px 11px;background:#fbfdfc;border-bottom:1px solid var(--line);white-space:nowrap}
 .tbl th.num,.tbl td.num{text-align:center}.tbl td{padding:10px 11px;border-bottom:1px solid var(--soft);font-size:12.5px;vertical-align:middle}
 .tbl tr:last-child td{border-bottom:0}.tbl tbody tr:hover{background:#f9fcfb}.tbl tbody tr.sel{background:#f2fbf8}
@@ -197,6 +197,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}::
 <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
 <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M4 6l16 12M20 6L4 18"/><path d="M9 4l3 3 3-3M9 20l3-3 3 3"/></symbol>
 <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3z"/><path d="M14 9h4l3 3v4h-7z"/><circle cx="7" cy="18" r="1.5"/><circle cx="17" cy="18" r="1.5"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></symbol>
 <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V4h10v17"/><path d="M14 9h6v12"/><path d="M8 8h2M8 12h2M8 16h2M17 13h1M17 17h1"/></symbol>
 <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
 <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
@@ -540,7 +541,7 @@ function renderDrawer(){
       ${batchesHtml(item)}
       <div class="sec-title">بيانات مساندة</div>
       <div class="calc-row"><span>آخر استلام</span><b>2026-11-28</b></div>
-      <div class="calc-row"><span>المورد المفضل (HQ فقط)</span><b>${esc(item.vendor)}</b></div>
+      <div class="calc-row"><span>المورد</span><b>يُدار من الفرع الرئيسي</b></div>
       <div class="calc-row"><span>الباركود</span><b class="barcode">${item.bc}</b></div>
     </div>
     <div class="drawer-foot"><button class="btn btn-ghost" data-act="closeDrawer">إلغاء</button><button class="btn btn-primary" data-act="applyDrawer">تطبيق الكمية</button></div>`;
@@ -595,8 +596,8 @@ function renderModal(){
   }else if(type==='po'){
     const groups={};planSelectedItems().forEach(p=>{const q=planQty(p);if(q<=0)return;(groups[p.vendor]??=[]).push({p,q})});
     const vendors=Object.keys(groups);
-    body=vendors.map(v=>{const rows=groups[v],total=rows.reduce((s,r)=>s+r.q*R(r.p).cost,0);return `<div class="po-vendor"><div class="po-vendor-head">${esc(v)}<span>${money(total)}</span></div>${rows.map(r=>`<div class="po-line"><span>${esc(R(r.p).name)}</span><b>${fmt(r.q)} علبة</b><b>${money(r.q*R(r.p).cost)}</b></div>`).join('')}</div>`}).join('');
-    const total=planSelectedItems().reduce((s,p)=>s+planQty(p)*R(p).cost,0);
+    body=vendors.map(v=>{const rows=groups[v],total=rows.reduce((s,r)=>s+r.q*R(r.p.id).cost,0);return `<div class="po-vendor"><div class="po-vendor-head">${esc(v)}<span>${money(total)}</span></div>${rows.map(r=>`<div class="po-line"><span>${esc(R(r.p.id).name)}</span><b>${fmt(r.q)} علبة</b><b>${money(r.q*R(r.p.id).cost)}</b></div>`).join('')}</div>`}).join('');
+    const total=planSelectedItems().reduce((s,p)=>s+planQty(p)*R(p.id).cost,0);
     body+=`<div class="field-row"><label class="field">تاريخ التسليم المتوقع<input type="date" value="2026-12-18"></label><label class="field">ملاحظة للمورد<input value="تأكيد الكميات والأسعار قبل الشحن"></label></div><div class="calc-total"><span>${vendors.length} موردين · ${planSelectedItems().length} أصناف</span><b>${money(total)}</b></div>`;
     foot=`<button class="btn btn-ghost" data-act="closeModal">إلغاء</button><button class="btn btn-primary" data-act="confirmPO">تأكيد وإنشاء ${vendors.length} أوامر شراء</button>`;
   }else if(type==='policy'){
@@ -614,6 +615,7 @@ function submitRequest(){
   const units=sel.reduce((s,i)=>s+(state.qty[i.id]||0),0);
   const no='BR-REQ-'+String(145+state.reqSeq).padStart(6,'0');state.reqSeq++;
   ids.forEach(id=>state.pending[id]=state.qty[id]);
+  state.lastSubmitted=ids;
   state.submittedNo=no;state.selected.clear();
   state.modal={type:'success',data:{no,count:ids.length,units}};
   renderBranch();renderModal();
@@ -716,7 +718,190 @@ function renderHQ(){
   renderHqTabs();
   renderNav();
 }
-/*__JS5__*/
+/* ---------- التنقل ---------- */
+function sidebarOpen(open){$('#sidebar').classList.toggle('open',open)}
+function syncNav(){
+  const navKey=state.view==='branch'?'branch':'hq-'+state.hqTab;
+  $$('.nav-item[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===navKey));
+  const titles={branch:'النواقص والطلب','hq-requests':'طلبات الفروع','hq-plan':'خطة التوريد','hq-alloc':'التوزيع'};
+  $('#crumbCurrent').textContent=titles[navKey]||'التوريد';
+  $('#branchChip').textContent=state.view==='branch'?'الرياض — العليا':'الفرع الرئيسي — الرياض';
+}
+function setView(view){
+  state.view=view;
+  $('#branchView').hidden=view!=='branch';
+  $('#hqView').hidden=view!=='hq';
+  $$('.seg [data-view]').forEach(b=>b.classList.toggle('on',b.dataset.view===view));
+  if(view==='branch')renderBranch();else renderHQ();
+  syncNav();sidebarOpen(false);
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function goNav(key){
+  if(key==='branch'){setView('branch');return}
+  if(key==='policies'){openModal('policy');return}
+  if(key==='reports'){toast('تقارير التوريد: التغطية والالتزام وقيمة التوريد — قيد التطوير');return}
+  if(key.indexOf('hq-')===0){state.hqTab=key.slice(3);setView('hq');return}
+}
+
+/* ---------- أفعال الواجهة ---------- */
+function stepQty(id,dir){
+  const item=byId(id);if(!item)return;
+  const c=compute(item),step=item.carton||1;
+  const cur=Number(state.qty[id]??c.suggested)||0;
+  const next=Math.max(0,cur+dir*step);
+  state.qty[id]=next;
+  if(next>0)state.selected.add(id);else state.selected.delete(id);
+  renderRows();
+}
+function newRequest(){
+  (state.lastSubmitted||[]).forEach(id=>{delete state.pending[id]});
+  state.lastSubmitted=[];state.submittedNo=null;
+  ITEMS.forEach(i=>state.qty[i.id]=compute(i).suggested);
+  state.selected.clear();
+  renderBranch();toast('جاهز لطلب جديد — حُدّثت الاقتراحات بعد إزالة الطلب السابق');
+}
+function approveReq(no){
+  if(!no)return;
+  state.reqStatus[no]='approved';
+  renderHQ();toast('تم اعتماد الطلب '+no+' — أُضيف إلى خطة التوريد');
+}
+function confirmReject(no){
+  if(!no){closeModal();return}
+  state.reqStatus[no]='rejected';
+  closeModal();renderHQ();
+  toast('تم رفض الطلب '+no+' — أُرسل السبب إلى الفرع');
+}
+function confirmPO(){
+  const groups={};planSelectedItems().forEach(p=>{const q=planQty(p);if(q<=0)return;(groups[p.vendor]??=[]).push({p,q})});
+  const vendors=Object.keys(groups);
+  const total=planSelectedItems().reduce((s,p)=>s+planQty(p)*p.cost,0);
+  if(!vendors.length){toast('لا توجد أصناف محددة لإنشاء أوامر شراء');return}
+  state.poCreated=true;
+  closeModal();renderPlan();
+  toast('تم إنشاء '+vendors.length+' أوامر شراء بقيمة '+money(total)+' — بانتظار تأكيد الموردين');
+}
+function savePolicy(){
+  const cover=Number($('#pCover')?.value)||30,safety=Number($('#pSafety')?.value)||3;
+  state.policy={coverDays:cover,safetyDays:safety};
+  closeModal();
+  toast('تم حفظ السياسة: تغطية '+cover+' يوماً ومخزون أمان '+safety+' أيام');
+}
+function exportCsv(){
+  let head,rows,name;
+  if(state.view==='hq'){
+    head=['الصنف','طلب الفروع','مخزون HQ','صافي الحاجة','المقترح','المورد','القيمة'];
+    rows=PLAN.map(p=>{const i=R(p.id),q=planQty(p);return [i.name,p.demand,p.hq,planNet(p),q,p.vendor,q*p.cost]});
+    name='hq-plan';
+  }else{
+    head=['الصنف','الباركود','المخزون','مبيعات 30 يوم','المتوسط اليومي','التغطية','الكمية المقترحة','الحالة'];
+    rows=visibleItems().map(i=>{const c=compute(i);return [i.name,i.bc,i.stock,i.sold30,c.add.toFixed(1),Number.isFinite(c.cover)?c.cover.toFixed(1):'—',c.suggested,SEV[c.sev].t]});
+    name='branch-shortage';
+  }
+  const csv='\uFEFF'+[head,...rows].map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download=name+'-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  toast('تم تصدير '+rows.length+' صنفاً إلى ملف CSV');
+}
+function handleAct(act,id){
+  switch(act){
+    case 'dec':return stepQty(id,-1);
+    case 'inc':return stepQty(id,1);
+    case 'explain':return openDrawer(id);
+    case 'closeDrawer':return closeDrawer();
+    case 'applyDrawer':return applyDrawer();
+    case 'clear':state.selected.clear();renderRows();toast('تم إلغاء تحديد الأصناف');return;
+    case 'draft':return toast('تم حفظ الطلب كمسودة — يمكنك متابعته من طلبات الفروع');
+    case 'review':return openModal('review');
+    case 'submitRequest':return submitRequest();
+    case 'newRequest':return newRequest();
+    case 'closeModal':return closeModal();
+    case 'expandReq':state.expandedReq=state.expandedReq===id?null:id;renderRequests();return;
+    case 'approveReq':return approveReq(id);
+    case 'rejectReq':return openModal('reject',{no:id});
+    case 'confirmReject':return confirmReject(id);
+    case 'createPO':return openModal('po');
+    case 'confirmPO':return confirmPO();
+    case 'savePolicy':return savePolicy();
+    case 'planDeselect':state.planSelected.clear();renderPlan();toast('تم إلغاء تحديد خطة التوريد');return;
+    case 'expandPlan':state.expandedPlan=state.expandedPlan===id?null:id;renderPlan();return;
+    case 'export':return exportCsv();
+    case 'manual':$('#search').focus();toast('ابحث عن الصنف ثم عدّل الكمية المقترحة');return;
+    case 'allocAuto':return toast('أُعيد توزيع الكميات حسب الأولوية ومخزون أمان HQ');
+    case 'allocCreate':return toast('تم إنشاء 3 تحويلات مخزون — بانتظار استلام الدفعات');
+  }
+}
+
+/* ---------- الأحداث ---------- */
+document.addEventListener('click',e=>{
+  const nav=e.target.closest('[data-nav]');
+  if(nav){goNav(nav.dataset.nav);return}
+  const view=e.target.closest('[data-view]');
+  if(view){setView(view.dataset.view);return}
+  const hqtab=e.target.closest('[data-hqtab]');
+  if(hqtab){state.hqTab=hqtab.dataset.hqtab;renderHQ();syncNav();return}
+  const filter=e.target.closest('[data-filter]');
+  if(filter){state.filter=filter.dataset.filter;renderBranch();return}
+  const act=e.target.closest('[data-act]');
+  if(act){handleAct(act.dataset.act,act.dataset.id);return}
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='selectAll'){
+    const list=visibleItems().filter(i=>{const c=compute(i);return c.suggested>0&&!(c.pending>0)});
+    list.forEach(i=>{if(t.checked)state.selected.add(i.id);else state.selected.delete(i.id)});
+    renderRows();return;
+  }
+  if(t.id==='planAll'){
+    PLAN.filter(p=>planQty(p)>0).forEach(p=>{if(t.checked)state.planSelected.add(p.id);else state.planSelected.delete(p.id)});
+    renderPlan();return;
+  }
+  if(t.matches('[data-check]')){
+    const id=t.dataset.check;
+    if(t.checked)state.selected.add(id);else state.selected.delete(id);
+    renderRows();return;
+  }
+  if(t.matches('[data-plancheck]')){
+    const id=t.dataset.plancheck;
+    if(t.checked)state.planSelected.add(id);else state.planSelected.delete(id);
+    renderPlan();return;
+  }
+  if(t.matches('[data-qty]')){
+    const id=t.dataset.qty,v=Math.max(0,Math.round(Number(t.value)||0));
+    state.qty[id]=v;t.value=v;
+    if(v>0)state.selected.add(id);else state.selected.delete(id);
+    renderFooter();return;
+  }
+  if(t.id==='dCover'||t.id==='dSafety'){previewDrawer();return}
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='search'){state.search=e.target.value;renderRows()}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    if(state.modal)closeModal();else if(state.drawer)closeDrawer();
+    sidebarOpen(false);
+  }
+  if((e.key==='Enter'||e.key===' ')&&e.target.closest('.req-head')){
+    e.preventDefault();
+    const no=e.target.closest('.req-head').dataset.id;
+    state.expandedReq=state.expandedReq===no?null:no;renderRequests();
+  }
+});
+$('#scrim').addEventListener('click',()=>{closeModal();closeDrawer()});
+$('#menuBtn').addEventListener('click',()=>sidebarOpen(!$('#sidebar').classList.contains('open')));
+$('#refreshBtn').addEventListener('click',()=>{
+  if(state.view==='branch')renderBranch();else renderHQ();
+  toast('تم تحديث المبيعات والمخزون وطلبات الفروع');
+});
+
+/* ---------- التشغيل ---------- */
+renderBranch();
+renderHQ();
+syncNav();
+
 </script>
 </body>
 </html>
