@@ -329,7 +329,394 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}::
 <div class="toast" id="toast" role="status" aria-live="polite"><svg class="ic"><use href="#i-check"/></svg><span id="toastText"></span></div>
 
 <script>
-/*__JS__*/
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const fmt=(n,d=0)=>new Intl.NumberFormat('en-US',{minimumFractionDigits:0,maximumFractionDigits:d}).format(Number.isFinite(n)?n:0);
+const money=n=>fmt(n,0)+' ر.س';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today='09 ديسمبر 2026';
+
+const ITEMS=[
+ {id:'panadol',name:'بانادول أدفانس 500 مجم',en:'Panadol Advance 500 mg',bc:'6281001001234',pack:'24 قرص',stock:45,expiring:7,sold30:300,sold90:880,ret30:0,reorder:40,max:600,carton:12,cost:9.5,vendor:'المتحدة للأدوية',wk:[38,42,45,40,39,48,48],batches:[['PAD-2703','2027-03-31',30],['PAD-2612','2026-12-28',7],['PAD-2708','2027-08-31',15]]},
+ {id:'augmentin',name:'أوجمنتين 1 جم',en:'Augmentin 1 g',bc:'6281002002345',pack:'14 قرص',stock:8,expiring:0,sold30:84,sold90:240,ret30:0,reorder:20,max:200,carton:6,cost:24,vendor:'المتحدة للأدوية',wk:[10,12,13,11,12,13,13]},
+ {id:'voltaren',name:'فولتارين جل 50 جم',en:'Voltaren Emulgel',bc:'6281003003456',pack:'50 جم',stock:0,expiring:0,sold30:45,sold90:130,ret30:0,reorder:12,max:120,carton:6,cost:12.5,vendor:'المتحدة للأدوية',wk:[5,7,6,6,7,7,7]},
+ {id:'insulin',name:'أنسولين لانتوس',en:'Lantus SoloStar',bc:'6281004004567',pack:'5 أقلام',stock:4,expiring:0,sold30:12,sold90:36,ret30:0,reorder:6,max:60,carton:1,cost:120,vendor:'الشركة السعودية للأدوية',wk:[1,2,1,2,2,2,2],cold:true},
+ {id:'vitd',name:'فيتامين د 50000 وحدة',en:'Vitamin D3 50,000 IU',bc:'6281005005678',pack:'8 كبسولات',stock:15,expiring:0,sold30:30,sold90:80,ret30:0,reorder:12,max:120,carton:6,cost:18,vendor:'المتحدة للأدوية',wk:[4,4,4,4,4,5,5]},
+ {id:'ibuprofen',name:'بروفين شراب للأطفال',en:'Brufen Syrup 100mg/5ml',bc:'6281006006789',pack:'100 مل',stock:3,expiring:0,sold30:20,sold90:55,ret30:0,reorder:8,max:60,carton:1,cost:7.5,vendor:'مستودع النور',wk:[2,3,3,2,3,3,4]},
+ {id:'diapers',name:'حفاضات أطفال مقاس 3',en:'Baby Diapers Size 3',bc:'6281007007890',pack:'44 حفاضة',stock:2,expiring:0,sold30:8,sold90:22,ret30:0,reorder:4,max:40,carton:4,cost:45,vendor:'مستودع النور',wk:[1,1,1,1,1,1,2]},
+ {id:'congestal',name:'كونجستال أقراص',en:'Congestal Tablets',bc:'6281008008901',pack:'20 قرص',stock:35,expiring:0,sold30:90,sold90:260,ret30:0,reorder:30,max:300,carton:6,cost:11,vendor:'المتحدة للأدوية',wk:[12,13,14,12,13,13,13]},
+ {id:'azithro',name:'أزيثرومايسين 500 مجم',en:'Azithromycin 500 mg',bc:'6281009009012',pack:'3 أقراص',stock:22,expiring:0,sold30:18,sold90:50,ret30:0,reorder:20,max:100,carton:6,cost:26,vendor:'المتحدة للأدوية',wk:[2,2,3,2,3,3,3]},
+ {id:'bepanthen',name:'بيبانثين كريم 30 جم',en:'Bepanthen Cream',bc:'6281010000123',pack:'30 جم',stock:10,expiring:0,sold30:0,sold90:0,ret30:0,reorder:5,max:40,carton:1,cost:16,vendor:'مستودع النور',wk:[0,0,0,0,0,0,0]}
+];
+const byId=id=>ITEMS.find(i=>i.id===id);
+const SEV={out:{t:'نفد',c:'red'},critical:{t:'حرج',c:'red'},soon:{t:'≤ 7 أيام',c:'amber'},low:{t:'≤ 30 يوم',c:'amber'},ok:{t:'تغطية كافية',c:'green'},slow:{t:'راكد',c:'slate'}};
+const state={view:'branch',filter:'all',search:'',selected:new Set(),qty:{},pending:{congestal:72},overrides:{},drawer:null,modal:null,hqTab:'requests',expandedReq:null,expandedPlan:null,reqStatus:{},submittedNo:null,reqSeq:0,poCreated:false,planSelected:new Set()};
+
+function compute(item,opts={}){
+  const ov=state.overrides[item.id]||{};
+  const coverDays=opts.coverDays??ov.coverDays??30;
+  const safetyDays=opts.safetyDays??ov.safetyDays??3;
+  const add=item.sold30>0?Math.max(0,(item.sold30-item.ret30)/30):(item.sold90>0?item.sold90/90:0);
+  const sellable=Math.max(0,item.stock-(item.expiring||0));
+  const cover=add>0?sellable/add:Infinity;
+  let target=add*coverDays+add*safetyDays;
+  if(item.max>0)target=Math.min(target,item.max);
+  if(item.reorder>0)target=Math.max(target,item.reorder);
+  const pending=state.pending[item.id]||0;
+  const raw=target-sellable-pending;
+  const suggested=raw>0?Math.ceil(raw/item.carton)*item.carton:0;
+  let sev='ok';
+  if(add===0)sev='slow';else if(sellable<=0)sev='out';else if(cover<=3)sev='critical';else if(cover<7)sev='soon';else if(cover<30)sev='low';
+  return {add,sellable,cover,target,raw,suggested,pending,sev,coverDays,safetyDays};
+}
+const barClass=s=>s==='out'||s==='critical'?'red':s==='soon'?'amber':s==='slow'?'slate':'teal';
+const coverText=c=>Number.isFinite(c)?fmt(c,1):'—';
+
+const REQUESTS=[
+ {no:'BR-REQ-000142',branch:'الرياض — العليا',code:'RIY',age:'منذ ساعتين',priority:'عاجل',status:'submitted',value:5571,lines:[['بانادول أدفانس 500 مجم',288,'علبة',45,3.8],['أوجمنتين 1 جم',90,'علبة',8,2.9],['فولتارين جل 50 جم',54,'علبة',0,0]]},
+ {no:'BR-REQ-000143',branch:'جدة — الروضة',code:'JED',age:'منذ 5 ساعات',priority:'عادي',status:'submitted',sla:true,value:1667,lines:[['بروفين شراب للأطفال',19,'علبة',3,4.5],['فيتامين د 50000 وحدة',18,'علبة',15,15],['أنسولين لانتوس',10,'علبة',4,10]]},
+ {no:'BR-REQ-000144',branch:'الدمام — الشاطئ',code:'DMM',age:'أمس',priority:'عادي',status:'submitted',value:1086,lines:[['حفاضات أطفال مقاس 3',8,'كرتون',2,7.5],['كونجستال أقراص',66,'علبة',35,11.7]]},
+ {no:'BR-REQ-000139',branch:'الرياض — النخيل',code:'RIY2',age:'يومان',priority:'عادي',status:'approved',value:1572,lines:[['بانادول أدفانس 500 مجم',120,'علبة',60,15],['فيتامين د 50000 وحدة',24,'علبة',18,18]]}
+];
+const PLAN=[
+ {id:'panadol',demand:408,hq:240,need:396,onOrder:0,carton:12,cost:9.5,vendor:'المتحدة للأدوية',branches:[['الرياض — العليا',288],['جدة — الروضة',120],['الدمام — الشاطئ',0]]},
+ {id:'augmentin',demand:120,hq:40,need:99,onOrder:0,carton:6,cost:24,vendor:'المتحدة للأدوية',branches:[['الرياض — العليا',90],['جدة — الروضة',30],['الدمام — الشاطئ',0]]},
+ {id:'voltaren',demand:90,hq:0,need:132,onOrder:0,carton:6,cost:12.5,vendor:'المتحدة للأدوية',branches:[['الرياض — العليا',54],['جدة — الروضة',24],['الدمام — الشاطئ',12]]},
+ {id:'insulin',demand:20,hq:8,need:33,onOrder:0,carton:1,cost:120,vendor:'الشركة السعودية للأدوية',branches:[['الرياض — العليا',10],['جدة — الروضة',6],['الدمام — الشاطئ',4]]},
+ {id:'vitd',demand:30,hq:50,need:66,onOrder:0,carton:6,cost:18,vendor:'المتحدة للأدوية',branches:[['الرياض — العليا',18],['جدة — الروضة',12],['الدمام — الشاطئ',0]]},
+ {id:'ibuprofen',demand:19,hq:6,need:22,onOrder:0,carton:1,cost:7.5,vendor:'مستودع النور',branches:[['الرياض — العليا',19],['جدة — الروضة',0],['الدمام — الشاطئ',0]]},
+ {id:'diapers',demand:8,hq:30,need:6,onOrder:0,carton:4,cost:45,vendor:'مستودع النور',branches:[['الرياض — العليا',8],['جدة — الروضة',4],['الدمام — الشاطئ',0]]},
+ {id:'azithro',demand:0,hq:25,need:20,onOrder:0,carton:6,cost:26,vendor:'المتحدة للأدوية',branches:[['الرياض — العليا',0],['جدة — الروضة',0],['الدمام — الشاطئ',0]]}
+];
+const ALLOC=[
+ {id:'panadol',available:240,reserve:60,rows:[['الرياض — العليا',288,160],['جدة — الروضة',120,20],['الدمام — الشاطئ',0,0]]},
+ {id:'augmentin',available:40,reserve:0,rows:[['الرياض — العليا',90,40],['جدة — الروضة',30,0],['الدمام — الشاطئ',0,0]]},
+ {id:'insulin',available:8,reserve:0,rows:[['الرياض — العليا',10,8],['جدة — الروضة',6,0],['الدمام — الشاطئ',4,0]]},
+ {id:'voltaren',available:0,reserve:0,rows:[['الرياض — العليا',54,0],['جدة — الروضة',24,0],['الدمام — الشاطئ',12,0]]}
+];
+const planNet=p=>Math.max(0,p.demand+p.need-p.hq-p.onOrder);
+const planQty=p=>{const n=planNet(p);return n>0?Math.ceil(n/p.carton)*p.carton:0};
+ITEMS.forEach(i=>{state.qty[i.id]=compute(i).suggested});
+['panadol','augmentin','voltaren'].forEach(id=>state.selected.add(id));
+PLAN.filter(p=>planQty(p)>0).forEach(p=>state.planSelected.add(p.id));
+function statusChip(item,c){
+  if(c.pending>0)return '<span class="chip blue">قيد التوريد</span>';
+  const s=SEV[c.sev];return `<span class="chip ${s.c}">${s.t}</span>`;
+}
+function rowHtml(item){
+  const c=compute(item),q=state.qty[item.id]??c.suggested,pending=c.pending>0,canOrder=!pending&&c.suggested>0,sel=state.selected.has(item.id);
+  const cls=[sel?'sel':'',pending?'pending':'',!pending&&(c.sev==='out'||c.sev==='critical')?'row-critical':'',!pending&&c.sev==='soon'?'row-soon':''].filter(Boolean).join(' ');
+  const barW=Number.isFinite(c.cover)?Math.min(100,(c.cover/30)*100):100;
+  const cards=item.carton>1?`${fmt(q/item.carton,0)} كرتون × ${item.carton}`:'عبوة مفردة';
+  const exp=c.expiring>0?`<div class="item-meta" style="color:#b45309">منها ${c.expiring} تنتهي قريباً</div>`:'';
+  return `<tr class="${cls}">
+    <td><input type="checkbox" data-check="${item.id}" ${sel?'checked':''} ${canOrder?'':'disabled'} aria-label="تحديد ${esc(item.name)}"></td>
+    <td><div class="item"><div class="item-ic">${item.en.slice(0,2).toUpperCase()}</div><div><div class="item-name">${esc(item.name)} ${item.cold?'<span class="chip blue">تبريد</span>':''}</div><div class="item-meta"><span class="barcode">${item.bc}</span><span>·</span><span>${item.pack}</span></div></div></div></td>
+    <td class="num"><b>${fmt(item.stock)}</b> <span class="muted" style="font-size:10px">علبة</span>${exp}</td>
+    <td class="num">${fmt(item.sold30)}</td>
+    <td class="num">${fmt(c.add,1)}</td>
+    <td class="num"><div class="cover"><span class="bar ${barClass(c.sev)}"><i style="width:${barW}%"></i></span><b>${coverText(c.cover)}</b></div></td>
+    <td class="num col-hide">${fmt(item.reorder)}</td>
+    <td class="num">${pending?`<span class="chip blue">${fmt(c.pending)} قيد التوريد</span>`:(c.suggested>0?`<div class="stepper"><button data-act="dec" data-id="${item.id}" aria-label="تقليل كمية ${esc(item.name)}"><svg class="ic ic-sm"><use href="#i-minus"/></svg></button><input type="number" data-qty="${item.id}" value="${q}" min="0" step="${item.carton}" aria-label="كمية ${esc(item.name)}"><button data-act="inc" data-id="${item.id}" aria-label="زيادة كمية ${esc(item.name)}"><svg class="ic ic-sm"><use href="#i-plus"/></svg></button><span class="u">علبة</span></div><div class="item-meta" style="justify-content:center">${cards}</div>`:'<span class="muted">—</span>')}</td>
+    <td>${statusChip(item,c)}</td>
+    <td><button class="icon-btn" style="width:29px;height:29px" data-act="explain" data-id="${item.id}" aria-label="شرح حساب كمية ${esc(item.name)}"><svg class="ic ic-sm"><use href="#i-info"/></svg></button></td>
+  </tr>`;
+}
+function visibleItems(){
+  const q=state.search.trim().toLowerCase();
+  let list=ITEMS.filter(item=>{
+    const c=compute(item);
+    if(state.filter==='slow')return c.add===0&&item.stock>0;
+    if(c.add===0)return false;
+    if(state.filter==='critical')return c.sev==='critical'||c.sev==='out';
+    if(state.filter==='week')return c.cover<7;
+    if(state.filter==='month')return c.cover<30;
+    if(state.filter==='out')return c.sellable<=0;
+    return true;
+  });
+  if(q)list=list.filter(i=>(i.name+' '+i.en+' '+i.bc).toLowerCase().includes(q));
+  return list;
+}
+function counts(){
+  const demand=ITEMS.filter(i=>compute(i).add>0);
+  return {
+    all:demand.length,
+    critical:demand.filter(i=>{const c=compute(i);return c.sev==='critical'||c.sev==='out'}).length,
+    week:demand.filter(i=>compute(i).cover<7).length,
+    month:demand.filter(i=>compute(i).cover<30).length,
+    out:demand.filter(i=>compute(i).sellable<=0).length,
+    slow:ITEMS.filter(i=>compute(i).add===0&&i.stock>0).length
+  };
+}
+function renderFilters(){
+  const n=counts(),f=state.filter;
+  const item=(k,label)=>`<button class="chip-filter ${f===k?'on':''}" data-filter="${k}">${label}<span class="count">${n[k]}</span></button>`;
+  $('#branchFilters').innerHTML=item('all','الكل')+item('critical','حرج')+item('week','≤ 7 أيام')+item('month','≤ 30 يوم')+item('out','نفد')+item('slow','راكد');
+}
+function renderKpis(){
+  const n=counts(),pendingItems=ITEMS.filter(i=>(state.pending[i.id]||0)>0),pendingQty=pendingItems.reduce((s,i)=>s+(state.pending[i.id]||0),0);
+  $('#branchKpis').innerHTML=`
+    <div class="kpi"><div class="kpi-ic t-red"><svg class="ic"><use href="#i-alert"/></svg></div><div><div class="kpi-label">حرج</div><div class="kpi-value">${n.critical}</div><div class="kpi-sub">ستنفد قبل وصول الطلب</div></div></div>
+    <div class="kpi"><div class="kpi-ic t-amber"><svg class="ic"><use href="#i-clock"/></svg></div><div><div class="kpi-label">ستنفد خلال 7 أيام</div><div class="kpi-value">${n.week}</div><div class="kpi-sub">تحتاج قراراً هذا الأسبوع</div></div></div>
+    <div class="kpi"><div class="kpi-ic t-slate"><svg class="ic"><use href="#i-box"/></svg></div><div><div class="kpi-label">نفدت بالفعل</div><div class="kpi-value">${n.out}</div><div class="kpi-sub">مخزون صفر مع مبيعات</div></div></div>
+    <div class="kpi"><div class="kpi-ic t-blue"><svg class="ic"><use href="#i-truck"/></svg></div><div><div class="kpi-label">قيد التوريد</div><div class="kpi-value">${pendingItems.length}</div><div class="kpi-sub">${fmt(pendingQty)} وحدة مطلوبة</div></div></div>`;
+}
+function renderBanner(){
+  const crit=ITEMS.filter(i=>{const c=compute(i);return c.add>0&&(c.sev==='critical'||c.sev==='out')});
+  const b=$('#criticalBanner');
+  if(!crit.length){b.style.display='none';return}
+  b.style.display='flex';
+  b.innerHTML=`<svg class="ic"><use href="#i-alert"/></svg><div>أصناف ستنفد قبل وصول الطلب: <b>${crit.map(i=>i.name).join('، ')}</b>. راجع الكميات المقترحة أو أرسل طلباً عاجلاً.</div><button class="btn btn-outline btn-sm" data-filter="critical">عرض الحرِج</button>`;
+}
+function renderRows(){
+  const list=visibleItems();
+  $('#branchRows').innerHTML=list.map(rowHtml).join('');
+  const empty=$('#branchEmpty');
+  if(!list.length){
+    empty.innerHTML=`<div class="empty"><svg class="ic"><use href="#i-search"/></svg><b>لا توجد أصناف مطابقة</b><span>جرّب تغيير الفلتر أو البحث باسم آخر.</span></div>`;
+  }else empty.innerHTML='';
+  const selectable=list.filter(i=>{const c=compute(i);return c.suggested>0&&!(c.pending>0)});
+  const all=selectable.length>0&&selectable.every(i=>state.selected.has(i.id));
+  $('#selectAll').checked=!!all;
+  $('#selectAll').disabled=!selectable.length;
+  renderFooter();
+}
+function selectedItems(){return [...state.selected].filter(id=>(state.qty[id]||0)>0).map(byId).filter(Boolean)}
+function renderFooter(){
+  const sel=selectedItems(),units=sel.reduce((s,i)=>s+(state.qty[i.id]||0),0);
+  const nSuggest=ITEMS.filter(i=>compute(i).suggested>0).length;
+  const bar=$('#branchBar');
+  bar.innerHTML=`<div class="sel-count"><span class="check-dot">✓</span><b>${sel.length}</b> أصناف محددة<span class="sep">·</span><b>${fmt(units)}</b> وحدة طلب<span class="sep">·</span><span class="muted">من ${nSuggest} صنفاً مقترحاً</span></div>
+    <div class="sticky-actions"><button class="btn btn-ghost btn-sm" data-act="clear" ${sel.length?'':'disabled'}>إلغاء التحديد</button><button class="btn btn-outline btn-sm" data-act="draft">حفظ مسودة</button><button class="btn btn-primary" data-act="review" ${sel.length?'':'disabled'}>مراجعة الطلب <svg class="ic ic-sm"><use href="#i-check"/></svg></button></div>`;
+}
+function renderSubmitted(){
+  const el=$('#submittedBanner');
+  el.innerHTML=state.submittedNo?`<div class="banner ok"><svg class="ic"><use href="#i-check"/></svg><div>تم إرسال الطلب <b style="direction:ltr;display:inline-block">${state.submittedNo}</b> إلى الفرع الرئيسي — قيد المراجعة. ستظهر الكميات كـ«قيد التوريد» حتى الاستلام.</div><button class="btn btn-ghost btn-sm" data-act="newRequest">بدء طلب جديد</button></div>`:'';
+}
+function renderNav(){
+  const c=counts();
+  $('#navShortageCount').textContent=ITEMS.filter(i=>compute(i).suggested>0).length;
+  $('#navReqCount').textContent=REQUESTS.filter(r=>(state.reqStatus[r.no]||r.status)==='submitted').length+(state.submittedNo?1:0);
+}
+function renderBranch(){renderSubmitted();renderKpis();renderFilters();renderRows();renderNav()}
+function calcHtml(item,c){
+  const safety=c.safetyDays*c.add;
+  return `<div class="calc-row"><span>صافي مبيعات 30 يوماً</span><b>${fmt(item.sold30-item.ret30)}</b></div>
+    <div class="calc-row"><span>المتوسط اليومي (ADD)</span><b>${fmt(c.add,1)}</b></div>
+    <div class="calc-row"><span>المخزون القابل للبيع</span><b>${fmt(c.sellable)} <small>${item.expiring?`(استُبعد ${item.expiring})`:''}</small></b></div>
+    <div class="calc-row"><span>القادم / قيد التوريد</span><b>${fmt(c.pending)}</b></div>
+    <div class="calc-row"><span>مخزون الأمان (${c.safetyDays} أيام)</span><b>${fmt(safety,1)}</b></div>
+    <div class="calc-row"><span>هدف التغطية (${c.coverDays} يوم)</span><b>${fmt(c.add*c.coverDays,1)}</b></div>
+    <div class="calc-row"><span>الحد الأقصى (Max)</span><b>${item.max?fmt(item.max):'—'}</b></div>`;
+}
+function sparkHtml(item){
+  const max=Math.max(...item.wk,1),days=['س','ح','ن','ث','ر','خ','ج'];
+  return `<div class="spark">${item.wk.map((v,i)=>`<div class="${v===max?'hi':''}" style="height:${Math.max(6,(v/max)*100)}%" title="${v} علبة"></div>`).join('')}</div><div class="spark-labels">${days.map(d=>`<span>${d}</span>`).join('')}</div>`;
+}
+function batchesHtml(item){
+  const rows=item.batches||[[`B-${item.id}-1`,'2027-06-30',Math.ceil(item.stock*.6)],[`B-${item.id}-2`,'2026-12-28',item.expiring||0],[`B-${item.id}-3`,'2027-08-31',Math.max(0,item.stock-Math.ceil(item.stock*.6)-(item.expiring||0))]];
+  return rows.map(([no,exp,qty])=>{const near=exp<'2027-03-09';return `<div class="batch ${near?'near':''}"><span class="batch-no">${no}</span><span>${exp}</span><span class="batch-qty">${fmt(qty)}</span>${near?'<span class="chip amber">قريب الانتهاء</span>':''}</div>`}).join('');
+}
+function renderDrawer(){
+  const item=byId(state.drawer);if(!item)return;
+  const c=compute(item),ov=state.overrides[item.id]||{};
+  const coverOpts=[21,30,45].map(v=>`<option value="${v}" ${(ov.coverDays??30)===v?'selected':''}>${v} يوم</option>`).join('');
+  const safetyOpts=[0,3,5,7].map(v=>`<option value="${v}" ${(ov.safetyDays??3)===v?'selected':''}>${v} أيام</option>`).join('');
+  $('#drawer').innerHTML=`
+    <div class="drawer-head"><div class="item"><div class="item-ic">${item.en.slice(0,2).toUpperCase()}</div><div><h2 id="drawerTitle">${esc(item.name)}</h2><div class="item-meta">${esc(item.en)} · ${item.pack}${item.cold?' · <span class="chip blue">سلسلة تبريد</span>':''}</div></div></div><button class="icon-btn" data-act="closeDrawer" aria-label="إغلاق التفاصيل"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="drawer-body">
+      <div class="chips" style="margin-bottom:12px">${statusChip(item,c)}<span class="chip slate">${fmt(item.sold30)} مبيع / 30 يوم</span></div>
+      <div class="sec-title">لماذا هذه الكمية؟</div>
+      <div class="calc" id="dCalc">${calcHtml(item,c)}</div>
+      <div class="field-row">
+        <label class="field">هدف التغطية<select id="dCover" aria-label="هدف التغطية بالأيام">${coverOpts}</select></label>
+        <label class="field">مخزون الأمان<select id="dSafety" aria-label="أيام مخزون الأمان">${safetyOpts}</select></label>
+      </div>
+      <div class="calc-total" id="dResult"><span>الكمية المقترحة</span><b>${fmt(c.suggested)}</b></div>
+      <div class="item-meta" id="dCartons" style="justify-content:flex-end;margin-top:4px">${item.carton>1?`${fmt(c.suggested/item.carton,0)} كرتون × ${item.carton}`:'عبوة مفردة'}</div>
+      <div class="sec-title">صافي المبيعات — آخر 7 أيام</div>
+      ${sparkHtml(item)}
+      <div class="sec-title">الدفعات الحالية (FEFO)</div>
+      ${batchesHtml(item)}
+      <div class="sec-title">بيانات مساندة</div>
+      <div class="calc-row"><span>آخر استلام</span><b>2026-11-28</b></div>
+      <div class="calc-row"><span>المورد المفضل (HQ فقط)</span><b>${esc(item.vendor)}</b></div>
+      <div class="calc-row"><span>الباركود</span><b class="barcode">${item.bc}</b></div>
+    </div>
+    <div class="drawer-foot"><button class="btn btn-ghost" data-act="closeDrawer">إلغاء</button><button class="btn btn-primary" data-act="applyDrawer">تطبيق الكمية</button></div>`;
+}
+function openDrawer(id){state.drawer=id;renderDrawer();$('#drawer').classList.add('show');refreshScrim();setTimeout(()=>$('#dCover')?.focus(),80)}
+function closeDrawer(){state.drawer=null;$('#drawer').classList.remove('show');refreshScrim()}
+function previewDrawer(){
+  const item=byId(state.drawer);if(!item)return;
+  const coverDays=Number($('#dCover').value),safetyDays=Number($('#dSafety').value);
+  const c=compute(item,{coverDays,safetyDays});
+  $('#dCalc').innerHTML=calcHtml(item,c);
+  $('#dResult').innerHTML=`<span>الكمية المقترحة (${coverDays} يوم)</span><b>${fmt(c.suggested)}</b>`;
+  $('#dCartons').textContent=item.carton>1?`${fmt(c.suggested/item.carton,0)} كرتون × ${item.carton}`:'عبوة مفردة';
+}
+function applyDrawer(){
+  const item=byId(state.drawer);if(!item)return;
+  const coverDays=Number($('#dCover').value),safetyDays=Number($('#dSafety').value);
+  state.overrides[item.id]={coverDays,safetyDays};
+  const c=compute(item,{coverDays,safetyDays});
+  state.qty[item.id]=c.suggested;
+  if(c.suggested>0)state.selected.add(item.id);else state.selected.delete(item.id);
+  closeDrawer();renderBranch();toast(`تم تحديث كمية ${item.name} إلى ${fmt(c.suggested)}`);
+}
+function refreshScrim(){$('#scrim').classList.toggle('show',!!state.drawer||!!state.modal)}
+function toast(msg){$('#toastText').textContent=msg;$('#toast').classList.add('show');clearTimeout(window.__toast);window.__toast=setTimeout(()=>$('#toast').classList.remove('show'),3200)}
+function openModal(type,data){state.modal={type,data};renderModal();$('#modal').classList.add('show');refreshScrim();setTimeout(()=>$('#modal').querySelector('button,select,input,textarea')?.focus(),60)}
+function closeModal(){state.modal=null;$('#modal').classList.remove('show');refreshScrim()}
+function renderModal(){
+  if(!state.modal)return;
+  const {type,data}=state.modal;
+  const head=(title)=>`<div class="modal-head"><h2 id="modalTitle">${title}</h2><button class="icon-btn" data-act="closeModal" aria-label="إغلاق"><svg class="ic"><use href="#i-x"/></svg></button></div>`;
+  let body='',foot='';
+  if(type==='review'){
+    const sel=selectedItems(),units=sel.reduce((s,i)=>s+(state.qty[i.id]||0),0);
+    body=`<div class="review-line" style="font-size:10.5px;color:#7b8f89;font-weight:600"><span>الصنف</span><span>الكمية</span><span>التغطية بعد</span></div>
+      ${sel.map(i=>{const c=compute(i),q=state.qty[i.id]||0,after=c.add>0?(c.sellable+q)/c.add:0;return `<div class="review-line"><span>${esc(i.name)}</span><b>${fmt(q)}</b><span class="muted">${after?fmt(after,1)+' يوم':'—'}</span></div>`}).join('')}
+      <div class="field-row" style="margin-top:14px">
+        <label class="field">تاريخ الحاجة<input type="date" id="neededBy" value="2026-12-14"></label>
+        <label class="field">الأولوية<select id="priority"><option value="normal">عادي</option><option value="urgent">عاجل</option><option value="critical">حرج</option></select></label>
+      </div>
+      <label class="field" style="margin-top:9px">ملاحظة للفرع الرئيسي (اختياري)<textarea id="requestNote" placeholder="مثال: صنف موسمي، يرجى التوريد قبل نهاية الأسبوع…"></textarea></label>
+      <div class="calc-total"><span>${sel.length} أصناف · ${fmt(units)} وحدة طلب</span><span class="muted" style="font-size:10.5px">التكلفة لا تُعرض لفرع الصيدلية</span></div>`;
+    foot=`<button class="btn btn-ghost" data-act="closeModal">إلغاء</button><button class="btn btn-primary" data-act="submitRequest">إرسال الطلب إلى HQ <svg class="ic ic-sm"><use href="#i-check"/></svg></button>`;
+  }else if(type==='success'){
+    body=`<div class="success"><div class="success-ic"><svg class="ic" style="width:30px;height:30px"><use href="#i-check"/></svg></div><h3>تم إرسال الطلب بنجاح</h3><p>استلم الفرع الرئيسي طلبك وسيراجعه خلال يوم عمل واحد.<br>يمكنك متابعة الحالة من عمود «قيد التوريد».</p><div class="req-no-badge">${data.no}</div><div class="item-meta" style="justify-content:center;margin-top:10px">${data.count} أصناف · ${fmt(data.units)} وحدة طلب</div></div>`;
+    foot=`<button class="btn btn-primary" data-act="closeModal">متابعة</button>`;
+  }else if(type==='reject'){
+    body=`<p style="margin:0 0 10px;font-size:12.5px;color:#47605a">رفض الطلب <b class="barcode">${data.no}</b> يتطلب سبباً واضحاً ليصل إلى الفرع.</p>
+      <label class="field">سبب الرفض<select id="rejectReason"><option>نقص في مخزون الفرع الرئيسي</option><option>أولوية أعلى لفرع آخر</option><option>كمية غير مبررة — راجع المبيعات</option><option>صنف قريب الانتهاء</option><option>أخرى</option></select></label>
+      <label class="field" style="margin-top:9px">ملاحظة<textarea id="rejectNote" placeholder="وضّح السبب…"></textarea></label>`;
+    foot=`<button class="btn btn-ghost" data-act="closeModal">إلغاء</button><button class="btn btn-danger" data-act="confirmReject" data-id="${data.no}">تأكيد الرفض</button>`;
+  }else if(type==='po'){
+    const groups={};planSelectedItems().forEach(p=>{const q=planQty(p);if(q<=0)return;(groups[p.vendor]??=[]).push({p,q})});
+    const vendors=Object.keys(groups);
+    body=vendors.map(v=>{const rows=groups[v],total=rows.reduce((s,r)=>s+r.q*R(r.p).cost,0);return `<div class="po-vendor"><div class="po-vendor-head">${esc(v)}<span>${money(total)}</span></div>${rows.map(r=>`<div class="po-line"><span>${esc(R(r.p).name)}</span><b>${fmt(r.q)} علبة</b><b>${money(r.q*R(r.p).cost)}</b></div>`).join('')}</div>`}).join('');
+    const total=planSelectedItems().reduce((s,p)=>s+planQty(p)*R(p).cost,0);
+    body+=`<div class="field-row"><label class="field">تاريخ التسليم المتوقع<input type="date" value="2026-12-18"></label><label class="field">ملاحظة للمورد<input value="تأكيد الكميات والأسعار قبل الشحن"></label></div><div class="calc-total"><span>${vendors.length} موردين · ${planSelectedItems().length} أصناف</span><b>${money(total)}</b></div>`;
+    foot=`<button class="btn btn-ghost" data-act="closeModal">إلغاء</button><button class="btn btn-primary" data-act="confirmPO">تأكيد وإنشاء ${vendors.length} أوامر شراء</button>`;
+  }else if(type==='policy'){
+    body=`<div class="field-row"><label class="field">هدف التغطية (يوم)<input type="number" id="pCover" value="30" min="7" max="90"></label><label class="field">مخزون الأمان (يوم)<input type="number" id="pSafety" value="3" min="0" max="14"></label></div>
+      <div class="field-row"><label class="field">مستوى الخدمة %<input type="number" id="pService" value="95" min="80" max="99"></label><label class="field">مهلة الفرع (يوم)<input type="number" id="pLead" value="3" min="1" max="14"></label></div>
+      <div class="field-row"><label class="field">حد الصلاحية الحرج (يوم)<input type="number" id="pExpiry" value="90" min="15" max="180"></label><label class="field">نطاق التطبيق<select><option>كل الأصناف</option><option>فئة محددة</option><option>فرع محدد</option><option>صنف محدد</option></select></label></div>
+      <p class="muted" style="font-size:11.5px;margin:10px 0 0;line-height:1.8">تُطبّق الأولوية: صنف &gt; فئة &gt; فرع &gt; شركة. يمكن استثناء صنف من الاقتراح الآلي دون حذفه.</p>`;
+    foot=`<button class="btn btn-ghost" data-act="closeModal">إلغاء</button><button class="btn btn-primary" data-act="savePolicy">حفظ السياسة</button>`;
+  }
+  $('#modal').innerHTML=head(type==='review'?'مراجعة طلب التوريد':type==='success'?'تم الإرسال':type==='reject'?'رفض الطلب':type==='po'?'أوامر الشراء المقترحة':'سياسات التوريد')+`<div class="modal-body">${body}</div><div class="modal-foot">${foot}</div>`;
+}
+function submitRequest(){
+  const sel=selectedItems(),ids=sel.map(i=>i.id);
+  if(!ids.length){toast('حدد صنفاً واحداً على الأقل');return}
+  const units=sel.reduce((s,i)=>s+(state.qty[i.id]||0),0);
+  const no='BR-REQ-'+String(145+state.reqSeq).padStart(6,'0');state.reqSeq++;
+  ids.forEach(id=>state.pending[id]=state.qty[id]);
+  state.submittedNo=no;state.selected.clear();
+  state.modal={type:'success',data:{no,count:ids.length,units}};
+  renderBranch();renderModal();
+}
+function planSelectedItems(){return PLAN.filter(p=>state.planSelected.has(p.id))}
+const R=id=>byId(id);
+function requestsData(){
+  const list=REQUESTS.map(r=>({...r,status:state.reqStatus[r.no]||r.status}));
+  if(state.submittedNo){
+    const ids=ITEMS.filter(i=>(state.pending[i.id]||0)>0&&i.id!=='congestal');
+    list.unshift({no:state.submittedNo,branch:'الرياض — العليا',code:'RIY',age:'الآن',priority:'عادي',status:'submitted',value:ids.reduce((s,i)=>s+(state.pending[i.id]||0)*i.cost,0),lines:ids.map(i=>[i.name,state.pending[i.id],'علبة',i.stock,compute(i).cover])});
+  }
+  return list;
+}
+function statusText(s){return s==='submitted'?'بانتظار المراجعة':s==='approved'?'معتمد':s==='rejected'?'مرفوض':s==='received'?'مستلم':'—'}
+function statusCls(s){return s==='submitted'?'amber':s==='approved'?'green':s==='rejected'?'red':'slate'}
+function reqHtml(r){
+  const open=state.expandedReq===r.no,canDecide=r.status==='submitted';
+  return `<div class="req">
+    <div class="req-head" data-act="expandReq" data-id="${r.no}" role="button" tabindex="0" aria-expanded="${open}">
+      <div class="item-ic" style="background:${r.status==='submitted'?'#fff7e6':'#eef7f4'};color:${r.status==='submitted'?'#b45309':'#0f766e'}">${r.code}</div>
+      <div><div class="req-no">${r.no}</div><div class="req-branch">${r.branch}</div><div class="req-meta"><span>${r.lines.length} أصناف</span><span>${money(r.value)}</span><span>${r.age}</span>${r.sla?'<span class="chip red">تجاوز SLA</span>':''}${r.priority==='عاجل'?'<span class="chip amber">عاجل</span>':''}</div></div>
+      <div class="req-actions"><span class="chip ${statusCls(r.status)}">${statusText(r.status)}</span>
+        ${canDecide?`<button class="btn btn-primary btn-sm" data-act="approveReq" data-id="${r.no}">اعتماد</button><button class="btn btn-danger btn-sm" data-act="rejectReq" data-id="${r.no}">رفض</button>`:''}
+        <button class="icon-btn" style="width:30px;height:30px" data-act="expandReq" data-id="${r.no}" aria-label="تفاصيل الطلب ${r.no}"><svg class="ic ic-sm" style="transform:rotate(${open?180:0}deg)"><use href="#i-chev"/></svg></button>
+      </div>
+    </div>
+    ${open?`<div class="req-detail">
+      <div class="req-line" style="font-weight:600;color:#7b8f89;font-size:10.5px"><span>الصنف</span><span>المطلوب</span><span>مخزون HQ</span><span>التغطية</span></div>
+      ${r.lines.map(l=>`<div class="req-line"><span>${esc(l[0])}</span><b>${fmt(l[1])} ${l[2]}</b><span class="muted">${fmt(l[3])}</span><span class="chip ${l[4]<7?'amber':'green'}">${fmt(l[4],1)} يوم</span></div>`).join('')}
+      <div class="item-meta" style="justify-content:flex-end;margin-top:8px">${canDecide?`<button class="btn btn-outline btn-sm" data-act="approveReq" data-id="${r.no}">اعتماد كل الأسطر</button>`:'<span class="chip green">تمت المعالجة</span>'}</div>
+    </div>`:''}
+  </div>`;
+}
+function renderRequests(){
+  const data=requestsData();
+  $('#hqRequests').innerHTML=`<div class="page-head" style="margin-bottom:10px"><div><h2 style="font-size:15px;margin:0">صندوق طلبات الفروع</h2><p class="page-sub" style="margin-top:2px">الطلبات المعلقة تظهر أولاً. الاعتماد الجزئي متاح من داخل تفاصيل الطلب.</p></div></div>${data.map(reqHtml).join('')}`;
+  $('#tabReqCount').textContent=data.filter(r=>r.status==='submitted').length;
+}
+function renderHqKpis(){
+  const pending=requestsData().filter(r=>r.status==='submitted').length;
+  const planItems=PLAN.filter(p=>planQty(p)>0).length;
+  const value=PLAN.reduce((s,p)=>s+planQty(p)*p.cost,0);
+  $('#hqKpis').innerHTML=`
+    <div class="kpi"><div class="kpi-ic t-amber"><svg class="ic"><use href="#i-list"/></svg></div><div><div class="kpi-label">طلبات تحتاج مراجعة</div><div class="kpi-value">${pending}</div><div class="kpi-sub">SLA: يوم عمل واحد</div></div></div>
+    <div class="kpi"><div class="kpi-ic t-teal"><svg class="ic"><use href="#i-cart"/></svg></div><div><div class="kpi-label">أصناف في خطة التوريد</div><div class="kpi-value">${planItems}</div><div class="kpi-sub">من ${PLAN.length} صنفاً مطلوباً</div></div></div>
+    <div class="kpi"><div class="kpi-ic t-blue"><svg class="ic"><use href="#i-doc"/></svg></div><div><div class="kpi-label">قيمة التوريد المقدرة</div><div class="kpi-value">${fmt(value,0)}</div><div class="kpi-sub">ريال · قبل الضريبة</div></div></div>
+    <div class="kpi"><div class="kpi-ic t-green"><svg class="ic"><use href="#i-check"/></svg></div><div><div class="kpi-label">نسبة التلبية (30 يوم)</div><div class="kpi-value">92%</div><div class="kpi-sub">+4 نقاط عن الشهر الماضي</div></div></div>`;
+}
+function renderPlan(){
+  const rows=PLAN.map(p=>{
+    const q=planQty(p),net=planNet(p),item=R(p.id),open=state.expandedPlan===p.id,checked=state.planSelected.has(p.id);
+    return `<tr class="${q>0?'':'pending'}">
+      <td><input type="checkbox" data-plancheck="${p.id}" ${checked?'checked':''} ${q>0?'':'disabled'} aria-label="تضمين ${esc(item.name)}"></td>
+      <td><div class="item"><div class="item-ic">${item.en.slice(0,2).toUpperCase()}</div><div><div class="item-name">${esc(item.name)} ${item.cold?'<span class="chip blue">تبريد</span>':''}</div><div class="item-meta">${item.pack}</div></div></div></td>
+      <td class="num"><b>${fmt(p.demand)}</b><div class="item-meta" style="justify-content:center"><button class="link" data-act="expandPlan" data-id="${p.id}" style="font-size:10px">توزيع الفروع</button></div></td>
+      <td class="num">${fmt(p.hq)}</td>
+      <td class="num"><b>${fmt(net)}</b><div class="item-meta" style="justify-content:center">حاجة HQ ${fmt(p.need)}</div></td>
+      <td class="num">${q>0?`<b style="color:var(--brand)">${fmt(q)}</b><div class="item-meta" style="justify-content:center">${p.carton>1?fmt(q/p.carton,0)+' كرتون':''}</div>`:'<span class="muted">—</span>'}</td>
+      <td><span class="chip teal">${esc(p.vendor)}</span></td>
+      <td class="num">${q>0?money(q*p.cost):'—'}</td>
+      <td>${q>0?'<span class="chip amber">يُطلب</span>':'<span class="chip green">كافٍ</span>'}</td>
+    </tr>${open?`<tr><td></td><td colspan="8"><div class="branch-split">${p.branches.map(b=>`<span class="branch-pill">${b[0]} <b>${fmt(b[1])}</b></span>`).join('')}<span class="branch-pill" style="margin-inline-start:auto">قادم: <b>${fmt(p.onOrder)}</b></span></div></td></tr>`:''}`;
+  }).join('');
+  const groups={};planSelectedItems().forEach(p=>{const q=planQty(p);if(q<=0)return;(groups[p.vendor]??=[]).push({p,q})});
+  const vendors=Object.keys(groups),total=planSelectedItems().reduce((s,p)=>s+planQty(p)*p.cost,0);
+  $('#hqPlan').innerHTML=`<div class="panel"><div class="panel-head"><div><h2 style="font-size:14px;margin:0">خطة التوريد المجمّعة</h2><span class="page-sub" style="font-size:11px">طلب الفروع + حاجة HQ − المخزون − القادم</span></div><div class="chips" style="margin-inline-start:auto"><span class="chip teal">${vendors.length} موردين</span><span class="chip blue">${fmt(total,0)} ر.س</span></div></div>
+    <div class="tbl-wrap plan-tbl"><table class="tbl"><thead><tr><th style="width:34px"><input type="checkbox" id="planAll" aria-label="تحديد كل الأصناف"></th><th>الصنف</th><th class="num">طلب الفروع</th><th class="num">مخزون HQ</th><th class="num">صافي الحاجة</th><th class="num">المقترح</th><th>المورد</th><th class="num">القيمة</th><th>الحالة</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+    <div class="vendors">${vendors.map(v=>{const rs=groups[v],t=rs.reduce((s,r)=>s+r.q*r.p.cost,0);return `<div class="vendor"><div class="vendor-name">${esc(v)}</div><div class="vendor-meta">${rs.length} أصناف · ${rs.map(r=>fmt(r.q)).join(' + ')}</div><div class="vendor-total">${money(t)}</div></div>`}).join('')}</div>
+    <div class="sticky-bar"><div class="sel-count"><span class="check-dot">✓</span><b>${planSelectedItems().filter(p=>planQty(p)>0).length}</b> أصناف محددة<span class="sep">·</span><b>${fmt(total,0)}</b> ر.س</div><div class="sticky-actions"><button class="btn btn-ghost btn-sm" data-act="planDeselect">إلغاء التحديد</button><button class="btn btn-primary" data-act="createPO" ${vendors.length?'':'disabled'}>إنشاء أوامر شراء (${vendors.length}) <svg class="ic ic-sm"><use href="#i-cart"/></svg></button></div></div>`;
+  const all=PLAN.filter(p=>planQty(p)>0).every(p=>state.planSelected.has(p.id));
+  const pa=$('#planAll');if(pa)pa.checked=all;
+}
+function renderAlloc(){
+  const rows=ALLOC.map(a=>{
+    const item=R(a.id),allocated=a.rows.reduce((s,r)=>s+r[2],0),remaining=a.available-allocated,demand=a.rows.reduce((s,r)=>s+r[1],0),short=Math.max(0,demand-allocated);
+    return `<tr><td><div class="item"><div class="item-ic">${item.en.slice(0,2).toUpperCase()}</div><div><div class="item-name">${esc(item.name)}</div><div class="item-meta">${item.pack}</div></div></div></td>
+      <td class="num">${fmt(a.available)}</td><td class="num">${fmt(a.reserve)}</td>
+      ${a.rows.map(r=>`<td class="num"><b>${fmt(r[2])}</b><div class="item-meta" style="justify-content:center">من ${fmt(r[1])}</div></td>`).join('')}
+      <td class="num">${remaining>0?`<span class="chip teal">${fmt(remaining)}</span>`:'<span class="muted">0</span>'}</td>
+      <td>${short>0?`<span class="chip amber">عجز ${fmt(short)}</span>`:'<span class="chip green">مكتمل</span>'}</td></tr>`;
+  }).join('');
+  $('#hqAlloc').innerHTML=`<div class="panel"><div class="panel-head"><div><h2 style="font-size:14px;margin:0">معاينة التوزيع على الفروع</h2><span class="page-sub" style="font-size:11px">الأولوية للحرِج، ثم توزيع نسبي، مع الاحتفاظ بمخزون أمان HQ</span></div><div class="chips" style="margin-inline-start:auto"><span class="chip blue">FEFO</span><span class="chip teal">3 تحويلات مقترحة</span></div></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>الصنف</th><th class="num">المتاح HQ</th><th class="num">احتياطي</th><th class="num">الرياض — العليا</th><th class="num">جدة — الروضة</th><th class="num">الدمام — الشاطئ</th><th class="num">المتبقي</th><th>الحالة</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+    <div class="sticky-bar"><div class="sel-count"><span class="check-dot">✓</span><b>3</b> تحويلات مقترحة<span class="sep">·</span><span class="muted">تُخصم الدفعات الأقرب انتهاءً أولاً</span></div><div class="sticky-actions"><button class="btn btn-outline btn-sm" data-act="allocAuto">إعادة التوزيع الآلي</button><button class="btn btn-primary" data-act="allocCreate">إنشاء تحويلات المخزون <svg class="ic ic-sm"><use href="#i-truck"/></svg></button></div></div>`;
+}
+function renderHqTabs(){
+  $$('#hqTabs button').forEach(b=>b.classList.toggle('on',b.dataset.hqtab===state.hqTab));
+  const pending=requestsData().filter(r=>r.status==='submitted').length;
+  const c=$('#tabReqCount');if(c)c.textContent=pending;
+  $('#hqRequests').hidden=state.hqTab!=='requests';
+  $('#hqPlan').hidden=state.hqTab!=='plan';
+  $('#hqAlloc').hidden=state.hqTab!=='alloc';
+}
+function renderHQ(){
+  renderHqKpis();
+  if(state.hqTab==='requests')renderRequests();
+  if(state.hqTab==='plan')renderPlan();
+  if(state.hqTab==='alloc')renderAlloc();
+  renderHqTabs();
+  renderNav();
+}
+/*__JS5__*/
 </script>
 </body>
 </html>
