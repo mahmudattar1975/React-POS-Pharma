@@ -1318,7 +1318,7 @@ dotnet-pos.Tests dotnet test -c Release   87 passed
 - Final `npm test` reported **94 passed / 944 tests**, matching checkpoint; full **57 E2E** + targeted **6** + actual PDF + build + lint.
 - `NU1902` / `NU1903` `System.Security.Cryptography.Pkcs 9.0.4` advisory warnings in `dotnet-pos` restore; tests pass; **not fixed in this print slice.**
 - Node `ExperimentalWarning localStorage...`, Playwright output, pre-existing `lint` warnings; no print test failures.
-- **No actual hardware verification; no commits yet.**
+- **No actual hardware verification.** Commits created after full verification; no push.
 
 ## Phase C Price check — implemented no-add `PriceCheck`
 
