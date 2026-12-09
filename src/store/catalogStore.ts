@@ -5,7 +5,7 @@ import type { Item, Batch, Offer, ControlledStatus, PackLevel, PackConfig } from
 import { seedUnits } from '../utils/seedData';
 import { findUnitByText } from '../utils/units';
 import type { ErpItem, ErpBatch } from '../api/erpApi';
-import { computeCostPrice } from '../utils/pricing';
+import { computeCostPrice, averageBatchCost } from '../utils/pricing';
 import { tabletsPerBox, tabletsPerUnit } from '../utils/packUnits';
 import { assertItemIdentityUnique, itemCodes, itemNumberOf, nextItemNumber } from '../utils/itemMaster';
 import { isCosmeticItem } from '../utils/itemCategories';
@@ -320,12 +320,26 @@ export const useCatalogStore = create<CatalogState>()(
         set((s) => {
           const receivingLog = [...s.receivingLog, event];
           if (existing) {
-            // Topping up the same batch number - same lot, same purchase, so its pricing is left
-            // as originally recorded rather than overwritten by whatever's in the form right now.
-            // The receiving event above still records this specific delivery, even though the
-            // batch row itself doesn't show a separate line for it.
+            // Topping up the same lot at a new purchase price reprices the batch by quantity-
+            // weighted average: cost always follows purchasing (the delivery being received now),
+            // while units already sold keep the cost frozen on their sale lines. The receiving
+            // event above still records this delivery's own price.
+            const totalQty = existing.qtyOnHand + baseQty;
+            const weighted = (oldValue: number, newValue: number) =>
+              totalQty > 0 ? (existing.qtyOnHand * oldValue + baseQty * newValue) / totalQty : newValue;
+            const round3 = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
             return {
-              batches: s.batches.map((b) => (b.id === existing.id ? { ...b, qtyOnHand: b.qtyOnHand + baseQty } : b)),
+              batches: s.batches.map((b) =>
+                b.id === existing.id
+                  ? {
+                      ...b,
+                      qtyOnHand: totalQty,
+                      purchasePrice: round3(weighted(b.purchasePrice, basePurchasePrice)),
+                      purchaseDiscountPercent: weighted(b.purchaseDiscountPercent, purchaseDiscountPercent),
+                      costPrice: round3(weighted(b.costPrice, costPrice)),
+                    }
+                  : b,
+              ),
               receivingLog,
             };
           }
@@ -343,6 +357,19 @@ export const useCatalogStore = create<CatalogState>()(
           };
           return { batches: [...s.batches, newBatch], receivingLog };
         });
+
+        // The item card carries the weighted AVERAGE cost across this branch's batches on hand —
+        // each batch keeps its own purchase invoice's actual cost (that is what a sale snapshots),
+        // while the card is refreshed by every purchase. The server mirror recomputes the
+        // company-wide average and the next catalogue sync adopts it.
+        const cardAverage = averageBatchCost(
+          get().batches.filter((b) => b.itemId === itemId && belongsToBranch(b, currentBranchId())),
+        );
+        if (cardAverage !== undefined) {
+          set((s) => ({
+            items: s.items.map((i) => (i.id === itemId ? { ...i, costPrice: cardAverage } : i)),
+          }));
+        }
 
         // Best-effort backup, same "never block the action, queue on failure" pattern as
         // salesStore.ts - without this, the SQL mirror's batches table only ever moved on a sale,
@@ -429,6 +456,19 @@ export const useCatalogStore = create<CatalogState>()(
             ),
           };
         });
+
+        // Removing those deliveries changes the on-hand mix — refresh each affected item card's
+        // weighted average cost to match (same rule as receiving).
+        for (const affectedItemId of new Set([...received.values()].map((r) => r.itemId))) {
+          const cardAverage = averageBatchCost(
+            get().batches.filter((b) => b.itemId === affectedItemId && belongsToBranch(b, branchId)),
+          );
+          if (cardAverage !== undefined) {
+            set((s) => ({
+              items: s.items.map((i) => (i.id === affectedItemId ? { ...i, costPrice: cardAverage } : i)),
+            }));
+          }
+        }
 
         // Best-effort SQL mirror, same "never block the action" pattern as the receiving backup.
         for (const { itemId, batchNo, qty } of received.values()) {

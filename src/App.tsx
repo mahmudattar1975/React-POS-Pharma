@@ -36,6 +36,8 @@ const InsightsHubPage = lazy(() => import('./components/Insights/InsightsHubPage
 const WasfatyClaimsPage = lazy(() => import('./components/Reports/WasfatyClaimsPage'));
 const SettingsPage = lazy(() => import('./components/Settings/SettingsPage'));
 const IncentiveReportPage = lazy(() => import('./components/Incentives/IncentiveReportPage'));
+const BranchShortagePage = lazy(() => import('./components/Replenishment/BranchShortagePage'));
+const HqReplenishmentPage = lazy(() => import('./components/Replenishment/HqReplenishmentPage'));
 const ZatcaSetupPage = lazy(() => import('./components/Zatca/ZatcaSetupPage'));
 
 export default function App() {
@@ -235,6 +237,8 @@ export default function App() {
                 <Route path="/offers" element={<OffersPage />} />
                 <Route path="/receiving" element={<PurchasingHubPage />} />
                 <Route path="/head-office-receiving" element={<PurchasingHubPage />} />
+                <Route path="/replenishment" element={<BranchShortagePage />} />
+                <Route path="/hq-replenishment" element={<HqReplenishmentPage />} />
                 <Route path="/returns" element={<SalesHubPage />} />
                 <Route path="/sales-invoices" element={<SalesHubPage />} />
                 <Route path="/rsd-reporting" element={<SalesHubPage />} />

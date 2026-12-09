@@ -5,6 +5,23 @@ import type { CartLine } from '../types/cart';
 import { lineVat, lineTotalInclVat, round2, round3, groupVatByRate, type VatBucket } from './vat';
 import { PACK_LEVEL_LABEL, priceForLevel, sellableQty, tabletsPerBox, tabletsPerUnit, toBaseQty } from './packUnits';
 
+/**
+ * The item card's average cost: quantity-weighted across the item's batches still on hand. Each
+ * batch keeps its ACTUAL cost from its own purchase invoice (that is what a sale of that batch
+ * snapshots); the card/master shows this moving average instead, refreshed on every purchase.
+ * Returns undefined when nothing is on hand (the previous average stands).
+ */
+export function averageBatchCost(batches: readonly Batch[]): number | undefined {
+  let totalQty = 0;
+  let totalValue = 0;
+  for (const batch of batches) {
+    if (batch.qtyOnHand <= 0) continue;
+    totalQty += batch.qtyOnHand;
+    totalValue += batch.qtyOnHand * batch.costPrice;
+  }
+  return totalQty > 0 ? round3(totalValue / totalQty) : undefined;
+}
+
 // Phase 3 scope: an offer without branchId is chain-wide; one with branchId applies only on
 // that branch. Without a branch context (legacy callers/tests) branch-scoped offers stay off,
 // so an unconfigured caller can never accidentally apply another branch's promotion.
@@ -184,6 +201,8 @@ export function priceCartLine(
     vatAmount: lineVat(netExclVat, item.vatRate),
     totalInclVat: lineTotalInclVat(netExclVat, item.vatRate),
     qtyAvailable: resolveAvailableQty(item, batch, level),
+    // Purchase cost of THIS batch (from its purchase invoice at receiving), per base unit.
+    unitCostPrice: batch.costPrice ?? 0,
     packLevel: level,
     // Stock is kept in tablets for packed items; the line itself stays in selling units so the
     // receipt and the ZATCA line read "2 boxes", not "24 tablets".

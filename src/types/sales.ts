@@ -55,6 +55,12 @@ export interface SaleLine {
   vatAmount: number;
   totalInclVat: number;
   returnedQty: number; // running total already returned against this line
+  // Purchase-cost snapshot frozen at checkout from the sold batch (Batch.costPrice per base unit,
+  // totalCost = baseQty x unitCostPrice). Cost always follows purchasing: the batch cost came from
+  // its purchase invoice at receiving, and this snapshot keeps the issued invoice's margin stable
+  // even when a later delivery reprices that batch. Optional for pre-snapshot invoices.
+  unitCostPrice?: number;
+  totalCost?: number;
   controlledStatus?: ControlledStatus; // snapshot of Item.controlledStatus at sale time, for the receipt/audit record
   // Snapshot of Item.requiresBatchTracking at sale time. RSD reports drugs only, and the item
   // master's "Batch / expiry tracking" switch is this app's marker for a drug; supplies and other

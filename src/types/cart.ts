@@ -26,6 +26,10 @@ export interface CartLine {
   vatAmount: number;
   totalInclVat: number;
   qtyAvailable: number; // batch's qtyOnHand at the moment the line was added, for a max-qty guard
+  // The sold batch's purchase cost per BASE unit (Batch.costPrice, itself written from the purchase
+  // invoice at receiving), frozen when the line is priced. Checkout copies it onto the sale line so
+  // an issued invoice keeps its cost history even if the batch is later repriced by a new delivery.
+  unitCostPrice?: number;
   // Physical units captured from their GS1 DataMatrix while this line was being scanned. Each
   // entry is one pack the pharmacy is about to sell, kept so RSD's Pharmacy Sale can report the
   // unit later (see types/serial.ts). Undefined for ordinary barcode scans and loose units.

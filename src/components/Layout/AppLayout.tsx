@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Avatar, Chip, Button, IconButton, Tooltip } from '@mui/material';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
@@ -7,6 +7,7 @@ import Inventory2Icon from '@mui/icons-material/Inventory2';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
+import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import InsightsIcon from '@mui/icons-material/Insights';
 import SettingsIcon from '@mui/icons-material/Settings';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -21,10 +22,18 @@ import { formatMoney } from '../../utils/format';
 // Each module gets its own icon color so the sidebar reads as a colorful, scannable icon set
 // rather than uniform gray glyphs - blue (the selected/brand color) is reserved for the active
 // row's background and text, not tied to any one icon.
-const NAV = [
+const NAV: Array<{
+  to: string;
+  label: string;
+  icon: ReactNode;
+  color: string;
+  adminOnly?: boolean;
+}> = [
   { to: '/', label: 'Point of Sale', icon: <PointOfSaleIcon fontSize="small" />, color: '#1565c0' },
   { to: '/inventory', label: 'Inventory & Expiry', icon: <Inventory2Icon fontSize="small" />, color: '#2e7d32' },
   { to: '/purchases', label: 'Purchasing & Receiving', icon: <ReceiptLongIcon fontSize="small" />, color: '#5d4037' },
+  { to: '/replenishment', label: 'Replenishment', icon: <LocalShippingIcon fontSize="small" />, color: '#00838f' },
+  { to: '/hq-replenishment', label: 'HQ Replenishment', icon: <LocalShippingIcon fontSize="small" />, color: '#6a1b9a', adminOnly: true },
   { to: '/offers', label: 'Offers & Promotions', icon: <LocalOfferIcon fontSize="small" />, color: '#e65100' },
   { to: '/cost-centers', label: 'Cost Centers & Expenses', icon: <AccountTreeIcon fontSize="small" />, color: '#4527a0' },
   { to: '/dashboard', label: 'Dashboard & Reports', icon: <InsightsIcon fontSize="small" />, color: '#00695c' },
@@ -36,7 +45,7 @@ const NAV = [
 const HUB_PATHS: Record<string, string[]> = {
   '/': ['/', '/returns', '/sales-invoices', '/prescriptions', '/controlled-register', '/rsd-reporting', '/incentives'],
   '/inventory': ['/inventory', '/items', '/manufacturers', '/dosages', '/wasfaty-mapping'],
-  '/purchases': ['/purchases', '/purchase-returns', '/vendors', '/receiving', '/head-office-receiving'],
+  '/purchases': ['/purchases', '/purchase-returns', '/vendors', '/receiving', '/head-office-receiving', '/replenishment', '/hq-replenishment'],
   '/cost-centers': ['/cost-centers', '/category-map', '/expenses'],
   '/dashboard': ['/dashboard', '/reports', '/incentive-report'],
   // The guided ZATCA setup screen is still configuration, so the Settings row stays highlighted.
@@ -115,7 +124,7 @@ export default function AppLayout() {
         </Box>
         <Divider />
         <List sx={{ px: 1, py: 1 }}>
-          {NAV.map((n) => (
+          {NAV.filter((n) => !n.adminOnly || session?.isAdmin === true).map((n) => (
             <ListItem key={n.to} disablePadding sx={{ mb: 0.5 }}>
               <ListItemButton
                 component={NavLink}

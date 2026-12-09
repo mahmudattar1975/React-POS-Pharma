@@ -747,6 +747,11 @@ export default function POSPage() {
       vatAmount: l.vatAmount,
       totalInclVat: l.totalInclVat,
       returnedQty: 0,
+      // Frozen purchase cost from the sold batch (per base unit; total over the base qty actually
+      // deducted), so the issued invoice reports its cost from the purchase invoice that stocked
+      // this batch — never from today's item-master default.
+      unitCostPrice: l.unitCostPrice ?? 0,
+      totalCost: Math.round(((l.baseQty ?? l.qty) * (l.unitCostPrice ?? 0) + Number.EPSILON) * 1000) / 1000,
       controlledStatus: itemById(l.itemId)?.controlledStatus,
       // RSD reports drugs only. The item master's "Batch / expiry tracking" switch marks a drug;
       // supplies and non-dated goods keep it off and are skipped by the RSD enqueue.

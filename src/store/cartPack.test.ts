@@ -159,4 +159,45 @@ describe('receiving a packed delivery', () => {
     });
     expect(catalog.getState().batches[0].qtyOnHand).toBe(10);
   });
+
+  it('reprices a topped-up batch by quantity-weighted average purchase cost', () => {
+    const plain: Item = { ...packedItem, id: 'itm-plain', barcode: '629000000999', pack: undefined };
+    catalog.setState({ items: [plain], batches: [], offers: [], receivingLog: [] });
+    const receive = (qty: number, purchasePrice: number) =>
+      catalog.getState().receiveStock({
+        itemId: 'itm-plain',
+        batchNo: 'W1',
+        expiryDate: '2027-01-01',
+        qty,
+        purchasePrice,
+        purchaseDiscountPercent: 0,
+        source: 'vendor',
+      });
+    receive(10, 10);
+    expect(catalog.getState().batches[0].costPrice).toBe(10);
+    receive(30, 20);
+    const batch = catalog.getState().batches[0];
+    expect(batch.qtyOnHand).toBe(40);
+    // (10*10 + 30*20) / 40 = 17.5 — cost always follows the latest purchasing, weighted.
+    expect(batch.costPrice).toBe(17.5);
+    expect(batch.purchasePrice).toBe(17.5);
+  });
+
+  it('keeps per-batch actual costs but refreshes the item card to the weighted average', () => {
+    const plain: Item = { ...packedItem, id: 'itm-plain', barcode: '629000000999', pack: undefined };
+    catalog.setState({ items: [plain], batches: [], offers: [], receivingLog: [] });
+    const receive = (batchNo: string, purchasePrice: number) =>
+      catalog.getState().receiveStock({
+        itemId: 'itm-plain', batchNo, expiryDate: '2027-01-01', qty: 10,
+        purchasePrice, purchaseDiscountPercent: 0, source: 'vendor',
+      });
+    receive('A1', 10);
+    receive('B2', 20);
+    const batches = catalog.getState().batches;
+    // Actual per-batch/per-invoice costs stay distinct — a sale of B2 snapshots 20, not 15.
+    expect(batches.find((b) => b.batchNo === 'A1')!.costPrice).toBe(10);
+    expect(batches.find((b) => b.batchNo === 'B2')!.costPrice).toBe(20);
+    // The item CARD (master) shows the average: (10*10 + 10*20) / 20 = 15.
+    expect(catalog.getState().items[0].costPrice).toBe(15);
+  });
 });

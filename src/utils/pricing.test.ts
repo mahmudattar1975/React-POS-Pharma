@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Batch, Item, Offer } from '../types/catalog';
-import { activeOfferFor, allocateBogoFreeUnits, computeCartTotals, computeCostPrice, priceCartLine, resolveSalePrice } from './pricing';
+import { activeOfferFor, allocateBogoFreeUnits, averageBatchCost, computeCartTotals, computeCostPrice, priceCartLine, resolveSalePrice } from './pricing';
 
 const today = new Date().toISOString().slice(0, 10); // same window source priceCartLine uses
 const isoOffset = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -103,6 +103,18 @@ describe('computeCostPrice', () => {
   });
 });
 
+describe('averageBatchCost (item card average)', () => {
+  it('weights each batch by quantity on hand and ignores empty batches', () => {
+    expect(averageBatchCost([batch({ qtyOnHand: 10, costPrice: 10 }), batch({ qtyOnHand: 30, costPrice: 20 })])).toBe(17.5);
+    expect(averageBatchCost([batch({ qtyOnHand: 0, costPrice: 99 }), batch({ qtyOnHand: 5, costPrice: 10 })])).toBe(10);
+  });
+
+  it('is undefined when nothing is on hand (previous average stands)', () => {
+    expect(averageBatchCost([])).toBeUndefined();
+    expect(averageBatchCost([batch({ qtyOnHand: 0 })])).toBeUndefined();
+  });
+});
+
 describe('priceCartLine - base pricing', () => {
   it('charges gross = qty * unitPrice, no discounts, zero-rated', () => {
     const l = priceCartLine(item(), batch(), 3, [], 'normal');
@@ -117,6 +129,13 @@ describe('priceCartLine - base pricing', () => {
       vatAmount: 0,
       totalInclVat: 30,
     });
+  });
+
+  it('freezes the sold batch purchase cost onto the cart line', () => {
+    // Batch costPrice comes from the purchase invoice at receiving; the cart line snapshots it so
+    // checkout can freeze it on the sale line (margin history follows purchasing, per batch).
+    expect(priceCartLine(item(), batch(), 3, [], 'normal').unitCostPrice).toBe(8);
+    expect(priceCartLine(item(), batch({ costPrice: 12.5 }), 3, [], 'normal').unitCostPrice).toBe(12.5);
   });
 
   it('adds per-line VAT on the net amount for a standard-rated item', () => {
