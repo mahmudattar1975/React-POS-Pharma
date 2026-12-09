@@ -151,18 +151,20 @@ deliveryRouter.put('/settings', requireAdmin, async (req, res) => {
             [feeMode] = ${input.feeMode}, [baseFee] = ${input.baseFee}, [perKmRate] = ${input.perKmRate},
             [maxFee] = ${input.maxFee}, [freeAboveAmount] = ${input.freeAboveAmount},
             [codEnabled] = ${input.codEnabled}, [prepaidEnabled] = ${input.prepaidEnabled},
-            [updatedAt] = SYSDATETIME()
+            [UpdatedBy] = ${actorName(req)}, [updatedAt] = SYSDATETIME()
           WHERE [companyId] = ${tenant.companyId} AND [branchId] = ${tenant.branchId}
         `);
       } else {
         await tx.$executeRaw(Prisma.sql`
           INSERT INTO [delivery_settings]
             ([companyId], [branchId], [enabled], [defaultCourierKind], [feeMode], [baseFee],
-             [perKmRate], [maxFee], [freeAboveAmount], [codEnabled], [prepaidEnabled], [updatedAt])
+             [perKmRate], [maxFee], [freeAboveAmount], [codEnabled], [prepaidEnabled], [updatedAt],
+             [CreatedBy])
           VALUES
             (${tenant.companyId}, ${tenant.branchId}, ${input.enabled}, ${input.defaultCourierKind},
              ${input.feeMode}, ${input.baseFee}, ${input.perKmRate}, ${input.maxFee},
-             ${input.freeAboveAmount}, ${input.codEnabled}, ${input.prepaidEnabled}, SYSDATETIME())
+             ${input.freeAboveAmount}, ${input.codEnabled}, ${input.prepaidEnabled}, SYSDATETIME(),
+             ${actorName(req)})
         `);
       }
     });
@@ -198,8 +200,8 @@ deliveryRouter.post('/couriers', requireAdmin, async (req, res) => {
     const input = validateCourierInput(req.body);
     const id = randomUUID();
     await prisma.$executeRaw(Prisma.sql`
-      INSERT INTO [couriers] ([id], [companyId], [branchId], [name], [phone], [kind], [vehicle], [isActive])
-      VALUES (${id}, ${tenant.companyId}, ${tenant.branchId}, ${input.name}, ${input.phone}, ${input.kind}, ${input.vehicle}, 1)
+      INSERT INTO [couriers] ([id], [companyId], [branchId], [name], [phone], [kind], [vehicle], [isActive], [CreatedBy])
+      VALUES (${id}, ${tenant.companyId}, ${tenant.branchId}, ${input.name}, ${input.phone}, ${input.kind}, ${input.vehicle}, 1, ${actorName(req)})
     `);
     await auditDelivery(req, 'delivery.courier_create', 'success', { courierId: id, kind: input.kind });
     res.status(201).json({ courier: { id, ...input, isActive: true } });
@@ -229,6 +231,7 @@ deliveryRouter.patch('/couriers/:id', requireAdmin, async (req, res) => {
     if (patch.vehicle !== undefined) sets.push(Prisma.sql`[vehicle] = ${patch.vehicle}`);
     if (patch.isActive !== undefined) sets.push(Prisma.sql`[isActive] = ${patch.isActive}`);
     if (sets.length) {
+      sets.push(Prisma.sql`[UpdatedBy] = ${actorName(req)}`);
       sets.push(Prisma.sql`[updatedAt] = SYSDATETIME()`);
       await prisma.$executeRaw(Prisma.sql`
         UPDATE [couriers] SET ${Prisma.join(sets, ', ')}
@@ -371,22 +374,24 @@ deliveryRouter.post('/orders', async (req, res) => {
           ([id], [orderNo], [companyId], [branchId], [source], [platformName], [platformOrderNo],
            [platformCommission], [customerName], [customerPhone], [customerAddress], [notes],
            [status], [paymentMode], [paymentStatus], [distanceKm], [subtotalExclVat], [vatAmount],
-           [deliveryFee], [totalInclVat], [courierId], [saleId], [wasfatyRefNo], [requestedBy], [requestedAt])
+           [deliveryFee], [totalInclVat], [courierId], [saleId], [wasfatyRefNo], [requestedBy], [requestedAt],
+           [CreatedBy])
         VALUES
           (${input.id}, ${orderNo}, ${tenant.companyId}, ${tenant.branchId}, ${input.source},
            ${input.platformName}, ${input.platformOrderNo}, ${input.platformCommission},
            ${input.customerName}, ${input.customerPhone}, ${input.customerAddress}, ${input.notes},
            N'new', ${input.paymentMode}, N'unpaid', ${input.distanceKm}, ${totals.subtotalExclVat},
            ${totals.vatAmount}, ${fee.feeExclVat}, ${totalInclVat}, NULL, NULL, ${input.wasfatyRefNo},
-           ${requestedBy}, SYSDATETIME())
+           ${requestedBy}, SYSDATETIME(), ${requestedBy})
       `);
       for (const [index, line] of input.lines.entries()) {
         await tx.$executeRaw(Prisma.sql`
           INSERT INTO [delivery_order_lines]
-            ([id], [orderId], [lineNo], [itemId], [itemRowId], [itemNameEn], [itemNameAr], [qty], [unitPrice], [vatRate], [batchNo])
+            ([id], [orderId], [lineNo], [itemId], [itemRowId], [itemNameEn], [itemNameAr], [qty], [unitPrice], [vatRate], [batchNo], [CreatedBy])
           VALUES
             (${randomUUID()}, ${input.id}, ${index + 1}, ${line.itemId}, ${resolvedLines[index].itemRowId},
-             ${line.itemNameEn}, ${line.itemNameAr}, ${line.qty}, ${line.unitPrice}, ${line.vatRate}, ${line.batchNo})
+             ${line.itemNameEn}, ${line.itemNameAr}, ${line.qty}, ${line.unitPrice}, ${line.vatRate}, ${line.batchNo},
+             ${requestedBy})
         `);
       }
       return { duplicate: false, orderId: input.id, orderNo };
@@ -439,7 +444,7 @@ deliveryRouter.patch('/orders/:id', async (req, res) => {
         if (!sale) throw new RequestError(400, 'Linked sale was not found in this branch.');
       }
 
-      const sets: Prisma.Sql[] = [Prisma.sql`[updatedAt] = SYSDATETIME()`];
+      const sets: Prisma.Sql[] = [Prisma.sql`[UpdatedBy] = ${actorName(req)}, [updatedAt] = SYSDATETIME()`];
       if (patch.status) sets.push(Prisma.sql`[status] = ${patch.status}`);
       if (patch.courierId !== undefined) sets.push(Prisma.sql`[courierId] = ${patch.courierId}`);
       if (patch.saleId !== undefined) sets.push(Prisma.sql`[saleId] = ${patch.saleId}`);

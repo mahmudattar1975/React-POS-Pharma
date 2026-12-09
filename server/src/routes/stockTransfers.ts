@@ -220,21 +220,21 @@ stockTransfersRouter.post('/', async (req: Request, res: Response) => {
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO [stock_transfers]
           ([id], [transferNo], [companyId], [fromBranchId], [toBranchId], [status], [notes],
-           [requestedBy], [requestedAt], [updatedAt])
+           [requestedBy], [requestedAt], [updatedAt], [CreatedBy])
         VALUES
           (${input.id}, ${transferNo}, ${tenant.companyId}, ${tenant.branchId}, ${input.toBranchId},
-           N'pending', ${input.notes}, ${requestedBy}, SYSDATETIME(), SYSDATETIME())
+           N'pending', ${input.notes}, ${requestedBy}, SYSDATETIME(), SYSDATETIME(), ${requestedBy})
       `);
 
       for (const [index, line] of resolved.entries()) {
         await tx.$executeRaw(Prisma.sql`
           INSERT INTO [stock_transfer_lines]
             ([id], [transferId], [lineNo], [itemId], [itemRowId], [itemNameEn], [itemNameAr],
-             [batchNo], [qty], [unitCost])
+             [batchNo], [qty], [unitCost], [CreatedBy])
           VALUES
             (${`trf-line-${randomUUID()}`}, ${input.id}, ${index + 1}, ${line.itemId},
              ${line.itemRowId}, ${line.itemNameEn}, ${line.itemNameAr}, ${line.batchNo},
-             ${line.qty}, ${line.unitCost})
+             ${line.qty}, ${line.unitCost}, ${requestedBy})
         `);
       }
 
@@ -328,7 +328,7 @@ stockTransfersRouter.post('/:id/approve', requireAdmin, async (req: Request, res
         // write, nothing is applied and the whole approval rolls back.
         const decremented = await tx.$executeRaw(Prisma.sql`
           UPDATE [batches]
-          SET [qtyOnHand] = [qtyOnHand] - ${line.qty}
+          SET [qtyOnHand] = [qtyOnHand] - ${line.qty}, [UpdatedBy] = ${decidedBy}
           WHERE [id] = ${sourceBatch.id} AND [qtyOnHand] >= ${line.qty}
         `);
         if (decremented !== 1) {
@@ -345,7 +345,7 @@ stockTransfersRouter.post('/:id/approve', requireAdmin, async (req: Request, res
         if (destinationBatch) {
           await tx.$executeRaw(Prisma.sql`
             UPDATE [batches]
-            SET [qtyOnHand] = [qtyOnHand] + ${line.qty}
+            SET [qtyOnHand] = [qtyOnHand] + ${line.qty}, [UpdatedBy] = ${decidedBy}
             WHERE [id] = ${destinationBatch.id}
           `);
         } else {
@@ -353,12 +353,13 @@ stockTransfersRouter.post('/:id/approve', requireAdmin, async (req: Request, res
             INSERT INTO [batches]
               ([id], [branchId], [companyId], [itemId], [batchNo], [expiryDate], [receivedDate],
                [qtyOnHand], [purchasePrice], [purchaseDiscountPercent], [costPrice], [gtin],
-               [salePriceOverride])
+               [salePriceOverride], [CreatedBy])
             VALUES
               (${`trf-${randomUUID()}`}, ${header.toBranchId}, ${tenant.companyId}, ${itemRowId},
                ${line.batchNo}, ${sourceBatch.expiryDate}, SYSDATETIME(), ${line.qty},
                ${sourceBatch.purchasePrice}, ${sourceBatch.purchaseDiscountPercent},
-               ${sourceBatch.costPrice}, ${sourceBatch.gtin}, ${sourceBatch.salePriceOverride})
+               ${sourceBatch.costPrice}, ${sourceBatch.gtin}, ${sourceBatch.salePriceOverride},
+               ${decidedBy})
           `);
         }
       }
@@ -366,7 +367,7 @@ stockTransfersRouter.post('/:id/approve', requireAdmin, async (req: Request, res
       const updated = await tx.$executeRaw(Prisma.sql`
         UPDATE [stock_transfers]
         SET [status] = N'approved', [decidedBy] = ${decidedBy}, [decidedAt] = SYSDATETIME(),
-            [decisionNote] = ${decisionNote}, [updatedAt] = SYSDATETIME()
+            [decisionNote] = ${decisionNote}, [UpdatedBy] = ${decidedBy}, [updatedAt] = SYSDATETIME()
         WHERE [id] = ${header.id} AND [companyId] = ${tenant.companyId} AND [status] = N'pending'
       `);
       if (updated !== 1) {
@@ -426,7 +427,7 @@ stockTransfersRouter.post('/:id/reject', requireAdmin, async (req: Request, res:
       await tx.$executeRaw(Prisma.sql`
         UPDATE [stock_transfers]
         SET [status] = N'rejected', [decidedBy] = ${decidedBy}, [decidedAt] = SYSDATETIME(),
-            [decisionNote] = ${decisionNote}, [updatedAt] = SYSDATETIME()
+            [decisionNote] = ${decisionNote}, [UpdatedBy] = ${decidedBy}, [updatedAt] = SYSDATETIME()
         WHERE [id] = ${header.id} AND [companyId] = ${tenant.companyId} AND [status] = N'pending'
       `);
 
@@ -484,7 +485,7 @@ stockTransfersRouter.post('/:id/cancel', async (req: Request, res: Response) => 
       await tx.$executeRaw(Prisma.sql`
         UPDATE [stock_transfers]
         SET [status] = N'cancelled', [decidedBy] = ${cancelledBy}, [decidedAt] = SYSDATETIME(),
-            [updatedAt] = SYSDATETIME()
+            [UpdatedBy] = ${cancelledBy}, [updatedAt] = SYSDATETIME()
         WHERE [id] = ${header.id} AND [companyId] = ${tenant.companyId} AND [status] = N'pending'
       `);
 

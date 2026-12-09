@@ -12,6 +12,7 @@ import { resolveImportMasters, rollbackImportMasters, type ImportMasterSnapshot 
 import { resolveImportUnits } from '../items/units.js';
 import { formatItemCode, nextItemCodes } from '../items/codes.js';
 import { browserItemId, itemIdToDecimal, itemIdToNumber, nextItemId } from '../items/ids.js';
+import { currentActor } from '../auditContext.js';
 
 // Excel → item master. The browser owns file parsing and the review screen, but this endpoint is the
 // only writer: it validates again, then upserts by barcode into dbo.items, the single POS catalogue.
@@ -188,7 +189,7 @@ async function replaceAliases(itemId: number, codes: string[]): Promise<AliasSna
   await prisma.$executeRaw`DELETE FROM [dbo].[ItemBarcodes] WHERE [ItemId] = ${itemId}`;
   for (const code of codes) {
     await prisma.$executeRaw`
-      INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode]) VALUES (${itemId}, ${code})
+      INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode], [CreatedBy]) VALUES (${itemId}, ${code}, ${currentActor()})
     `;
   }
   return { itemId, before };
@@ -860,7 +861,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           await prisma.$executeRaw`DELETE FROM [dbo].[ItemBarcodes] WHERE [ItemId] = ${snapshot.itemId}`;
           for (const row of snapshot.before) {
             await prisma.$executeRaw`
-              INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode]) VALUES (${row.ItemId}, ${row.Barcode})
+              INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode], [CreatedBy]) VALUES (${row.ItemId}, ${row.Barcode}, ${currentActor()})
             `;
           }
         } catch (rollbackErr) {

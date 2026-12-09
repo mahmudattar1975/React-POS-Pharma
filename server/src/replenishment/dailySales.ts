@@ -96,7 +96,7 @@ export async function rebuildItemDailySales(
     )
     INSERT INTO [dbo].[item_daily_sales]
       ([companyId], [branchId], [itemId], [salesDate],
-       [qtySold], [qtyReturned], [netQty], [revenue], [invoiceCount])
+       [qtySold], [qtyReturned], [netQty], [revenue], [invoiceCount], [CreatedBy])
     SELECT
       ${range.companyId},
       ${range.branchId},
@@ -106,7 +106,8 @@ export async function rebuildItemDailySales(
       ISNULL(returned.[qtyReturned], 0),
       ISNULL(sold.[qtySold], 0) - ISNULL(returned.[qtyReturned], 0),
       ISNULL(sold.[revenue], 0),
-      ISNULL(sold.[invoiceCount], 0)
+      ISNULL(sold.[invoiceCount], 0),
+      N'system'
     FROM sold
     FULL OUTER JOIN returned
       ON returned.[itemId] = sold.[itemId]

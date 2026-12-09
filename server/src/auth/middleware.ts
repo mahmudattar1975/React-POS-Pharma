@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import type { AuthConfig } from './config.js';
 import { verifyToken } from './verifyToken.js';
+import { runWithActor } from '../auditContext.js';
 
 function bearerToken(header: string | undefined): string | null {
   if (!header) return null;
@@ -18,7 +19,8 @@ export function requireAuth(config: AuthConfig): RequestHandler {
     }
     try {
       req.auth = await verifyToken(token, config);
-      next();
+      // Everything downstream (routes, Prisma extension stamping) reads the actor from here.
+      runWithActor(req.auth.username || req.auth.fullName, () => next());
     } catch {
       // Do not leak whether the token was expired, unsigned or malformed.
       res.status(401).json({ error: 'invalid_token' });
