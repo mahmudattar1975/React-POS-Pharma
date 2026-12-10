@@ -1,0 +1,28 @@
+/* Page-level layout defaults. The MUI CssBaseline (src/theme.ts) owns the body
+   background in the React tree; this file paints the same token before hydration so a
+   dark-mode reload never flashes the light background. */
+
+body {
+  background-color: var(--erp-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Slim token-coloured scrollbars in scrollable panels (tables, dialogs, sidebars). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--erp-border) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--erp-border);
+  border-radius: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}

@@ -6,7 +6,7 @@
 // /category-map and /expenses.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs, Typography } from '@mui/material';
-import { coloredTabSx, coloredTabsIndicatorSx } from '../common/tabStyles';
+import { useColoredTabStyles } from '../common/tabStyles';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CategoryIcon from '@mui/icons-material/Category';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
@@ -23,6 +23,7 @@ const TABS = [
 
 export default function CostCentersHubPage() {
   const tr = useT();
+  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Resolved from the URL rather than remembered, so refresh/deep link always opens the named tab.

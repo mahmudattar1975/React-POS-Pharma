@@ -18,6 +18,7 @@ import type {
 import { useAuthStore } from '../../store/authStore';
 import { formatMoney, formatQty } from '../../utils/format';
 import DeliveryOrderDialog from './DeliveryOrderDialog';
+import PageHeader from '../common/PageHeader';
 import { T, useT } from '../../i18n';
 
 const STATUS_COLOR: Record<DeliveryOrderStatus, 'default' | 'warning' | 'primary' | 'info' | 'success' | 'error'> = {
@@ -130,24 +131,12 @@ export default function DeliveryOrdersPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 0.5 }}>
-        <Box
-          sx={{
-            display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: 1.5,
-            color: '#1b5e20', bgcolor: '#1b5e2014', flex: '0 0 auto',
-          }}
-        >
-          <TwoWheelerOutlinedIcon fontSize="small" />
-        </Box>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
-            <T>Delivery Orders</T>
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            <T>Customer orders for home delivery from this branch, prepared in the shared SQL ledger</T>
-          </Typography>
-        </Box>
-        <Box sx={{ flex: 1 }} />
+      <PageHeader
+        icon={<TwoWheelerOutlinedIcon fontSize="small" />}
+        iconColor="#1b5e20"
+        title={<T>Delivery Orders</T>}
+        subtitle={<T>Customer orders for home delivery from this branch, prepared in the shared SQL ledger</T>}
+      >
         <Button variant="outlined" startIcon={<PeopleOutlinedIcon />} onClick={() => setCouriersOpen(true)}>
           <T>Couriers</T>
         </Button>
@@ -163,7 +152,7 @@ export default function DeliveryOrdersPage() {
         >
           <T>New delivery order</T>
         </Button>
-      </Box>
+      </PageHeader>
 
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', my: 2 }}>
         <FormControl size="small" sx={{ minWidth: 180 }}>

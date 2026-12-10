@@ -4,7 +4,7 @@
 // its own tab: /purchases, /purchase-returns, /vendors, /receiving and /head-office-receiving.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs, Typography } from '@mui/material';
-import { coloredTabSx, coloredTabsIndicatorSx } from '../common/tabStyles';
+import { useColoredTabStyles } from '../common/tabStyles';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
 import StorefrontIcon from '@mui/icons-material/Storefront';
@@ -27,6 +27,7 @@ const TABS = [
 
 export default function PurchasingHubPage() {
   const tr = useT();
+  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Resolved from the path (not remembered in state) so a refresh or a pasted link always opens

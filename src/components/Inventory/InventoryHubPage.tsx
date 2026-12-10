@@ -6,7 +6,7 @@
 // existing bookmarks/deep links always land on the right screen.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs, Typography } from '@mui/material';
-import { coloredTabSx, coloredTabsIndicatorSx } from '../common/tabStyles';
+import { useColoredTabStyles } from '../common/tabStyles';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import FactoryIcon from '@mui/icons-material/Factory';
@@ -35,6 +35,7 @@ const TABS = [
 
 export default function InventoryHubPage() {
   const tr = useT();
+  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Resolved from the path (not remembered in state) so a refresh or a pasted link always opens the

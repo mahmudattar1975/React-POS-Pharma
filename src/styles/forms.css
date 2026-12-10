@@ -1,0 +1,26 @@
+/* Native form elements (MUI fields are themed in src/theme.ts). These rules cover the
+   few raw inputs/selects/textareas the app renders outside MUI so they follow the same
+   tokens instead of the browser defaults. */
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--erp-text);
+  background-color: var(--erp-paper);
+  border: 1px solid var(--erp-border);
+  border-radius: var(--erp-radius-sm);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--erp-focus-ring);
+  outline-offset: 1px;
+  border-color: var(--erp-primary);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--erp-text-secondary);
+}

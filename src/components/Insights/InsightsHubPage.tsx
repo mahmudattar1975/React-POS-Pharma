@@ -5,7 +5,7 @@
 // button still land on the right tab.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
-import { coloredTabSx, coloredTabsIndicatorSx } from '../common/tabStyles';
+import { useColoredTabStyles } from '../common/tabStyles';
 import InsightsIcon from '@mui/icons-material/Insights';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import DashboardPage from '../Dashboard/DashboardPage';
@@ -22,6 +22,7 @@ const TABS = [
 
 export default function InsightsHubPage() {
   const tr = useT();
+  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Path-driven (not state) so a refresh on a tab keeps the owner where they were.

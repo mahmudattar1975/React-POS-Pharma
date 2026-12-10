@@ -2002,6 +2002,8 @@ export const arTranslations: Record<string, string> = {
   "Suppository": "تحميلة",
   "Swallow whole with water; do not crush or chew.": "ابتلاع كاملا مع الماء. لا تسحق أو تمضغ.",
   "Switch language": "تغيير اللغة",
+  "Switch to dark mode": "التبديل إلى الوضع الداكن",
+  "Switch to light mode": "التبديل إلى الوضع الفاتح",
   "System number — assigned when posted": "رقم النظام - يتم تعيينه عند النشر",
   "System number — fixed on modify": "رقم النظام - ثابت عند التعديل",
   "System number — not editable": "رقم النظام — غير قابل للتحرير",

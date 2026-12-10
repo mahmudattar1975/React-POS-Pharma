@@ -1,0 +1,19 @@
+/* Button behaviour shared across the ERP. Button colours/radii themselves are owned by
+   the MUI theme (variant=color semantics: primary=save, success=add/confirm,
+   warning=edit, error=delete, secondary=cancel, info=print/export); this file owns the
+   cross-cutting interaction states only. */
+
+button {
+  cursor: pointer;
+  font: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* One visible keyboard-focus treatment everywhere (applies to MUI buttons too). */
+:focus-visible {
+  outline: 2px solid var(--erp-focus-ring);
+  outline-offset: 2px;
+}

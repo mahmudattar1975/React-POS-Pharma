@@ -15,6 +15,7 @@ import { useAuthStore } from '../../store/authStore';
 import { useCurrentBranchId } from '../../store/branchSelectors';
 import { formatQty } from '../../utils/format';
 import StockTransferRequestDialog from './StockTransferRequestDialog';
+import PageHeader from '../common/PageHeader';
 import { T, useT } from '../../i18n';
 
 const STATUS_COLOR: Record<StockTransferStatus, 'default' | 'warning' | 'success' | 'error'> = {
@@ -96,28 +97,16 @@ export default function StockTransfersPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 0.5 }}>
-        <Box
-          sx={{
-            display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: 1.5,
-            color: '#6a1b9a', bgcolor: '#6a1b9a14', flex: '0 0 auto',
-          }}
-        >
-          <SwapHorizIcon fontSize="small" />
-        </Box>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
-            <T>Stock Transfers</T>
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            <T>Inter-branch transfer requests, approved centrally in the shared SQL ledger</T>
-          </Typography>
-        </Box>
-        <Box sx={{ flex: 1 }} />
+      <PageHeader
+        icon={<SwapHorizIcon fontSize="small" />}
+        iconColor="#6a1b9a"
+        title={<T>Stock Transfers</T>}
+        subtitle={<T>Inter-branch transfer requests, approved centrally in the shared SQL ledger</T>}
+      >
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
           <T>Request transfer</T>
         </Button>
-      </Box>
+      </PageHeader>
 
       <Stack direction="row" spacing={2} sx={{ alignItems: 'center', my: 2 }}>
         <FormControl size="small" sx={{ minWidth: 180 }}>

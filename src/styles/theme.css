@@ -1,0 +1,45 @@
+/* Central design tokens (ERP design system, Phase 1).
+   Values mirror src/theme.ts exactly in light mode; the [data-theme='dark'] block mirrors
+   the dark palette there. Component-level rules live in the MUI theme overrides; these
+   variables serve native elements, scrollbars and any non-MUI surface, and keep the two
+   token sets from drifting by inspection. */
+
+:root {
+  color-scheme: light;
+
+  --erp-primary: #1565c0;
+  --erp-primary-dark: #0d3f7a;
+  --erp-info: #026994;
+  --erp-success: #1f5e40;
+  --erp-warning: #7d5714;
+  --erp-error: #b3261e;
+
+  --erp-bg: #f2f5fa;
+  --erp-paper: #ffffff;
+  --erp-border: #dfe4ec;
+  --erp-text: #1c2430;
+  --erp-text-secondary: #5a6472;
+
+  --erp-radius: 12px;
+  --erp-radius-sm: 10px;
+  --erp-focus-ring: rgba(21, 101, 192, 0.45);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --erp-primary: #4a90d9;
+  --erp-primary-dark: #1565c0;
+  --erp-info: #4db8dd;
+  --erp-success: #3fa97c;
+  --erp-warning: #d99757;
+  --erp-error: #e5534b;
+
+  --erp-bg: #0f141b;
+  --erp-paper: #171e27;
+  --erp-border: #2b3644;
+  --erp-text: #e8edf4;
+  --erp-text-secondary: #a7b6c8;
+
+  --erp-focus-ring: rgba(91, 155, 213, 0.55);
+}

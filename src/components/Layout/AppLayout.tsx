@@ -12,8 +12,11 @@ import InsightsIcon from '@mui/icons-material/Insights';
 import SettingsIcon from '@mui/icons-material/Settings';
 import LogoutIcon from '@mui/icons-material/Logout';
 import LanguageIcon from '@mui/icons-material/Language';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { T, useT, useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/settingsStore';
+import { useThemeStore } from '../../store/themeStore';
 import { useAuthStore } from '../../store/authStore';
 import { useShiftStore } from '../../store/shiftStore';
 import CloseDrawerDialog from '../Auth/CloseDrawerDialog';
@@ -61,6 +64,8 @@ export default function AppLayout() {
   const logout = useAuthStore((s) => s.logout);
   const shift = useShiftStore((s) => s.shift);
   const { locale, direction, toggleLocale, t } = useI18n();
+  const themeMode = useThemeStore((s) => s.mode);
+  const toggleTheme = useThemeStore((s) => s.toggle);
   const [closeDrawerOpen, setCloseDrawerOpen] = useState(false);
 
   return (
@@ -119,6 +124,16 @@ export default function AppLayout() {
               <Typography component="span" variant="caption" sx={{ marginInlineStart: 0.5, fontWeight: 700 }}>
                 {locale === 'en' ? 'AR' : 'EN'}
               </Typography>
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={themeMode === 'dark' ? tr('Switch to light mode') : tr('Switch to dark mode')}>
+            <IconButton
+              size="small"
+              onClick={toggleTheme}
+              aria-label={themeMode === 'dark' ? t('Switch to light mode') : t('Switch to dark mode')}
+              sx={{ flex: 'none', color: 'text.secondary' }}
+            >
+              {themeMode === 'dark' ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
         </Box>
