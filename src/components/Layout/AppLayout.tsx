@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Avatar, Chip, Button, IconButton, Tooltip, useTheme } from '@mui/material';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
@@ -20,7 +20,10 @@ import { useThemeStore } from '../../store/themeStore';
 import { lightenTowardWhite } from '../common/tabStyles';
 import { useAuthStore } from '../../store/authStore';
 import { useShiftStore } from '../../store/shiftStore';
-import CloseDrawerDialog from '../Auth/CloseDrawerDialog';
+// Close dialog is occasional-use UI (once per shift), not POS hot path - keep it out of the
+// eager bundle like the compliance pages in App.tsx.
+const CloseDrawerDialog = lazy(() => import('../Auth/CloseDrawerDialog'));
+const ShiftHistoryDialog = lazy(() => import('../Auth/ShiftHistoryDialog'));
 import { formatMoney } from '../../utils/format';
 
 // Each module gets its own icon color so the sidebar reads as a colorful, scannable icon set
@@ -72,6 +75,7 @@ export default function AppLayout() {
   // ones (purchasing brown, cost-center indigo) nearly vanish on the paper background.
   const navIconColor = (c: string) => (muiTheme.palette.mode === 'dark' ? lightenTowardWhite(c, 0.45) : c);
   const [closeDrawerOpen, setCloseDrawerOpen] = useState(false);
+  const [shiftHistoryOpen, setShiftHistoryOpen] = useState(false);
 
   return (
     <>
@@ -198,6 +202,9 @@ export default function AppLayout() {
                 <T>Close Drawer</T>
               </Button>
             )}
+            <Button size="small" variant="outlined" fullWidth onClick={() => setShiftHistoryOpen(true)}>
+              <T>Shift History</T>
+            </Button>
             <Button
               size="small"
               color="inherit"
@@ -217,7 +224,16 @@ export default function AppLayout() {
         <Outlet />
       </Box>
       </Box>
-      {closeDrawerOpen && <CloseDrawerDialog onClose={() => setCloseDrawerOpen(false)} />}
+      {closeDrawerOpen && (
+        <Suspense fallback={null}>
+          <CloseDrawerDialog onClose={() => setCloseDrawerOpen(false)} />
+        </Suspense>
+      )}
+      {shiftHistoryOpen && (
+        <Suspense fallback={null}>
+          <ShiftHistoryDialog onClose={() => setShiftHistoryOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 }

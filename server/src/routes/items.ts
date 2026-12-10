@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { requirePermission } from '../auth/middleware.js';
@@ -103,11 +104,15 @@ const catalogueSelect = {
 type CatalogueRow = Prisma.ItemGetPayload<{ select: typeof catalogueSelect }>;
 
 function toSharedCatalogItem(row: CatalogueRow, aliases: string[]) {
+  // Money columns arrive as Decimal from Prisma model reads and as plain numbers from the raw
+  // catalogue query below (CAST AS FLOAT) — accept both so one mapper serves both paths.
+  const asNumber = (value: unknown): number =>
+    typeof value === 'number' ? value : Number((value as { toNumber(): number }).toNumber());
   return {
     // SQL uses a numeric row number; terminals keep their existing string id via legacyId.
     id: browserItemId(row),
     barcode: row.barcode,
-    itemNo: row.itemNo === null ? null : Number(row.itemNo),
+    itemNo: row.itemNo === null ? null : asNumber(row.itemNo),
     itemCode: row.itemCode,
     gtin: row.gtin,
     barcodes: aliases,
@@ -118,9 +123,9 @@ function toSharedCatalogItem(row: CatalogueRow, aliases: string[]) {
     category: row.category,
     categoryId: row.categoryId,
     brandId: row.brandId,
-    basePrice: row.basePrice.toNumber(),
-    costPrice: row.costPrice?.toNumber() ?? null,
-    vatRate: row.vatRate.toNumber(),
+    basePrice: asNumber(row.basePrice),
+    costPrice: row.costPrice === null ? null : asNumber(row.costPrice),
+    vatRate: asNumber(row.vatRate),
     requiresBatchTracking: row.requiresBatchTracking,
     // The form uses hasExpiry (positive), SQL stores requiresExpiryDate (inverse).
     hasExpiry: row.requiresExpiryDate,
@@ -248,6 +253,8 @@ function sharedCosmeticPrimary<T extends { barcode: string; category: string; ca
 interface CatalogueCache {
   version: string;
   body: string;
+  /** Pre-compressed once at build time: re-gzipping 21MB per request cost ~0.8s CPU per hit. */
+  gzipped: Buffer;
 }
 
 interface TableFingerprint {
@@ -298,6 +305,23 @@ async function catalogueFingerprint(): Promise<CatalogueFingerprint | null> {
   }
 }
 
+/** Serve the cached catalogue body, pre-gzipped when the client accepts it (no per-hit gzip CPU). */
+function sendCatalogue(
+  req: { acceptsEncodings(...encodings: string[]): string | false },
+  res: {
+    set(field: string, value: string): unknown;
+    type(kind: string): { send(body: Buffer | string): unknown };
+  },
+  cache: CatalogueCache,
+): void {
+  if (req.acceptsEncodings('gzip')) {
+    res.set('Content-Encoding', 'gzip');
+    res.type('application/json').send(cache.gzipped);
+    return;
+  }
+  res.type('application/json').send(cache.body);
+}
+
 // Shared item catalogue for branch terminals. The browser is offline-first and keeps its own copy
 // in localStorage; this read-only endpoint lets a terminal adopt master rows that another branch
 // imported without copying that branch's stock (batches are never returned here).
@@ -322,21 +346,37 @@ itemsRouter.get('/', async (req, res) => {
       return;
     }
     if (version && catalogueCache?.version === version) {
-      res.type('application/json').send(catalogueCache.body);
+      sendCatalogue(req, res, catalogueCache);
       return;
     }
 
-    const rows = await prisma.item.findMany({
-      orderBy: { nameEn: 'asc' },
-      select: catalogueSelect,
-    });
+    // Raw read path for the full catalogue only: Prisma hydration of 31k rows x 31 columns with
+    // Decimal objects took ~5.5s; the same rows via $queryRaw with money CAST AS FLOAT (the wire
+    // format converts to JS numbers anyway) measured ~3.7s against the covering index above.
+    // itemNo is Decimal(8,0) by schema, so CAST AS INT is exact (max 99,999,999).
+    const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT CAST([id] AS INT) AS [id], [legacyId], [barcode], CAST([itemNo] AS INT) AS [itemNo],
+        [itemCode], [gtin], [nameAr], [nameEn], [unit], [unitId], [category], [categoryId], [brandId],
+        CAST([basePrice] AS FLOAT) AS [basePrice], CAST([costPrice] AS FLOAT) AS [costPrice],
+        CAST([vatRate] AS FLOAT) AS [vatRate], [controlledStatus], [requiresBatchTracking],
+        [requiresExpiryDate], [reorderLevel], [requiresPrescription], [isControlledDrug], [isTaxable],
+        [isTemperatureSensitive], [requiresSerialNumber], [isNarcotic], [sfdaRegistrationNo],
+        [vendorNo], [manufacturerNo]
+      FROM [dbo].[items] ORDER BY [nameEn] ASC
+    `;
     // Alternate codes are part of the shared catalogue too: a branch that never imported the file
     // must still recognise a scanned alias on boot.
     const aliases = await allAliases();
     const body = JSON.stringify({
-      items: rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [])),
+      items: rows.map((row) =>
+        toSharedCatalogItem(row as unknown as CatalogueRow, aliases.get(Number(row.id)) ?? []),
+      ),
     });
-    if (version) catalogueCache = { version, body };
+    if (version) {
+      catalogueCache = { version, body, gzipped: gzipSync(body) };
+      sendCatalogue(req, res, catalogueCache);
+      return;
+    }
     res.type('application/json').send(body);
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
@@ -437,14 +477,22 @@ itemsRouter.get('/search', async (req, res) => {
         idBranches.push(Prisma.sql`SELECT i.id, i.nameEn FROM dbo.items i`);
       }
       const idUnionSql = Prisma.join(idBranches, ' UNION ');
-      const countRows = await prisma.$queryRaw<Array<{ total: bigint }>>`
-        SELECT COUNT_BIG(*) AS total FROM (${idUnionSql}) u`;
-      const total = Number(countRows[0]?.total ?? 0);
+      // One execution for count + page: the window COUNT_BIG() rides along with the ordered
+      // page instead of re-running the whole UNION for a separate count query (contains-searches
+      // paid the union — including the name scans — twice). Only when the requested page is
+      // beyond the end (no rows to carry the count) do we fall back to a dedicated count.
       const offset = (page - 1) * pageSize;
-      const pageIdRows: Array<{ id: Prisma.Decimal }> = total === 0 ? [] : await prisma.$queryRaw<Array<{ id: Prisma.Decimal }>>`
-        SELECT u.id FROM (${idUnionSql}) u
-        ORDER BY u.nameEn ASC, u.id ASC
-        OFFSET ${offset} ROWS FETCH NEXT ${pageSize} ROWS ONLY`;
+      const pageIdRows: Array<{ id: Prisma.Decimal; total: bigint }> =
+        await prisma.$queryRaw<Array<{ id: Prisma.Decimal; total: bigint }>>`
+          SELECT u.id, COUNT_BIG(*) OVER () AS total FROM (${idUnionSql}) u
+          ORDER BY u.nameEn ASC, u.id ASC
+          OFFSET ${offset} ROWS FETCH NEXT ${pageSize} ROWS ONLY`;
+      let total = Number(pageIdRows[0]?.total ?? 0);
+      if (pageIdRows.length === 0 && total === 0) {
+        const countRows = await prisma.$queryRaw<Array<{ total: bigint }>>`
+          SELECT COUNT_BIG(*) AS total FROM (${idUnionSql}) u`;
+        total = Number(countRows[0]?.total ?? 0);
+      }
       const pageIds = pageIdRows.map((row) => itemIdToNumber(row.id));
       const fetched = pageIds.length === 0 ? [] : await prisma.item.findMany({
         where: { id: { in: pageIds.map((id) => itemIdToDecimal(id)) } },

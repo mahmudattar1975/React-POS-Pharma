@@ -3,7 +3,7 @@
 // salesApi.ts (that's this app's own server/ + Prisma, port 4300) - this one is its own ASP.NET
 // Core project on a different port, authenticated with a JWT bearer token instead of being open.
 import { useAuthStore } from '../store/authStore';
-import type { CashierSession, Shift, ShiftCloseResult } from '../types/auth';
+import type { CashierSession, CashierShiftSummary, DenominationLine, Shift, ShiftCashMovement, ShiftClosingReport, ShiftCloseResult } from '../types/auth';
 import type { CreatePosPayload, CreatePosReturnPayload, PosSaleResult } from '../types/pos';
 
 const BASE_URL = import.meta.env.VITE_POS_API_URL ?? 'http://localhost:5000';
@@ -42,31 +42,82 @@ export function getCurrentShift(): Promise<Shift | null> {
   return request<Shift | null>('/Shift/Current');
 }
 
-export function paidIn(amount: number): Promise<Shift> {
+export function paidIn(amount: number, reason?: string): Promise<Shift> {
   return request<Shift>('/Shift/PaidIn', {
     method: 'POST',
-    body: JSON.stringify({ amount }),
+    body: JSON.stringify({ amount, reason: reason?.trim() || undefined }),
   });
 }
 
-export function paidOut(amount: number): Promise<Shift> {
+export function paidOut(amount: number, reason?: string): Promise<Shift> {
   return request<Shift>('/Shift/PaidOut', {
     method: 'POST',
-    body: JSON.stringify({ amount }),
+    body: JSON.stringify({ amount, reason: reason?.trim() || undefined }),
   });
 }
 
-export function openShift(openingFloat: number): Promise<Shift> {
+export function getCurrentShiftMovements(): Promise<ShiftCashMovement[]> {
+  return request<ShiftCashMovement[]>('/Shift/CurrentMovements');
+}
+
+export function getCashierSummary(): Promise<CashierShiftSummary[]> {
+  return request<CashierShiftSummary[]>('/Shift/CashierSummary');
+}
+
+export function joinSharedShift(terminalCode: string): Promise<Shift> {
+  return request<Shift>('/Shift/Join', {
+    method: 'POST',
+    body: JSON.stringify({ terminalCode }),
+  });
+}
+
+export function closeSession(): Promise<unknown> {
+  return request('/Shift/CloseSession', { method: 'POST' });
+}
+
+export function getShiftHistory(): Promise<Shift[]> {
+  return request<Shift[]>('/Shift/History');
+}
+
+export function getClosingReport(shiftId: number): Promise<ShiftClosingReport> {
+  return request<ShiftClosingReport>(`/Shift/ClosingReport?id=${shiftId}`);
+}
+
+export function openShift(
+  openingFloat: number,
+  options?: { shiftType?: number; terminalCode?: string; branchId?: string; openingDenominations?: DenominationLine[] },
+): Promise<Shift> {
   return request<Shift>('/Shift/Open', {
     method: 'POST',
-    body: JSON.stringify({ openingFloat }),
+    body: JSON.stringify({
+      openingFloat,
+      shiftType: options?.shiftType ?? 1,
+      terminalCode: options?.terminalCode?.trim() || undefined,
+      branchId: options?.branchId?.trim() || undefined,
+      openingDenominations: options?.openingDenominations?.length ? options.openingDenominations : undefined,
+    }),
   });
 }
 
-export function closeShift(closingAmount: number): Promise<ShiftCloseResult> {
-  return request<ShiftCloseResult>('/Shift/Close', {
+export function closePreview(closingAmount: number): Promise<ShiftCloseResult> {
+  return request<ShiftCloseResult>('/Shift/ClosePreview', {
     method: 'POST',
     body: JSON.stringify({ closingAmount }),
+  });
+}
+
+export function closeShift(
+  closingAmount: number,
+  varianceReason?: string,
+  denominations?: DenominationLine[],
+): Promise<ShiftCloseResult> {
+  return request<ShiftCloseResult>('/Shift/Close', {
+    method: 'POST',
+    body: JSON.stringify({
+      closingAmount,
+      varianceReason: varianceReason?.trim() || undefined,
+      denominations: denominations?.length ? denominations : undefined,
+    }),
   });
 }
 

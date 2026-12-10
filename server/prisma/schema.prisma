@@ -125,6 +125,8 @@ model SaleLine {
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
   updatedById Int? @map("UpdatedById")
+  // Phase 8: daily-sales rebuild joins lines by sale; INCLUDE (qty, returnedQty, netExclVat) in SQL.
+  @@index([saleId, itemId], map: "IX_sale_lines_sale_item")
   @@map("sale_lines")
 }
 
@@ -188,6 +190,8 @@ model ReturnLine {
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
   updatedById Int? @map("UpdatedById")
+  // Phase 8: rebuild joins returns by sale line; INCLUDE (qty) in SQL.
+  @@index([saleLineId], map: "IX_return_lines_sale_line")
   @@map("return_lines")
 }
 
@@ -459,6 +463,10 @@ model Item {
   @@index([atcCode])
   @@index([sfdaRegistrationNo])
   @@index([isActive])
+  // Phase 8: catalogue full read (ORDER BY nameEn, 31-col select) — covering INCLUDE in SQL.
+  @@index([nameEn, id], map: "IX_items_catalogue_cover")
+  // Phase 8: Arabic contains-search rides this narrow index instead of the wide heap.
+  @@index([nameAr, id], map: "IX_items_nameAr_id")
   createdBy String? @map("CreatedBy") @db.NVarChar(30)
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
@@ -667,6 +675,8 @@ model Batch {
 
   @@index([branchId, itemId, batchNo])
   @@index([companyId, branchId, itemId, batchNo])
+  // Phase 8: stock aggregates (shortage/allocation) — INCLUDE (qtyOnHand, expiryDate, costPrice) in SQL.
+  @@index([companyId, branchId, itemId], map: "IX_batches_stock")
   createdBy String? @map("CreatedBy") @db.NVarChar(30)
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")

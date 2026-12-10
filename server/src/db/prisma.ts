@@ -15,15 +15,18 @@ const base = new PrismaClient();
 
 type DataRecord = Record<string, unknown>;
 
-function stampCreate(data: unknown, actor: string): void {
+function stampCreate(data: unknown, actor: { id: number | null; username: string }): void {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return;
   const record = data as DataRecord;
-  if (record.createdBy === undefined || record.createdBy === null) record.createdBy = actor;
+  if (record.createdBy === undefined || record.createdBy === null) record.createdBy = actor.username;
+  if (actor.id !== null && (record.createdById === undefined || record.createdById === null)) record.createdById = actor.id;
 }
 
-function stampUpdate(data: unknown, actor: string): void {
+function stampUpdate(data: unknown, actor: { id: number | null; username: string }): void {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return;
-  (data as DataRecord).updatedBy = actor;
+  const record = data as DataRecord;
+  record.updatedBy = actor.username;
+  if (actor.id !== null) record.updatedById = actor.id;
 }
 
 export const prisma = base.$extends({

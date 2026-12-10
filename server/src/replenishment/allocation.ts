@@ -62,6 +62,7 @@ async function loadDemandLines(db: PrismaClient, companyId: string): Promise<Dem
       orderUnit: true, packFactor: true, approvedQty: true, coverDays: true, lineStatus: true,
       request: { select: { id: true, requestNo: true, branchId: true, priority: true, status: true, submittedAt: true } },
     },
+    take: 5000,
   });
   return rows.map((row) => ({
     ...row,

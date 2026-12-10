@@ -7,7 +7,6 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { RequestError } from '../validation/common.js';
 import {
   POLICY_SELECT,
-  policyWhere,
   resolvePolicy,
   type PolicyRow,
   type ReplenishmentPolicyValues,
@@ -499,12 +498,21 @@ export async function getBranchShortage(
   });
   if (!branch) return null;
 
-  const policyRows: PolicyRow[] = (
+  // One policies read for the whole company (admin-managed rows are few): the base company/branch
+  // rows resolve the window policy now, item/category rows resolve per item after rows load —
+  // a second round-trip for scoped rows was pure overhead on every shortage call.
+  const allPolicyRows: PolicyRow[] = (
     await db.replenishmentPolicy.findMany({
-      where: policyWhere(opts.companyId, opts.branchId),
+      where: { companyId: opts.companyId },
       select: POLICY_SELECT,
+      take: 2000,
     })
   ).map((row) => ({ ...row, serviceLevel: Number(row.serviceLevel) }));
+  const policyRows = allPolicyRows.filter(
+    (r) =>
+      r.scopeType === 'company' ||
+      (r.scopeType === 'branch' && r.scopeId === opts.branchId),
+  );
   const policy = resolvePolicy(policyRows);
 
   const asOf = utcDay(opts.asOf ?? new Date());
@@ -544,21 +552,11 @@ export async function getBranchShortage(
   const categoryIds = [
     ...new Set(enriched.map((r) => (r.categoryId === null || r.categoryId === undefined ? '' : String(r.categoryId))).filter(Boolean)),
   ];
-  const scopedRows: PolicyRow[] =
-    itemIds.length || categoryIds.length
-      ? (
-          await db.replenishmentPolicy.findMany({
-            where: {
-              companyId: opts.companyId,
-              OR: [
-                ...(itemIds.length ? [{ scopeType: 'item', scopeId: { in: itemIds } }] : []),
-                ...(categoryIds.length ? [{ scopeType: 'category', scopeId: { in: categoryIds } }] : []),
-              ],
-            },
-            select: POLICY_SELECT,
-          })
-        ).map((row) => ({ ...row, serviceLevel: Number(row.serviceLevel) }))
-      : [];
+  const scopedRows: PolicyRow[] = allPolicyRows.filter((r) => {
+    if (r.scopeType === 'item') return itemIds.includes(String(r.scopeId));
+    if (r.scopeType === 'category') return categoryIds.includes(String(r.scopeId));
+    return false;
+  });
   const scopedByKey = new Map(
     scopedRows
       .filter((r) => r.scopeType === 'item' || r.scopeType === 'category')

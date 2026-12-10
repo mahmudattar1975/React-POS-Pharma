@@ -368,6 +368,7 @@ export async function buildConsolidation(
       approvedQty: true,
       request: { select: { branchId: true } },
     },
+    take: 5000,
   });
 
   const demandByItem = new Map<string, number>();
