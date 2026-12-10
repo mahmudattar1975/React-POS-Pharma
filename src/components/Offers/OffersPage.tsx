@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import {
   Box, Typography, Button, Paper, Table, TableHead, TableRow, TableCell, TableBody, Chip,
-  IconButton, Stack,
+  IconButton,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import LocalOfferOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
+import PageHeader from '../common/PageHeader';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import { useCatalogStore } from '../../store/catalogStore';
@@ -40,12 +42,15 @@ export default function OffersPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Offers &amp; Promotions</T></Typography>
+      <PageHeader
+        icon={<LocalOfferOutlinedIcon fontSize="small" />}
+        iconColor="#e65100"
+        title={<T>Offers &amp; Promotions</T>}
+      >
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ open: true, offer: null })}>
           <T>Add Offer</T>
         </Button>
-      </Stack>
+      </PageHeader>
 
       <Paper variant="outlined">
         <Table size="small">

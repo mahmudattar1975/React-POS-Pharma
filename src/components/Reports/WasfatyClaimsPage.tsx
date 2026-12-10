@@ -13,6 +13,8 @@ import {
 import DownloadIcon from '@mui/icons-material/Download';
 import GridOnIcon from '@mui/icons-material/GridOn';
 import PrintIcon from '@mui/icons-material/Print';
+import HealthAndSafetyOutlinedIcon from '@mui/icons-material/HealthAndSafetyOutlined';
+import PageHeader from '../common/PageHeader';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { useBranchSales } from '../../store/branchSelectors';
 import { useCostCenterStore } from '../../store/costCenterStore';
@@ -203,25 +205,22 @@ export default function WasfatyClaimsPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, gap: 1.5, mb: 1 }}>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Wasfaty / NUPCO claims</T></Typography>
-          <Typography variant="caption" color="text.secondary">
-            <T>One row per covered sale line, from the issued invoice — never recomputed from today’s item master</T>
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-          <Button variant="outlined" startIcon={<DownloadIcon />} onClick={downloadCsv} disabled={rows.length === 0}>
-            <T>CSV</T>
-          </Button>
-          <Button variant="outlined" startIcon={<GridOnIcon />} onClick={downloadExcel} disabled={rows.length === 0}>
-            <T>Excel</T>
-          </Button>
-          <Button variant="outlined" startIcon={<PrintIcon />} onClick={openPrint} disabled={rows.length === 0}>
-            <T>Print</T>
-          </Button>
-        </Stack>
-      </Stack>
+      <PageHeader
+        icon={<HealthAndSafetyOutlinedIcon fontSize="small" />}
+        iconColor="#00695c"
+        title={<T>Wasfaty / NUPCO claims</T>}
+        subtitle={<T>One row per covered sale line, from the issued invoice — never recomputed from today’s item master</T>}
+      >
+        <Button variant="outlined" startIcon={<DownloadIcon />} onClick={downloadCsv} disabled={rows.length === 0}>
+          <T>CSV</T>
+        </Button>
+        <Button variant="outlined" startIcon={<GridOnIcon />} onClick={downloadExcel} disabled={rows.length === 0}>
+          <T>Excel</T>
+        </Button>
+        <Button variant="outlined" startIcon={<PrintIcon />} onClick={openPrint} disabled={rows.length === 0}>
+          <T>Print</T>
+        </Button>
+      </PageHeader>
 
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', mb: 2 }}>
         <Chip size="small" variant="outlined" label={`${summary.rows} lines`} />

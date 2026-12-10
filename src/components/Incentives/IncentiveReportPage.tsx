@@ -9,6 +9,8 @@ import type { IncentiveRecord, IncentiveSummary } from '../../types/incentive';
 import { formatMoney } from '../../utils/format';
 import { formatDiscountPercent } from '../../utils/purchasing';
 
+import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
+import PageHeader from '../common/PageHeader';
 import { T, useT } from '../../i18n';
 export default function IncentiveReportPage() {
   const tr = useT();
@@ -67,10 +69,13 @@ export default function IncentiveReportPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Incentive Report (حافز)</T></Typography>
+      <PageHeader
+        icon={<CardGiftcardOutlinedIcon fontSize="small" />}
+        iconColor="#7b1fa2"
+        title={<T>Incentive Report (حافز)</T>}
+      >
         <Button variant="outlined" onClick={exportCsv} disabled={records.length === 0}><T>Export CSV</T></Button>
-      </Stack>
+      </PageHeader>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>

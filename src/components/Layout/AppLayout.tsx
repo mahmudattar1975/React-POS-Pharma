@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Avatar, Chip, Button, IconButton, Tooltip } from '@mui/material';
+import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Avatar, Chip, Button, IconButton, Tooltip, useTheme } from '@mui/material';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
@@ -17,6 +17,7 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { T, useT, useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useThemeStore } from '../../store/themeStore';
+import { lightenTowardWhite } from '../common/tabStyles';
 import { useAuthStore } from '../../store/authStore';
 import { useShiftStore } from '../../store/shiftStore';
 import CloseDrawerDialog from '../Auth/CloseDrawerDialog';
@@ -66,6 +67,10 @@ export default function AppLayout() {
   const { locale, direction, toggleLocale, t } = useI18n();
   const themeMode = useThemeStore((s) => s.mode);
   const toggleTheme = useThemeStore((s) => s.toggle);
+  const muiTheme = useTheme();
+  // Sidebar identity colours are authored for the light palette; in dark mode the darkest
+  // ones (purchasing brown, cost-center indigo) nearly vanish on the paper background.
+  const navIconColor = (c: string) => (muiTheme.palette.mode === 'dark' ? lightenTowardWhite(c, 0.45) : c);
   const [closeDrawerOpen, setCloseDrawerOpen] = useState(false);
 
   return (
@@ -149,7 +154,7 @@ export default function AppLayout() {
                 }
                 sx={{ borderRadius: 2 }}
               >
-                <ListItemIcon sx={{ minWidth: 34, color: n.color }}>{n.icon}</ListItemIcon>
+                <ListItemIcon sx={{ minWidth: 34, color: navIconColor(n.color) }}>{n.icon}</ListItemIcon>
                 <ListItemText slotProps={{ primary: { sx: { fontSize: 14 } } }} primary={t(n.label)} />
               </ListItemButton>
             </ListItem>

@@ -6,6 +6,8 @@ import {
   List, ListItem, ListItemButton, ListItemText,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
+import PageHeader from '../common/PageHeader';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import { useCatalogStore } from '../../store/catalogStore';
@@ -111,12 +113,15 @@ export default function IncentiveItemsPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Incentive Items (حافز)</T></Typography>
+      <PageHeader
+        icon={<CardGiftcardOutlinedIcon fontSize="small" />}
+        iconColor="#7b1fa2"
+        title={<T>Incentive Items (حافز)</T>}
+      >
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ open: true, item: null })}>
           <T>Add Item</T>
         </Button>
-      </Stack>
+      </PageHeader>
 
       {error && <Typography color="error" sx={{ mb: 2 }}>{error}</Typography>}
       {loading && <Typography color="text.secondary" sx={{ mb: 2 }}><T>Loading…</T></Typography>}

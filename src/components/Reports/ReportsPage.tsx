@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Box, Typography, Paper, Table, TableHead, TableRow, TableCell, TableBody, Button, Chip } from '@mui/material';
 import type SvgIcon from '@mui/material/SvgIcon';
 import PrintIcon from '@mui/icons-material/Print';
+import BarChartOutlinedIcon from '@mui/icons-material/BarChartOutlined';
+import PageHeader from '../common/PageHeader';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
@@ -165,9 +167,12 @@ export default function ReportsPage() {
           #reports-print-hide { display: none; }
         }
       `}</style>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Reports</T></Typography>
-        <Box id="reports-print-hide" sx={{ display: 'flex', gap: 1 }}>
+      <PageHeader
+        icon={<BarChartOutlinedIcon fontSize="small" />}
+        iconColor="#283593"
+        title={<T>Reports</T>}
+      >
+        <Box id="reports-print-hide" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           <Button variant="outlined" onClick={() => navigate('/wasfaty-claims')}>
             <T>Wasfaty / NUPCO claims</T>
           </Button>
@@ -175,7 +180,7 @@ export default function ReportsPage() {
             <T>Print</T>
           </Button>
         </Box>
-      </Box>
+      </PageHeader>
 
       <Box id="reports-print-area">
       <CentralBranchReport />

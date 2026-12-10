@@ -3,8 +3,9 @@
 // workflow, so they share one nav entry instead of five. Each legacy URL is kept and still opens
 // its own tab: /purchases, /purchase-returns, /vendors, /receiving and /head-office-receiving.
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Box, Tab, Tabs, Typography } from '@mui/material';
+import { Box, Tab, Tabs } from '@mui/material';
 import { useColoredTabStyles } from '../common/tabStyles';
+import PageHeader from '../common/PageHeader';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
 import StorefrontIcon from '@mui/icons-material/Storefront';
@@ -36,10 +37,12 @@ export default function PurchasingHubPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Purchasing Invoice</T></Typography>
-      <Typography variant="caption" color="text.secondary">
-        <T>Vendor invoices, purchase returns, the party master, direct stock receiving and head-office transfers</T>
-      </Typography>
+      <PageHeader
+        icon={<ReceiptLongIcon fontSize="small" />}
+        iconColor="#5d4037"
+        title={<T>Purchasing Invoice</T>}
+        subtitle={<T>Vendor invoices, purchase returns, the party master, direct stock receiving and head-office transfers</T>}
+      />
       <Tabs
         value={tabIndex}
         onChange={(_, value: number) => navigate(TABS[value].path)}

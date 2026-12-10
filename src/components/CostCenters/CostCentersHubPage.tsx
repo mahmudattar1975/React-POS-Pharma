@@ -5,8 +5,9 @@
 // Legacy URLs are preserved so existing links still open the right tab: /cost-centers,
 // /category-map and /expenses.
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Box, Tab, Tabs, Typography } from '@mui/material';
+import { Box, Tab, Tabs } from '@mui/material';
 import { useColoredTabStyles } from '../common/tabStyles';
+import PageHeader from '../common/PageHeader';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CategoryIcon from '@mui/icons-material/Category';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
@@ -31,10 +32,12 @@ export default function CostCentersHubPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Cost Centers &amp; Expenses</T></Typography>
-      <Typography variant="caption" color="text.secondary">
-        <T>Centre structure, category routing rules and expense postings</T>
-      </Typography>
+      <PageHeader
+        icon={<AccountTreeIcon fontSize="small" />}
+        iconColor="#4527a0"
+        title={<T>Cost Centers &amp; Expenses</T>}
+        subtitle={<T>Centre structure, category routing rules and expense postings</T>}
+      />
       <Tabs
         value={tabIndex}
         onChange={(_, value: number) => navigate(TABS[value].path)}

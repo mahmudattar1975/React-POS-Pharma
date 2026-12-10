@@ -5,8 +5,9 @@
 // reusable dosage-instruction library and /wasfaty-mapping the NUPCO approved-list mapping, so
 // existing bookmarks/deep links always land on the right screen.
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Box, Tab, Tabs, Typography } from '@mui/material';
+import { Box, Tab, Tabs } from '@mui/material';
 import { useColoredTabStyles } from '../common/tabStyles';
+import PageHeader from '../common/PageHeader';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import FactoryIcon from '@mui/icons-material/Factory';
@@ -44,10 +45,12 @@ export default function InventoryHubPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Inventory &amp; Expiry</T></Typography>
-      <Typography variant="caption" color="text.secondary">
-        <T>Batch expiry, stock levels, the item master file, the manufacturer file and the dosage library</T>
-      </Typography>
+      <PageHeader
+        icon={<Inventory2Icon fontSize="small" />}
+        iconColor="#2e7d32"
+        title={<T>Inventory &amp; Expiry</T>}
+        subtitle={<T>Batch expiry, stock levels, the item master file, the manufacturer file and the dosage library</T>}
+      />
       <Tabs
         value={tab}
         onChange={(_, value: number) => navigate(TABS[value].path)}

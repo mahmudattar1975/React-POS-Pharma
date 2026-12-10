@@ -11,6 +11,8 @@ import {
   TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import PageHeader from '../common/PageHeader';
 import DownloadIcon from '@mui/icons-material/Download';
 import type { Item } from '../../types/catalog';
 import type { ControlledRegisterKind } from '../../types/controlledRegister';
@@ -203,20 +205,19 @@ export default function ControlledRegisterPage() {
 
   return (
     <Box sx={{ p: 3, maxWidth: 1400 }}>
-      <Stack direction="row" spacing={2} sx={{ mb: 2, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <Box sx={{ flex: 1, minWidth: 260 }}>
-          <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Controlled Drug Register</T></Typography>
-          <Typography variant="caption" color="text.secondary">
-            <T>Immutable stock movements for controlled items, with a running balance per item and branch.</T>
-          </Typography>
-        </Box>
+      <PageHeader
+        icon={<LockOutlinedIcon fontSize="small" />}
+        iconColor="#7d5714"
+        title={<T>Controlled Drug Register</T>}
+        subtitle={<T>Immutable stock movements for controlled items, with a running balance per item and branch.</T>}
+      >
         <Button variant="outlined" startIcon={<DownloadIcon />} onClick={exportCsv} disabled={monthEntries.length === 0}>
           <T>Export CSV</T>
         </Button>
         <Button variant="contained" color="warning" startIcon={<DeleteSweepOutlinedIcon />} onClick={() => setWriteOffOpen(true)}>
           <T>Write off stock</T>
         </Button>
-      </Stack>
+      </PageHeader>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
         <TextField

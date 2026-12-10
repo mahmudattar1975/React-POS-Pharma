@@ -7,6 +7,8 @@ import {
   Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import PageHeader from '../common/PageHeader';
 import type { Prescription } from '../../types/prescriptions';
 import { usePrescriptionStore } from '../../store/prescriptionStore';
 import { useBranchPrescriptions } from '../../store/branchSelectors';
@@ -88,11 +90,12 @@ export default function PrescriptionsPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Prescriptions</T></Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        <T>Every prescription on file, its remaining quantity and refills, and the invoices that
-        dispensed it. Captured at the POS when a controlled or prescription-only item is sold.</T>
-      </Typography>
+      <PageHeader
+        icon={<AssignmentOutlinedIcon fontSize="small" />}
+        iconColor="#1565c0"
+        title={<T>Prescriptions</T>}
+        subtitle={<T>Every prescription on file, its remaining quantity and refills, and the invoices that dispensed it. Captured at the POS when a controlled or prescription-only item is sold.</T>}
+      />
 
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1, mb: 2 }}>
         <Chip size="small" variant="outlined" label={`${rows.length} prescription(s)`} />
