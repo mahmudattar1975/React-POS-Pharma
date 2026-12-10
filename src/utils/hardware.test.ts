@@ -68,5 +68,10 @@ describe('hardware settings validation', () => {
       customerDisplayColumns: expect.any(String),
     });
     expect(validateHardwareSettings({ ...base, customerDisplayConnection: 'mock' })).toEqual({});
+    expect(validateHardwareSettings({ ...base, customerDisplayConnection: 'serial', customerDisplayPortName: '' })).toMatchObject({
+      customerDisplayPortName: expect.any(String),
+    });
+    expect(validateHardwareSettings({ ...base, customerDisplayConnection: 'serial', customerDisplayPortName: 'COM4' })).toEqual({});
+    expect(validateHardwareSettings({ ...base, customerDisplayConnection: 'serial', customerDisplayPortName: 'COM4 ' })).toEqual({});
   });
 });

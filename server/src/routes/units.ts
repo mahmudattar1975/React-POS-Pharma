@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
 import { masterErrorResponse, nextMasterCode, parseMasterId, parseMasterWrite } from './masterHelpers.js';
 
@@ -40,7 +40,7 @@ unitsRouter.get('/', async (_req, res) => {
   }
 });
 
-unitsRouter.post('/', requireAdmin, async (req, res) => {
+unitsRouter.post('/', requirePermission('masters.units.edit'), async (req, res) => {
   try {
     const input = parseMasterWrite(req.body);
     const codes = await prisma.unit.findMany({ select: { unitCode: true } });
@@ -60,7 +60,7 @@ unitsRouter.post('/', requireAdmin, async (req, res) => {
   }
 });
 
-unitsRouter.patch('/:id', requireAdmin, async (req, res) => {
+unitsRouter.patch('/:id', requirePermission('masters.units.edit'), async (req, res) => {
   try {
     const id = parseMasterId(req.params.id);
     const input = parseMasterWrite(req.body);

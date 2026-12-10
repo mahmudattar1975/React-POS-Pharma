@@ -40,6 +40,9 @@ export function validateHardwareSettings(s: HardwareSettings): HardwareFieldErro
       const port = Number(s.customerDisplayPort);
       if (!Number.isSafeInteger(port) || port < 1 || port > 65535) errors.customerDisplayPort = 'Port must be 1-65535.';
     }
+    if (s.customerDisplayConnection === 'serial' && !/^COM\d{1,3}$/i.test(s.customerDisplayPortName.trim())) {
+      errors.customerDisplayPortName = 'Enter the serial port (e.g. COM4).';
+    }
   }
 
   return errors;

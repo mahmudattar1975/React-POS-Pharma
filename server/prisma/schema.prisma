@@ -70,8 +70,10 @@ model Sale {
   // Phase 5.2: central branch reports filter by company + branch + date range, so the composite
   // ends in `date` (the old [companyId, branchId] prefix is covered by this index).
   @@index([companyId, branchId, date])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("sales")
 }
 
@@ -119,8 +121,10 @@ model SaleLine {
   unitCostPrice Decimal @default(0) @db.Decimal(12, 3)
   totalCost     Decimal @default(0) @db.Decimal(12, 3)
 
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("sale_lines")
 }
 
@@ -136,8 +140,10 @@ model Payment {
   insuranceCompany      String? @db.NVarChar(100)
   insuranceApprovalCode String? @db.NVarChar(50)
 
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("payments")
 }
 
@@ -160,8 +166,10 @@ model ReturnRecord {
 
   @@index([branchId])
   @@index([companyId, branchId, date])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("return_records")
 }
 
@@ -176,8 +184,10 @@ model ReturnLine {
   qty          Int
   refundAmount Decimal @db.Decimal(12, 3)
 
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("return_lines")
 }
 
@@ -215,8 +225,10 @@ model Branch {
   @@index([isActive])
   @@index([companyId])
   @@index([companyId, isHq])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("branches")
 }
 
@@ -233,8 +245,10 @@ model DocumentCounter {
   updatedAt  DateTime @updatedAt
 
   @@id([companyId, branchId, docKind])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("document_counters")
 }
 
@@ -274,8 +288,10 @@ model PurchaseInvoiceMirror {
 
   @@index([companyId, branchId, date])
   @@index([vendorInvoiceNo])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("purchase_invoices")
 }
 
@@ -304,8 +320,10 @@ model PurchaseLineMirror {
 
   @@index([purchaseInvoiceId])
   @@index([itemId])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("purchase_lines")
 }
 
@@ -441,8 +459,10 @@ model Item {
   @@index([atcCode])
   @@index([sfdaRegistrationNo])
   @@index([isActive])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("items")
 }
 
@@ -464,8 +484,10 @@ model Brand {
 
   @@index([manufacturerId])
   @@index([isActive])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("BrandMaster")
 }
 
@@ -482,8 +504,10 @@ model Unit {
   legacyCodes UnitLegacyCode[]
 
   @@index([isActive])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("Units")
 }
 
@@ -496,8 +520,10 @@ model UnitLegacyCode {
   unit       Unit   @relation(fields: [unitId], references: [unitId], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([unitId])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("UnitLegacyCodes")
 }
 
@@ -512,8 +538,10 @@ model Location {
   isActive     Boolean @default(true) @map("IsActive")
 
   @@index([isActive])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("Locations")
 }
 
@@ -534,8 +562,10 @@ model Manufacturer {
   legacyCodes      ManufacturerLegacyCode[]
 
   @@index([isActive])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("Manufacturers")
 }
 
@@ -549,8 +579,10 @@ model ManufacturerLegacyCode {
   manufacturer   Manufacturer @relation(fields: [manufacturerId], references: [manufacturerId], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([manufacturerId])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("ManufacturerLegacyCodes")
 }
 
@@ -580,8 +612,10 @@ model Vendor {
 
   @@index([typeFlag])
   @@index([isActive])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("CustVendor")
 }
 
@@ -602,8 +636,10 @@ model ItemCategory {
   items           Item[]         @relation("ItemMainCategory")
   subCategoryItems Item[]        @relation("ItemSubCategory")
 
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("Categories")
 }
 
@@ -631,8 +667,10 @@ model Batch {
 
   @@index([branchId, itemId, batchNo])
   @@index([companyId, branchId, itemId, batchNo])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("batches")
 }
 
@@ -657,8 +695,10 @@ model ReceivingBackupEvent {
   @@index([companyId, branchId, itemId, batchNo])
   // Phase 5.2: central receiving-volume report by branch over a date range.
   @@index([companyId, branchId, createdAt])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("receiving_backup_events")
 }
 
@@ -692,8 +732,10 @@ model StockTransfer {
   @@index([companyId, fromBranchId, status])
   @@index([companyId, toBranchId, status])
   @@index([sourceRequestId], map: "IX_st_request")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("stock_transfers")
 }
 
@@ -715,8 +757,10 @@ model StockTransferLine {
 
   @@unique([transferId, lineNo])
   @@index([transferId])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("stock_transfer_lines")
 }
 
@@ -740,8 +784,10 @@ model ItemDailySales {
   @@id([companyId, branchId, itemId, salesDate], map: "PK_item_daily_sales")
   @@index([companyId, branchId, salesDate], map: "IX_ids_branch_date")
   @@index([companyId, itemId, salesDate], map: "IX_ids_item_date")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("item_daily_sales")
 }
 
@@ -766,11 +812,13 @@ model ReplenishmentPolicy {
   minOrderQty           Int      @default(0)
   orderMultipleOverride Int?
   autoSuggest           Boolean  @default(true)
-  updatedBy             String?  @db.NVarChar(100)
+  updatedBy             String?  @db.NVarChar(30)
   updatedAt             DateTime @updatedAt
 
   @@index([companyId, scopeType, scopeId], map: "IX_rp_scope")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("replenishment_policies")
 }
 
@@ -805,8 +853,10 @@ model ReplenishmentRequest {
   @@unique([companyId, idempotencyKey], map: "UQ_rr_idem")
   @@index([companyId, branchId, status, submittedAt], map: "IX_rr_branch_status")
   @@index([companyId, status, submittedAt], map: "IX_rr_company_status")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("replenishment_requests")
 }
 
@@ -845,8 +895,10 @@ model ReplenishmentRequestLine {
   @@unique([requestId, lineNo])
   @@index([requestId], map: "IX_rrl_request")
   @@index([itemId, lineStatus], map: "IX_rrl_item_status")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("replenishment_request_lines")
 }
 
@@ -872,7 +924,7 @@ model PurchaseOrder {
   vat            Decimal   @default(0) @db.Decimal(12, 3)
   total          Decimal   @default(0) @db.Decimal(12, 3)
   notes          String?   @db.NVarChar(1000)
-  createdBy      String    @db.NVarChar(100)
+  createdBy      String    @db.NVarChar(30)
   approvedBy     String?   @db.NVarChar(100)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -883,7 +935,9 @@ model PurchaseOrder {
   @@unique([companyId, poNo], map: "UQ_po_no")
   @@index([companyId, vendorId, status, orderDate], map: "IX_po_vendor_status")
   @@index([companyId, status, expectedDate], map: "IX_po_status_eta")
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("purchase_orders")
 }
 
@@ -915,8 +969,10 @@ model PurchaseOrderLine {
   @@unique([poId, lineNo])
   @@index([poId], map: "IX_pol_po")
   @@index([itemId], map: "IX_pol_item")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("purchase_order_lines")
 }
 
@@ -930,8 +986,10 @@ model PurchaseOrderSource {
 
   @@id([poLineId, requestLineId], map: "PK_purchase_order_sources")
   @@index([requestLineId], map: "IX_pos_request_line")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("purchase_order_sources")
 }
 
@@ -950,8 +1008,10 @@ model Offer {
   activeTo   DateTime
   label      String @db.NVarChar(100)
 
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("offers")
 }
 
@@ -984,8 +1044,10 @@ model DeliverySetting {
   // one-to-one on branchId alone; the composite FK in the database enforces the link.
 
   @@id([companyId, branchId])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("delivery_settings")
 }
 
@@ -1005,8 +1067,10 @@ model Courier {
   orders DeliveryOrder[]
 
   @@index([companyId, branchId])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("couriers")
 }
 
@@ -1055,8 +1119,10 @@ model DeliveryOrder {
   @@index([companyId, branchId, status])
   @@index([companyId, status, requestedAt])
   @@index([branchId, status])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("delivery_orders")
 }
 
@@ -1077,8 +1143,10 @@ model DeliveryOrderLine {
 
   @@unique([orderId, lineNo])
   @@index([orderId])
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("delivery_order_lines")
 }
 
@@ -1102,7 +1170,137 @@ model NotificationDelivery {
 
   @@unique([companyId, channel, dedupeKey, recipient], map: "UQ_nd_dedupe")
   @@index([companyId, channel, createdAt], map: "IX_nd_company_channel_time")
-  createdBy String? @map("CreatedBy") @db.NVarChar(100)
-  updatedBy String? @map("UpdatedBy") @db.NVarChar(100)
+  createdBy String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int? @map("CreatedById")
+  updatedById Int? @map("UpdatedById")
   @@map("notification_deliveries")
+}
+
+// ---- Users & permissions (RBAC Phase 1) --------------------------------------
+// cashier is owned by dotnet-pos EF; this read model exists so the React server can
+// enforce permissions and stamp audit actors. Audit Id columns are plain ints here
+// (the FKs to cashier live in the database, mirroring the other cross-owned tables).
+model Cashier {
+  id                 Int       @id @map("Id")
+  username           String    @unique @map("Username") @db.NVarChar(50)
+  passwordHash       String    @map("PasswordHash") @db.NVarChar(Max)
+  fullName           String    @map("FullName") @db.NVarChar(100)
+  isActive           Boolean   @default(true) @map("IsActive")
+  isAdmin            Boolean   @default(false) @map("IsAdmin")
+  createdOn          DateTime  @default(now()) @map("CreatedOn")
+  email              String?   @map("Email") @db.NVarChar(150)
+  phone              String?   @map("Phone") @db.NVarChar(30)
+  defaultBranchId    String?   @map("DefaultBranchId") @db.NVarChar(100)
+  mustChangePassword Boolean   @default(false) @map("MustChangePassword")
+  failedLoginCount   Int       @default(0) @map("FailedLoginCount")
+  lockedUntil        DateTime? @map("LockedUntil")
+  lastLoginAt        DateTime? @map("LastLoginAt")
+  permissionVersion  Int       @default(1) @map("PermissionVersion")
+  createdBy          String?   @map("CreatedBy") @db.NVarChar(30)
+  updatedBy          String?   @map("UpdatedBy") @db.NVarChar(30)
+  createdById        Int?      @map("CreatedById")
+  updatedById        Int?      @map("UpdatedById")
+
+  roles              CashierRole[]
+  branches           CashierBranch[]
+  permissionOverrides CashierPermissionOverride[]
+
+  @@map("cashier")
+}
+
+model Role {
+  id          Int      @id @default(autoincrement()) @map("Id")
+  companyId   String   @default("cc-co-001") @db.NVarChar(100)
+  code        String   @db.NVarChar(50)
+  nameEn      String   @db.NVarChar(100)
+  nameAr      String   @db.NVarChar(100)
+  description String?  @db.NVarChar(500)
+  isSystem    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdBy   String?  @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String?  @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?     @map("CreatedById")
+  updatedById Int?     @map("UpdatedById")
+
+  users       CashierRole[]
+  permissions RolePermission[]
+
+  @@unique([companyId, code])
+  @@map("roles")
+}
+
+model Permission {
+  code        String  @id @db.NVarChar(80)
+  module      String  @db.NVarChar(50)
+  nameEn      String  @db.NVarChar(150)
+  nameAr      String? @db.NVarChar(150)
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
+
+  roles     RolePermission[]
+  overrides CashierPermissionOverride[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId         Int        @map("RoleId")
+  role           Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionCode String     @map("PermissionCode") @db.NVarChar(80)
+  permission     Permission @relation(fields: [permissionCode], references: [code], onDelete: NoAction)
+  createdBy      String?    @map("CreatedBy") @db.NVarChar(30)
+  updatedBy      String?    @map("UpdatedBy") @db.NVarChar(30)
+  createdById    Int?       @map("CreatedById")
+  updatedById    Int?       @map("UpdatedById")
+
+  @@id([roleId, permissionCode])
+  @@map("role_permissions")
+}
+
+model CashierRole {
+  cashierId   Int     @map("CashierId")
+  cashier     Cashier @relation(fields: [cashierId], references: [id], onDelete: Cascade)
+  roleId      Int     @map("RoleId")
+  role        Role    @relation(fields: [roleId], references: [id], onDelete: NoAction)
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
+
+  @@id([cashierId, roleId])
+  @@map("cashier_roles")
+}
+
+model CashierBranch {
+  cashierId   Int     @map("CashierId")
+  cashier     Cashier @relation(fields: [cashierId], references: [id], onDelete: Cascade)
+  companyId   String  @default("cc-co-001") @db.NVarChar(100)
+  branchId    String  @map("BranchId") @db.NVarChar(100)
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
+
+  @@id([cashierId, branchId])
+  @@map("cashier_branches")
+}
+
+model CashierPermissionOverride {
+  cashierId      Int        @map("CashierId")
+  cashier        Cashier    @relation(fields: [cashierId], references: [id], onDelete: Cascade)
+  permissionCode String     @map("PermissionCode") @db.NVarChar(80)
+  permission     Permission @relation(fields: [permissionCode], references: [code], onDelete: NoAction)
+  isAllow        Boolean    @map("IsAllow")
+  createdBy      String?    @map("CreatedBy") @db.NVarChar(30)
+  updatedBy      String?    @map("UpdatedBy") @db.NVarChar(30)
+  createdById    Int?       @map("CreatedById")
+  updatedById    Int?       @map("UpdatedById")
+
+  @@id([cashierId, permissionCode])
+  @@map("cashier_permission_overrides")
 }

@@ -61,5 +61,20 @@ export async function verifyToken(token: string, config: AuthConfig): Promise<Pr
     if (!branchId) throw new Error('invalid branchId claim');
   }
 
-  return { cashierId, username, fullName, roles, isAdmin, companyId, branchId, claims: payload };
+  // RBAC v2 snapshot claims issued by dotnet-pos (comma-joined codes / version number).
+  // Legacy tokens have neither and simply get empty snapshots; DB checks still apply.
+  const permsRaw = firstClaim(claims, ['perms']);
+  const permissions = Array.isArray(permsRaw)
+    ? permsRaw.filter((value): value is string => typeof value === 'string')
+    : typeof permsRaw === 'string' && permsRaw !== ''
+      ? permsRaw.split(',').filter(Boolean)
+      : [];
+  const permVerRaw = firstClaim(claims, ['permVer']);
+  const permVersion = typeof permVerRaw === 'number' && Number.isSafeInteger(permVerRaw)
+    ? permVerRaw
+    : typeof permVerRaw === 'string' && /^\d+$/.test(permVerRaw)
+      ? Number(permVerRaw)
+      : null;
+
+  return { cashierId, username, fullName, roles, permissions, permVersion, isAdmin, companyId, branchId, claims: payload };
 }

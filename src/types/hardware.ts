@@ -12,7 +12,7 @@ export type TerminalConnection = 'disabled' | 'mock' | 'tcp' | 'serial' | 'cloud
 export type DrawerConnection = 'disabled' | 'mock' | 'printer' | 'relay';
 // Customer-facing line display (2x20 VFD or similar). Serial needs the System.IO.Ports package on
 // the local service, so it is not offered until that driver exists.
-export type CustomerDisplayConnection = 'disabled' | 'mock' | 'tcp';
+export type CustomerDisplayConnection = 'disabled' | 'mock' | 'tcp' | 'serial';
 // Split payments can carry several card rows (e.g. part mada, part Visa). The terminal can be
 // called once per row (each approval reconciles to its own tender) or once for the summed amount.
 export type SplitTenderMode = 'per-tender' | 'summed';
@@ -45,6 +45,7 @@ export interface HardwareSettings {
   customerDisplayConnection: CustomerDisplayConnection;
   customerDisplayAddress: string;
   customerDisplayPort: number;
+  customerDisplayPortName: string; // USB-serial displays (e.g. BIXOLON BCD on a virtual COM port)
   customerDisplayColumns: number; // characters per line (20 is the common 2x20 VFD)
 }
 
@@ -69,6 +70,7 @@ export const DEFAULT_HARDWARE_SETTINGS: HardwareSettings = {
   customerDisplayConnection: 'disabled',
   customerDisplayAddress: '127.0.0.1',
   customerDisplayPort: 0,
+  customerDisplayPortName: '',
   customerDisplayColumns: 20,
 };
 
@@ -91,6 +93,7 @@ export const CUSTOMER_DISPLAY_CONNECTIONS: { id: CustomerDisplayConnection; labe
   { id: 'disabled', label: 'Disabled' },
   { id: 'mock', label: 'Mock (test)' },
   { id: 'tcp', label: 'TCP/IP' },
+  { id: 'serial', label: 'Serial (USB)' },
 ];
 
 // Answers from the local hardware service (dotnet-pos /Hardware/*). Amounts are SAR and the

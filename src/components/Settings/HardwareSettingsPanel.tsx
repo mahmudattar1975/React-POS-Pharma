@@ -400,6 +400,18 @@ export default function HardwareSettingsPanel() {
                   />
                 </>
               )}
+              {form.customerDisplayConnection === 'serial' && (
+                <TextField
+                  size="small"
+                  label={tr('Serial port')}
+                  placeholder="COM4"
+                  value={form.customerDisplayPortName}
+                  onChange={(e) => set('customerDisplayPortName', e.target.value)}
+                  error={!!errors.customerDisplayPortName}
+                  helperText={errors.customerDisplayPortName ?? tr('USB display port from Device Manager')}
+                  sx={{ width: 200 }}
+                />
+              )}
               <TextField
                 size="small"
                 type="number"

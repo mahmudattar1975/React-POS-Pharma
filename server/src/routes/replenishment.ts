@@ -14,7 +14,7 @@ import {
   validateCreateRequest,
 } from '../replenishment/requests.js';
 import { assertBranchAcceptsWrites } from '../branchActive.js';
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission } from '../auth/middleware.js';
 import { securityAudit, type AuditOutcome } from '../audit.js';
 import { oneOf } from '../validation/common.js';
 import {
@@ -227,9 +227,9 @@ replenishmentRouter.post('/requests/:id/cancel', async (req: Request, res: Respo
 });
 
 // Phase 2 (HQ): inbox decisions, consolidation plan, and purchase orders. Every route below is
-// administrator-only (requireAdmin) — branch users never reach HQ data, and shortage DTOs still
+// administrator-only (requirePermission) — branch users never reach HQ data, and shortage DTOs still
 // carry no cost/vendor fields.
-replenishmentRouter.get('/hq/requests', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/hq/requests', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const status = oneOf(
@@ -251,7 +251,7 @@ replenishmentRouter.get('/hq/requests', requireAdmin, async (req: Request, res: 
   }
 });
 
-replenishmentRouter.post('/requests/:id/approve', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/requests/:id/approve', requirePermission('inventory.transfers.approve'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const decision = validateApproveBody(req.body);
@@ -276,7 +276,7 @@ replenishmentRouter.post('/requests/:id/approve', requireAdmin, async (req: Requ
   }
 });
 
-replenishmentRouter.post('/requests/:id/reject', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/requests/:id/reject', requirePermission('inventory.transfers.reject'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const { note } = validateRejectBody(req.body);
@@ -298,7 +298,7 @@ replenishmentRouter.post('/requests/:id/reject', requireAdmin, async (req: Reque
   }
 });
 
-replenishmentRouter.get('/hq/consolidation', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/hq/consolidation', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const includePending = req.query.includePending === '1' || req.query.includePending === 'true';
@@ -309,7 +309,7 @@ replenishmentRouter.get('/hq/consolidation', requireAdmin, async (req: Request, 
   }
 });
 
-replenishmentRouter.post('/hq/orders', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/hq/orders', requirePermission('purchasing.invoice.create'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const input = validateCreatePurchaseOrders(req.body);
@@ -331,7 +331,7 @@ replenishmentRouter.post('/hq/orders', requireAdmin, async (req: Request, res: R
   }
 });
 
-replenishmentRouter.get('/hq/orders', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/hq/orders', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const status = oneOf(
@@ -350,7 +350,7 @@ replenishmentRouter.get('/hq/orders', requireAdmin, async (req: Request, res: Re
   }
 });
 
-replenishmentRouter.get('/hq/orders/:id', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/hq/orders/:id', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const order = await getPurchaseOrder(prisma, { companyId: tenant.companyId, id: req.params.id });
@@ -364,7 +364,7 @@ replenishmentRouter.get('/hq/orders/:id', requireAdmin, async (req: Request, res
   }
 });
 
-replenishmentRouter.post('/hq/orders/:id/send', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/hq/orders/:id/send', requirePermission('purchasing.invoice.create'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const outcome = await sendPurchaseOrder(prisma, {
@@ -385,7 +385,7 @@ replenishmentRouter.post('/hq/orders/:id/send', requireAdmin, async (req: Reques
 });
 
 // Phase 3: allocation preview/confirm, PO receiving, and branch receipt confirmation.
-replenishmentRouter.get('/hq/allocation/preview', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/hq/allocation/preview', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const preview = await previewAllocation(prisma, tenant.companyId);
@@ -395,7 +395,7 @@ replenishmentRouter.get('/hq/allocation/preview', requireAdmin, async (req: Requ
   }
 });
 
-replenishmentRouter.post('/hq/allocation/confirm', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/hq/allocation/confirm', requirePermission('inventory.transfers.approve'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const decisions = validateConfirmBody(req.body);
@@ -415,7 +415,7 @@ replenishmentRouter.post('/hq/allocation/confirm', requireAdmin, async (req: Req
   }
 });
 
-replenishmentRouter.post('/hq/orders/:id/receive', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/hq/orders/:id/receive', requirePermission('inventory.stock.adjust'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const lines = validateReceivePoBody(req.body);
@@ -459,7 +459,7 @@ replenishmentRouter.post('/requests/:id/receive', async (req: Request, res: Resp
 });
 
 // Phase 4: policies (admin), HQ reports (admin), derived notifications (scoped).
-replenishmentRouter.get('/policies', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/policies', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const policies = await listPolicies(prisma, tenant.companyId);
@@ -469,7 +469,7 @@ replenishmentRouter.get('/policies', requireAdmin, async (req: Request, res: Res
   }
 });
 
-replenishmentRouter.put('/policies', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.put('/policies', requirePermission('inventory.stock.adjust'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const input = validatePolicyBody(req.body);
@@ -496,7 +496,7 @@ replenishmentRouter.get('/policies/effective', async (req: Request, res: Respons
   }
 });
 
-replenishmentRouter.get('/reports/fill-rate', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/reports/fill-rate', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     res.json(await buildFillRate(prisma, tenant.companyId));
@@ -505,7 +505,7 @@ replenishmentRouter.get('/reports/fill-rate', requireAdmin, async (req: Request,
   }
 });
 
-replenishmentRouter.get('/reports/cycle-time', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/reports/cycle-time', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     res.json(await buildCycleTime(prisma, tenant.companyId));
@@ -514,7 +514,7 @@ replenishmentRouter.get('/reports/cycle-time', requireAdmin, async (req: Request
   }
 });
 
-replenishmentRouter.get('/reports/stockouts', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/reports/stockouts', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const branchId =
@@ -525,7 +525,7 @@ replenishmentRouter.get('/reports/stockouts', requireAdmin, async (req: Request,
   }
 });
 
-replenishmentRouter.get('/reports/vendor-otif', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/reports/vendor-otif', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     res.json(await buildVendorOtif(prisma, tenant.companyId));
@@ -534,7 +534,7 @@ replenishmentRouter.get('/reports/vendor-otif', requireAdmin, async (req: Reques
   }
 });
 
-replenishmentRouter.get('/reports/suggestion-accuracy', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/reports/suggestion-accuracy', requirePermission('reports.view'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     res.json(await buildSuggestionAccuracy(prisma, tenant.companyId));
@@ -558,7 +558,7 @@ replenishmentRouter.get('/notifications', async (req: Request, res: Response) =>
 });
 
 // Phase 5: external notification settings (admin), test send, and manual dispatch.
-replenishmentRouter.get('/notifications/settings', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.get('/notifications/settings', requirePermission('notifications.manage'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     res.json(await getNotifySettingsView(tenant));
@@ -567,7 +567,7 @@ replenishmentRouter.get('/notifications/settings', requireAdmin, async (req: Req
   }
 });
 
-replenishmentRouter.put('/notifications/settings', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.put('/notifications/settings', requirePermission('notifications.manage'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const view = await updateNotifySettings(req.body, tenant);
@@ -579,7 +579,7 @@ replenishmentRouter.put('/notifications/settings', requireAdmin, async (req: Req
   }
 });
 
-replenishmentRouter.post('/notifications/test', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/notifications/test', requirePermission('notifications.manage'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -616,7 +616,7 @@ replenishmentRouter.post('/notifications/test', requireAdmin, async (req: Reques
   }
 });
 
-replenishmentRouter.post('/notifications/dispatch', requireAdmin, async (req: Request, res: Response) => {
+replenishmentRouter.post('/notifications/dispatch', requirePermission('notifications.manage'), async (req: Request, res: Response) => {
   try {
     const tenant = tenantOf(req);
     const summary = await dispatchNotifications(prisma, tenant);

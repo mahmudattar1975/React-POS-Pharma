@@ -59,6 +59,12 @@ function parseEnvelope(raw: string | null): AuthEnvelope {
         username: stored.username,
         fullName: stored.fullName,
         isAdmin: stored.isAdmin,
+        ...(Array.isArray(stored.roles) ? { roles: stored.roles.filter((r): r is string => typeof r === 'string') } : {}),
+        ...(Array.isArray(stored.permissions) ? { permissions: stored.permissions.filter((p): p is string => typeof p === 'string') } : {}),
+        ...(typeof stored.permVersion === 'number' ? { permVersion: stored.permVersion } : {}),
+        ...(typeof stored.mustChangePassword === 'boolean' ? { mustChangePassword: stored.mustChangePassword } : {}),
+        ...(typeof stored.branchId === 'string' ? { branchId: stored.branchId } : {}),
+        ...(typeof stored.companyId === 'string' ? { companyId: stored.companyId } : {}),
       },
       legacyToken,
       malformed: false,
@@ -116,6 +122,12 @@ export const useAuthStore = create<AuthState>()((set) => ({
       username: session.username,
       fullName: session.fullName,
       isAdmin: session.isAdmin,
+      roles: session.roles,
+      permissions: session.permissions,
+      permVersion: session.permVersion,
+      mustChangePassword: session.mustChangePassword,
+      branchId: session.branchId,
+      companyId: session.companyId,
     });
     set({ session });
     // Persisted stores resolve their namespace from the current token. A company switch must

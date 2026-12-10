@@ -3,7 +3,7 @@
 // data now lives in the separate dotnet_pos database: commission_item holds the curated item list
 // and pos/pos_item hold the commission ledger (see prisma/dotnet-pos-schema.prisma).
 import { Router, type Request, type Response } from 'express';
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission } from '../auth/middleware.js';
 import {
   Prisma,
   type CommissionItem,
@@ -151,7 +151,7 @@ incentivesRouter.get('/active', async (req, res) => {
   }
 });
 
-incentivesRouter.post('/items', requireAdmin, async (req, res) => {
+incentivesRouter.post('/items', requirePermission('incentives.items.manage'), async (req, res) => {
   try {
     const tenant = tenantOf(req);
     const b = (req.body ?? {}) as Record<string, unknown>;
@@ -204,7 +204,7 @@ incentivesRouter.post('/items', requireAdmin, async (req, res) => {
   }
 });
 
-incentivesRouter.put('/items/:id', requireAdmin, async (req, res) => {
+incentivesRouter.put('/items/:id', requirePermission('incentives.items.manage'), async (req, res) => {
   try {
     const id = parsePositiveId(req.params.id);
     if (id === null) {
@@ -265,7 +265,7 @@ incentivesRouter.put('/items/:id', requireAdmin, async (req, res) => {
   }
 });
 
-incentivesRouter.delete('/items/:id', requireAdmin, async (req, res) => {
+incentivesRouter.delete('/items/:id', requirePermission('incentives.items.manage'), async (req, res) => {
   try {
     const id = parsePositiveId(req.params.id);
     if (id === null) {
@@ -431,7 +431,7 @@ async function applyCommission(
   });
 }
 
-incentivesRouter.post('/records', requireAdmin, async (req, res) => {
+incentivesRouter.post('/records', requirePermission('incentives.records.create'), async (req, res) => {
   try {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const invoiceNo = String(b.invoiceNo ?? '').trim();

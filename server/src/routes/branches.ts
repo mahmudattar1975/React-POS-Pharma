@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
 import { tenantOf } from '../tenant.js';
 import { normalizeBranchCode, type BranchRecord } from '../branches.js';
@@ -152,7 +152,7 @@ branchesRouter.get('/', async (req, res) => {
   }
 });
 
-branchesRouter.post('/', requireAdmin, async (req, res) => {
+branchesRouter.post('/', requirePermission('settings.branches.edit'), async (req, res) => {
   try {
     const value = validate(req.body as Record<string, unknown>, true);
     const tenant = tenantOf(req);
@@ -183,7 +183,7 @@ branchesRouter.post('/', requireAdmin, async (req, res) => {
   }
 });
 
-branchesRouter.patch('/:id', requireAdmin, async (req, res) => {
+branchesRouter.patch('/:id', requirePermission('settings.branches.edit'), async (req, res) => {
   try {
     const tenant = tenantOf(req);
     // findFirst keeps another company's branch invisible even when its id is known.

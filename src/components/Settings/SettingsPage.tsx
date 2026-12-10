@@ -16,6 +16,7 @@ import RsdSettingsPanel from './RsdSettingsPanel';
 import HardwareSettingsPanel from './HardwareSettingsPanel';
 import NotifySettingsPanel from './NotifySettingsPanel';
 import BranchesPanel from './BranchesPanel';
+import UsersRolesPanel from './UsersRolesPanel';
 
 // Settings owns the ZATCA SETUP: the company/device identity the certificate is issued to and the
 // onboarding wizard. The invoice lifecycle moved to the till (Point of Sale > ZATCA sales
@@ -127,6 +128,16 @@ export default function SettingsPage() {
       </Paper>
 
       <BranchesPanel />
+
+      <Box sx={{ mt: 3 }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+          <T>Users &amp; Roles</T>
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          <T>Branch user accounts, role assignments and the fine-grained permission matrix enforced by both servers.</T>
+        </Typography>
+        <UsersRolesPanel />
+      </Box>
 
       <Box sx={{ mt: 3 }}>
         <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>

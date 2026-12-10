@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission } from '../auth/middleware.js';
 import { confirmationMatches, requireConfirmation } from '../auth/confirmation.js';
 import { audited } from '../audit.js';
 import { config } from '../config.js';
@@ -43,7 +43,7 @@ onboardingRouter.get('/settings', async (req, res) => {
   }
 });
 
-onboardingRouter.put('/settings', requireAdmin, async (req, res) => {
+onboardingRouter.put('/settings', requirePermission('settings.zatca'), async (req, res) => {
   try {
     // Audit the field NAMES only: the body contains seller identity, never log its values.
     const fields = Object.keys((req.body ?? {}) as Record<string, unknown>).length;
@@ -58,7 +58,7 @@ onboardingRouter.put('/settings', requireAdmin, async (req, res) => {
   }
 });
 
-onboardingRouter.post('/environment', requireAdmin, async (req, res) => {
+onboardingRouter.post('/environment', requirePermission('settings.zatca'), async (req, res) => {
   const { environment } = req.body as { environment?: string };
   if (!environment || !VALID_ENVS.includes(environment as ZatcaEnv)) {
     res.status(400).json({ error: `environment must be one of: ${VALID_ENVS.join(', ')}` });
@@ -82,7 +82,7 @@ onboardingRouter.post('/environment', requireAdmin, async (req, res) => {
   }
 });
 
-onboardingRouter.post('/mode', requireAdmin, async (req, res) => {
+onboardingRouter.post('/mode', requirePermission('settings.zatca'), async (req, res) => {
   const { mode } = req.body as { mode?: string };
   if (!mode || !VALID_MODES.includes(mode as ZatcaMode)) {
     res.status(400).json({ error: `mode must be one of: ${VALID_MODES.join(', ')}` });
@@ -106,7 +106,7 @@ onboardingRouter.post('/mode', requireAdmin, async (req, res) => {
   }
 });
 
-onboardingRouter.post('/compliance', requireAdmin, async (req, res) => {
+onboardingRouter.post('/compliance', requirePermission('settings.zatca'), async (req, res) => {
   const { otp } = req.body as { otp?: string };
   if (!otp) {
     res.status(400).json({ error: 'otp is required - get it from your Fatoora portal account (Onboard New Solution Unit)' });
@@ -126,7 +126,7 @@ onboardingRouter.post('/compliance', requireAdmin, async (req, res) => {
   }
 });
 
-onboardingRouter.post('/compliance-check', requireAdmin, async (req, res) => {
+onboardingRouter.post('/compliance-check', requirePermission('settings.zatca'), async (req, res) => {
   try {
     await withTenant(tenantOf(req), async () => {
       res.json(await audited(req, 'zatca.compliance.check', {
@@ -141,7 +141,7 @@ onboardingRouter.post('/compliance-check', requireAdmin, async (req, res) => {
 
 onboardingRouter.post(
   '/production',
-  requireAdmin,
+  requirePermission('settings.zatca'),
   requireConfirmation(ZATCA_CONFIRMATIONS.productionCsid, 'zatca.csid.production'),
   async (req, res) => {
     try {

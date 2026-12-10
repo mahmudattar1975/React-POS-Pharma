@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { Router } from 'express';
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
 import {
   barcodeKey, isCosmeticCategory, isCosmeticImport, ITEM_IMPORT_NONE, validateItemImportBody,
@@ -189,7 +189,7 @@ async function replaceAliases(itemId: number, codes: string[]): Promise<AliasSna
   await prisma.$executeRaw`DELETE FROM [dbo].[ItemBarcodes] WHERE [ItemId] = ${itemId}`;
   for (const code of codes) {
     await prisma.$executeRaw`
-      INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode], [CreatedBy]) VALUES (${itemId}, ${code}, ${currentActor()})
+      INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode], [CreatedBy], [CreatedById]) VALUES (${itemId}, ${code}, ${currentActor().username}, ${currentActor().id})
     `;
   }
   return { itemId, before };
@@ -521,7 +521,7 @@ itemsRouter.get('/by-barcode/:code', async (req, res) => {
   }
 });
 
-itemsRouter.post('/import', requireAdmin, async (req, res) => {
+itemsRouter.post('/import', requirePermission('inventory.items.import'), async (req, res) => {
   let inputs: ItemImportInput[];
   try {
     inputs = validateItemImportBody(req.body).items;
@@ -861,7 +861,7 @@ itemsRouter.post('/import', requireAdmin, async (req, res) => {
           await prisma.$executeRaw`DELETE FROM [dbo].[ItemBarcodes] WHERE [ItemId] = ${snapshot.itemId}`;
           for (const row of snapshot.before) {
             await prisma.$executeRaw`
-              INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode], [CreatedBy]) VALUES (${row.ItemId}, ${row.Barcode}, ${currentActor()})
+              INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode], [CreatedBy], [CreatedById]) VALUES (${row.ItemId}, ${row.Barcode}, ${currentActor().username}, ${currentActor().id})
             `;
           }
         } catch (rollbackErr) {

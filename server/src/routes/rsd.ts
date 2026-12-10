@@ -6,7 +6,7 @@
 // Reporting is deliberately synchronous per unit. The POS calls this after the sale is already
 // saved locally; a 5xx/503 means "not reported yet, queue a retry", never "the sale failed".
 import { Router, type Request, type Response } from 'express';
-import { requireAdmin } from '../auth/middleware.js';
+import { requirePermission } from '../auth/middleware.js';
 import { confirmationMatches, requireConfirmation } from '../auth/confirmation.js';
 import { audited } from '../audit.js';
 import { getRsdEnvironment, getRsdMode } from '../rsd/config.js';
@@ -84,7 +84,7 @@ rsdRouter.post('/sales', async (req, res) => {
 });
 
 // Report the cancellation of one pack (a full return). Refused unless the sale was accepted.
-rsdRouter.post('/sales/cancel', requireAdmin, async (req, res) => {
+rsdRouter.post('/sales/cancel', requirePermission('pos.sale.void'), async (req, res) => {
   try {
     const tenant = tenantOf(req);
     await withTenant(tenant, () => audited(req, 'rsd.sale.cancel', movementDetail('cancel'),
@@ -126,7 +126,7 @@ rsdRouter.get('/units/:gtin/:serialNo', async (req, res) => {
 // than the unit data (for example FC 21017, or a corrected credential). It clears the terminal
 // flag on the existing record and keeps every attempt; the next report sends again. The outbox's
 // Retry button calls this before resending, which is the browser equivalent of --retry-rejected.
-rsdRouter.post('/reopen', requireAdmin, async (req, res) => {
+rsdRouter.post('/reopen', requirePermission('settings.rsd'), async (req, res) => {
   try {
     const body = req.body as { kind?: string; gtin?: string; serialNo?: string };
     if (body.kind !== 'sale' && body.kind !== 'cancel') {
@@ -155,7 +155,7 @@ rsdRouter.get('/settings', async (req, res) => {
   }
 });
 
-rsdRouter.put('/settings', requireAdmin, async (req, res) => {
+rsdRouter.put('/settings', requirePermission('settings.rsd'), async (req, res) => {
   try {
     const tenant = tenantOf(req);
     const raw = (req.body ?? {}) as RsdSettingsUpdate;
@@ -185,7 +185,7 @@ rsdRouter.put('/settings', requireAdmin, async (req, res) => {
 
 // Read-only connectivity probe: WSDL + Basic auth in live mode, local simulator in mock mode.
 // It never sends a sale/cancel, so pressing "Test connection" cannot create a movement.
-rsdRouter.post('/test', requireAdmin, async (req, res) => {
+rsdRouter.post('/test', requirePermission('settings.rsd'), async (req, res) => {
   try {
     const tenant = tenantOf(req);
     res.json(await withTenant(tenant, () => audited(req, 'rsd.connection.test', movementDetail('probe'),
@@ -198,7 +198,7 @@ rsdRouter.post('/test', requireAdmin, async (req, res) => {
 // Mock-only stand-ins for Accept, used to prepare sellable units for the offline trial.
 rsdRouter.post(
   '/mock/accept',
-  requireAdmin,
+  requirePermission('settings.rsd'),
   requireConfirmation(RSD_CONFIRMATIONS.mockControl, 'rsd.mock.accept'),
   async (req, res) => {
     try {
@@ -214,7 +214,7 @@ rsdRouter.post(
 
 rsdRouter.post(
   '/mock/reset',
-  requireAdmin,
+  requirePermission('settings.rsd'),
   requireConfirmation(RSD_CONFIRMATIONS.mockControl, 'rsd.mock.reset'),
   async (req, res) => {
     try {
