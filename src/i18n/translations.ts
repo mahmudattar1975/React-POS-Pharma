@@ -2657,4 +2657,12 @@ export const arTranslations: Record<string, string> = {
   "Images are resized to at most 1600px and stored on the server for this company.": "تُصغّر الصور إلى 1600px كحد أقصى وتُخزّن على الخادم لهذه الشركة.",
   "Upload image": "رفع صورة",
   "Remove custom image": "إزالة الصورة المخصصة",
+  // Floating calculator (common quick tool).
+  "Calculator": "الآلة الحاسبة",
+  "Close calculator": "إغلاق الآلة الحاسبة",
+  "Copy result": "نسخ النتيجة",
+  "Cannot divide by zero": "لا يمكن القسمة على صفر",
+  "History": "السجل",
+  "Backspace": "مسح",
+  "Clear history": "مسح السجل",
 };

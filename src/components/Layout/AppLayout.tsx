@@ -27,6 +27,7 @@ const ShiftHistoryDialog = lazy(() => import('../Auth/ShiftHistoryDialog'));
 // the accent palette out of the eager header bundle, like the dialogs above.
 const ThemePicker = lazy(() => import('./ThemePicker'));
 import { formatMoney } from '../../utils/format';
+import CalculatorLauncher from '../common/CalculatorLauncher';
 
 // Each module gets its own icon color so the sidebar reads as a colorful, scannable icon set
 // rather than uniform gray glyphs - blue (the selected/brand color) is reserved for the active
@@ -235,6 +236,7 @@ export default function AppLayout() {
           <ShiftHistoryDialog onClose={() => setShiftHistoryOpen(false)} />
         </Suspense>
       )}
+      <CalculatorLauncher />
     </>
   );
 }
