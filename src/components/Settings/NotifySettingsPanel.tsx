@@ -227,7 +227,7 @@ export default function NotifySettingsPanel() {
               control={<Switch checked={waEnabled} onChange={(e) => setWaEnabled(e.target.checked)} />}
               label={<T>WhatsApp (Cloud API)</T>}
             />
-            <Button size="small" variant="outlined" disabled={busy} onClick={() => void test('whatsapp')}>
+            <Button size="small" variant="outlined" color="info" disabled={busy} onClick={() => void test('whatsapp')}>
               <T>Send test</T>
             </Button>
           </Stack>
@@ -262,7 +262,7 @@ export default function NotifySettingsPanel() {
               control={<Switch checked={emEnabled} onChange={(e) => setEmEnabled(e.target.checked)} />}
               label={<T>Email (SMTP)</T>}
             />
-            <Button size="small" variant="outlined" disabled={busy} onClick={() => void test('email')}>
+            <Button size="small" variant="outlined" color="info" disabled={busy} onClick={() => void test('email')}>
               <T>Send test</T>
             </Button>
           </Stack>
@@ -298,7 +298,7 @@ export default function NotifySettingsPanel() {
               control={<Switch checked={whEnabled} onChange={(e) => setWhEnabled(e.target.checked)} />}
               label={<T>Webhook</T>}
             />
-            <Button size="small" variant="outlined" disabled={busy} onClick={() => void test('webhook')}>
+            <Button size="small" variant="outlined" color="info" disabled={busy} onClick={() => void test('webhook')}>
               <T>Send test</T>
             </Button>
           </Stack>

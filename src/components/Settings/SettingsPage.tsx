@@ -2,8 +2,18 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box, Typography, TextField, Button, Checkbox, FormControlLabel, Paper, Stack, Alert, Divider, Tab, Tabs,
-  ToggleButton, ToggleButtonGroup,
+  ToggleButton, ToggleButtonGroup, useTheme,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import PeopleOutlinedIcon from '@mui/icons-material/PeopleOutlined';
+import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
+import HealthAndSafetyOutlinedIcon from '@mui/icons-material/HealthAndSafetyOutlined';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
+import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
+import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
+import PageHeader from '../common/PageHeader';
+import { useColoredTabStyles, lightenTowardWhite } from '../common/tabStyles';
 import { T, useT, useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/settingsStore';
 import { cleanVatNumberInput, isVatNumberComplete } from '../../utils/vat';
@@ -18,6 +28,37 @@ import NotifySettingsPanel from './NotifySettingsPanel';
 import BranchesPanel from './BranchesPanel';
 import UsersRolesPanel from './UsersRolesPanel';
 
+// Section header used by every settings panel block: tinted icon tile + title + subtitle,
+// matching PageHeader at page level. The tile colour is authored for light and lightened
+// in dark mode (same rule as PageHeader/hub tabs).
+function SectionHeader({
+  icon, iconColor, title, children,
+}: {
+  icon: React.ReactNode;
+  iconColor: string;
+  title: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  const resolved = theme.palette.mode === 'dark' ? lightenTowardWhite(iconColor, 0.45) : iconColor;
+  return (
+    <Box sx={{ display: 'flex', gap: 1.25, mb: 1.5 }}>
+      <Box
+        sx={{
+          display: 'grid', placeItems: 'center', width: 34, height: 34, borderRadius: 1.5,
+          color: resolved, bgcolor: alpha(resolved, 0.08), flex: '0 0 auto',
+        }}
+      >
+        {icon}
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>{title}</Typography>
+        <Typography variant="body2" color="text.secondary">{children}</Typography>
+      </Box>
+    </Box>
+  );
+}
+
 // Settings owns the ZATCA SETUP: the company/device identity the certificate is issued to and the
 // onboarding wizard. The invoice lifecycle moved to the till (Point of Sale > ZATCA sales
 // invoices) because that is where a cashier needs it - the sale, its refund and its tax invoice
@@ -27,6 +68,8 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const { locale, setLocale, t } = useI18n();
   const { settings, update } = useSettingsStore();
+  const muiTheme = useTheme();
+  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
   const [form, setForm] = useState(settings);
   const [saved, setSaved] = useState(false);
   const [zatcaTab, setZatcaTab] = useState(0);
@@ -60,7 +103,11 @@ export default function SettingsPage() {
 
   return (
     <Box sx={{ p: 3, maxWidth: 1200 }}>
-      <Typography variant="h5" sx={{ fontWeight: 700, mb: 2 }}><T>Store &amp; ZATCA Settings</T></Typography>
+      <PageHeader
+        icon={<SettingsOutlinedIcon fontSize="small" />}
+        iconColor={muiTheme.palette.primary.main}
+        title={<T>Store &amp; ZATCA Settings</T>}
+      />
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
           <Typography variant="subtitle2"><T>Interface language</T></Typography>
@@ -130,24 +177,26 @@ export default function SettingsPage() {
       <BranchesPanel />
 
       <Box sx={{ mt: 3 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
-          <T>Users &amp; Roles</T>
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        <SectionHeader
+          icon={<PeopleOutlinedIcon fontSize="small" />}
+          iconColor="#1565c0"
+          title={<T>Users &amp; Roles</T>}
+        >
           <T>Branch user accounts, role assignments and the fine-grained permission matrix enforced by both servers.</T>
-        </Typography>
+        </SectionHeader>
         <UsersRolesPanel />
       </Box>
 
       <Box sx={{ mt: 3 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
-          <T>ZATCA / E-Invoicing (Fatoora Phase 2)</T>
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        <SectionHeader
+          icon={<VerifiedOutlinedIcon fontSize="small" />}
+          iconColor="#00695c"
+          title={<T>ZATCA / E-Invoicing (Fatoora Phase 2)</T>}
+        >
           <T>Set the company/device identity the certificate is issued to and onboard this device. The
           invoice list moved to the till - a sale, its refund and the tax invoice ZATCA stamped are
           one counter workflow, so it now sits under Point of Sale &gt; ZATCA Sales Invoices.</T>
-        </Typography>
+        </SectionHeader>
         <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }}>
           <Button
             size="small"
@@ -169,10 +218,10 @@ export default function SettingsPage() {
         <Tabs
           value={zatcaTab}
           onChange={(_e, next: number) => setZatcaTab(next)}
-          sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}
+          sx={{ borderBottom: 1, borderColor: 'divider', mb: 2, ...coloredTabsIndicatorSx('#00695c') }}
         >
-          <Tab label={tr("Company &amp; Device")} />
-          <Tab label={tr("Onboarding")} />
+          <Tab label={tr("Company &amp; Device")} sx={coloredTabSx('#00695c')} />
+          <Tab label={tr("Onboarding")} sx={coloredTabSx('#00695c')} />
         </Tabs>
 
         {/* Both panels stay mounted so switching tabs never abandons an in-flight onboarding step;
@@ -186,48 +235,52 @@ export default function SettingsPage() {
       </Box>
 
       <Box sx={{ mt: 3 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
-          <T>Wasfaty / NUPCO</T>
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        <SectionHeader
+          icon={<HealthAndSafetyOutlinedIcon fontSize="small" />}
+          iconColor="#00695c"
+          title={<T>Wasfaty / NUPCO</T>}
+        >
           <T>Dispense against the national e-prescription service and reconcile its claim ledger.
           Phase 0 works manually; the same adapter can switch to the NUPCO simulator or a live
           contract without a POS change.</T>
-        </Typography>
+        </SectionHeader>
         <WasfatySettingsPanel />
       </Box>
 
       <Box sx={{ mt: 3 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
-          <T>SFDA RSD (Drug Track &amp; Trace)</T>
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        <SectionHeader
+          icon={<QrCode2OutlinedIcon fontSize="small" />}
+          iconColor="#283593"
+          title={<T>SFDA RSD (Drug Track &amp; Trace)</T>}
+        >
           <T>Report each sold serialised drug pack to SFDA and cancel it on a full return. Reporting is
           an opt-in background mirror: it never blocks a sale, and its status is visible on the
           Point of Sale &gt; RSD Reporting tab.</T>
-        </Typography>
+        </SectionHeader>
         <RsdSettingsPanel />
       </Box>
 
       <Box sx={{ mt: 3 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
-          <T>Hardware / Payment terminal</T>
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        <SectionHeader
+          icon={<DevicesOutlinedIcon fontSize="small" />}
+          iconColor="#5d4037"
+          title={<T>Hardware / Payment terminal</T>}
+        >
           <T>Choose how card payments reach the electronic payment terminal and when the cash drawer
           opens. Drivers run in the local service; with everything disabled the register sells exactly
           as before.</T>
-        </Typography>
+        </SectionHeader>
         <HardwareSettingsPanel />
       </Box>
 
       <Box sx={{ mt: 3 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
-          <T>Replenishment Notifications</T>
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        <SectionHeader
+          icon={<NotificationsOutlinedIcon fontSize="small" />}
+          iconColor="#7d5714"
+          title={<T>Replenishment Notifications</T>}
+        >
           <T>Send replenishment alerts (SLA breaches, overdue orders, decisions, critical cover) to WhatsApp, email or a webhook. Credentials stay on the server; each alert is delivered once per recipient.</T>
-        </Typography>
+        </SectionHeader>
         <NotifySettingsPanel />
       </Box>
 

@@ -139,7 +139,7 @@ function UsersRolesAdmin() {
             />
             {loading && <CircularProgress size={22} />}
             <Box sx={{ flex: 1 }} />
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setUserDialog({ open: true, user: null })}>
+            <Button variant="contained" color="success" startIcon={<AddIcon />} onClick={() => setUserDialog({ open: true, user: null })}>
               <T>Add user</T>
             </Button>
           </Stack>
@@ -215,7 +215,7 @@ function UsersRolesAdmin() {
                     </TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end' }}>
-                        <IconButton size="small" aria-label={tr('Edit user')} disabled={busyId === user.id} onClick={() => setUserDialog({ open: true, user })}>
+                        <IconButton size="small" color="warning" aria-label={tr('Edit user')} disabled={busyId === user.id} onClick={() => setUserDialog({ open: true, user })}>
                           <EditOutlinedIcon fontSize="small" />
                         </IconButton>
                         <IconButton size="small" aria-label={tr('Reset password')} disabled={busyId === user.id} onClick={() => setResetFor(user)}>
@@ -230,12 +230,12 @@ function UsersRolesAdmin() {
                           </IconButton>
                         )}
                         {user.isActive ? (
-                          <IconButton size="small" aria-label={tr('Deactivate user')} disabled={busyId === user.id} onClick={() => void act(user.id, () => deactivateUser(user.id))}>
+                          <IconButton size="small" color="error" aria-label={tr('Deactivate user')} disabled={busyId === user.id} onClick={() => void act(user.id, () => deactivateUser(user.id))}>
                             <BlockOutlinedIcon fontSize="small" />
                           </IconButton>
                         ) : (
                           <IconButton
-                            size="small" aria-label={tr('Activate user')} disabled={busyId === user.id}
+                            size="small" color="success" aria-label={tr('Activate user')} disabled={busyId === user.id}
                             onClick={() => void act(user.id, async () => { await updateUser(user.id, { isActive: true }); })}
                           >
                             <CheckCircleOutlinedIcon fontSize="small" />
@@ -440,7 +440,7 @@ function RolesTab({ roles, onChanged, onUserCountChange, setError, openRoleDialo
           <T>System roles ship with a fixed permission matrix; custom roles are fully editable.</T>
         </Typography>
         <Box sx={{ flex: 1 }} />
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => openRoleDialog(null)}>
+        <Button variant="contained" color="success" startIcon={<AddIcon />} onClick={() => openRoleDialog(null)}>
           <T>New role</T>
         </Button>
       </Stack>
@@ -474,12 +474,12 @@ function RolesTab({ roles, onChanged, onUserCountChange, setError, openRoleDialo
               </TableCell>
               <TableCell align="right">
                 <Stack direction="row" spacing={0.5} sx={{ justifyContent: 'flex-end' }}>
-                  <Button size="small" onClick={() => openRoleDialog(role)}>
+                  <Button size="small" variant="outlined" color="warning" onClick={() => openRoleDialog(role)}>
                     {role.isSystem ? tr('View matrix') : tr('Edit matrix')}
                   </Button>
                   {!role.isSystem && (
                     <IconButton
-                      size="small" aria-label={tr('Delete role')} disabled={busyId === role.id}
+                      size="small" color="error" aria-label={tr('Delete role')} disabled={busyId === role.id}
                       onClick={() => void remove(role)}
                     >
                       <DeleteOutlinedIcon fontSize="small" />
@@ -540,7 +540,7 @@ function ResetPasswordDialog({ open, user, onClose, onDone }: {
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose} disabled={saving}><T>Cancel</T></Button>
+        <Button variant="outlined" color="secondary" onClick={onClose} disabled={saving}><T>Cancel</T></Button>
         <Button variant="contained" onClick={() => void submit()} disabled={saving}>
           {saving ? <T>Saving…</T> : <T>Reset password</T>}
         </Button>
@@ -622,7 +622,7 @@ function RoleDialog({ open, role, catalog, onClose, onSaved }: {
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose} disabled={saving}><T>Cancel</T></Button>
+        <Button variant="outlined" color="secondary" onClick={onClose} disabled={saving}><T>Cancel</T></Button>
         <Button variant="contained" onClick={() => void submit()} disabled={saving}>
           {saving ? <T>Saving…</T> : creating ? <T>Create role</T> : <T>Save changes</T>}
         </Button>
@@ -851,7 +851,7 @@ function UserFormDialog({ open, user, roles, branches, catalog, onClose, onSaved
         {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose} disabled={saving}><T>Cancel</T></Button>
+        <Button variant="outlined" color="secondary" onClick={onClose} disabled={saving}><T>Cancel</T></Button>
         {step > 0 && <Button onClick={() => setStep(step - 1)} disabled={saving}><T>Back</T></Button>}
         {step < 2 ? (
           <Button variant="contained" onClick={() => setStep(step + 1)}><T>Continue</T></Button>

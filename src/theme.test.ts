@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACCENTS, contrastRatio, deriveAccent, resolveAccent } from './theme';
+import { ACCENTS, contrastRatio, createAppTheme, deriveAccent, resolveAccent } from './theme';
 
 // Intelligent accents: whatever seed the user picks, the derived palette must keep the
 // same contrast guarantees as the hand-tuned presets — white text on the light main,
@@ -29,6 +29,24 @@ describe('deriveAccent contrast guarantees', () => {
     const [r, g, b] = [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
     expect(r).toBeGreaterThan(g); // warm yellow tint, not neutral grey
     expect(g).toBeGreaterThan(b);
+  });
+});
+
+describe('dark contained contrastText', () => {
+  // Dark contained buttons paint the dark light-palette main as background (theme.ts
+  // ownerState override), so every semantic colour must declare white contrastText —
+  // otherwise MUI derives black text from the lightened dark main and it fails on dark.
+  it('declares white contrastText for every semantic colour in dark mode', () => {
+    const palette = createAppTheme('ltr', 'dark', ACCENTS.ocean).palette;
+    for (const key of ['primary', 'secondary', 'success', 'warning', 'error', 'info'] as const) {
+      expect(palette[key].contrastText, key).toBe('#ffffff');
+    }
+  });
+
+  it('holds for custom accents too', () => {
+    const palette = createAppTheme('ltr', 'dark', resolveAccent('custom', '#facc15')).palette;
+    expect(palette.primary.contrastText).toBe('#ffffff');
+    expect(palette.success.contrastText).toBe('#ffffff');
   });
 });
 

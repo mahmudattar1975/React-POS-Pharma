@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Avatar, Chip, Button, IconButton, Tooltip, useTheme } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
@@ -102,7 +103,9 @@ export default function AppLayout() {
           flex: 'none',
           borderInlineEnd: '1px solid',
           borderColor: 'divider',
-          bgcolor: 'background.paper',
+          // Accent-tinted bar: a whisper of the active primary over the page background so
+          // the sidebar carries the theme colour instead of flat paper white/black.
+          bgcolor: alpha(muiTheme.palette.primary.main, muiTheme.palette.mode === 'dark' ? 0.1 : 0.05),
           display: 'flex',
           flexDirection: 'column',
           boxShadow: direction === 'rtl' ? '-2px 0 8px rgba(20, 18, 10, 0.03)' : '2px 0 8px rgba(20, 18, 10, 0.03)',

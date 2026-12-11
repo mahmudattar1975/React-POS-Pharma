@@ -210,12 +210,15 @@ function buildTheme(mode: ThemeMode, accentDef: AccentDef = ACCENTS.ocean) {
     mode === 'dark'
       ? {
           primary: accent.darkPrimary,
-          secondary: { main: '#d99757', light: '#e8b98a', dark: '#8a4f13' },
-          info: { main: '#4db8dd', dark: '#026994' },
+          // contrastText must be declared here: MUI derives it from the (lightened) dark
+          // main and would pick black text, but the contained override below paints the
+          // dark light-palette main as the background — white text is correct on that.
+          secondary: { main: '#d99757', light: '#e8b98a', dark: '#8a4f13', contrastText: '#ffffff' },
+          info: { main: '#4db8dd', dark: '#026994', contrastText: '#ffffff' },
           background: { default: accent.darkBg, paper: '#171e27' },
-          error: { main: '#e5534b', dark: '#b3261e' },
-          warning: { main: '#d99757', dark: '#7d5714' },
-          success: { main: '#3fa97c', dark: '#1f5e40' },
+          error: { main: '#e5534b', dark: '#b3261e', contrastText: '#ffffff' },
+          warning: { main: '#d99757', dark: '#7d5714', contrastText: '#ffffff' },
+          success: { main: '#3fa97c', dark: '#1f5e40', contrastText: '#ffffff' },
           divider: '#2b3644',
           text: { primary: '#e8edf4', secondary: '#a7b6c8' },
         }
@@ -343,8 +346,11 @@ function buildTheme(mode: ThemeMode, accentDef: AccentDef = ACCENTS.ocean) {
             fontSize: 12,
             textTransform: 'uppercase',
             letterSpacing: '0.4px',
-            color: theme.palette.text.secondary,
-            backgroundColor: theme.palette.background.default,
+            // Solid primary header (same treatment as the POS sale table) so data-table
+            // headers stay clearly visible on every page; primary carries the active
+            // accent + mode, and contrastText is its paired readable text colour.
+            color: theme.palette.primary.contrastText,
+            backgroundColor: theme.palette.primary.main,
           }),
           root: ({ theme }) => ({ borderBottom: `1px solid ${theme.palette.divider}` }),
         },

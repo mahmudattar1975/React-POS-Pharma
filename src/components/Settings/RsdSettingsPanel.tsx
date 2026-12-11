@@ -324,7 +324,7 @@ export default function RsdSettingsPanel() {
               <Button variant="contained" startIcon={<SaveIcon />} onClick={() => void save()} disabled={saving}>
                 {saving ? tr("Saving…") : tr("Save RSD settings")}
               </Button>
-              <Button variant="outlined" startIcon={<NetworkCheckIcon />} onClick={() => void test()} disabled={testing}>
+              <Button variant="outlined" color="info" startIcon={<NetworkCheckIcon />} onClick={() => void test()} disabled={testing}>
                 {testing ? tr("Testing…") : tr("Test connection")}
               </Button>
               <Button

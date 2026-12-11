@@ -149,7 +149,7 @@ export default function BranchesPanel() {
             Change this PC's branch in</T> <code><T>server/config/branch.json</T></code><T>, not here.</T>
           </Typography>
         </Box>
-        <Button variant="contained" onClick={openCreate}><T>Add Branch</T></Button>
+        <Button variant="contained" color="success" onClick={openCreate}><T>Add Branch</T></Button>
       </Stack>
 
       {loadError && <Alert severity="warning" sx={{ mb: 2 }}>{loadError}</Alert>}
@@ -193,7 +193,7 @@ export default function BranchesPanel() {
                   <Chip label={branch.isActive ? 'Active' : 'Inactive'} size="small" color={branch.isActive ? 'success' : 'default'} />
                 </TableCell>
                 <TableCell align="right">
-                  <Button size="small" onClick={() => openEdit(branch)}><T>Edit</T></Button>
+                  <Button size="small" variant="outlined" color="warning" onClick={() => openEdit(branch)}><T>Edit</T></Button>
                 </TableCell>
               </TableRow>
             ))}
@@ -258,7 +258,7 @@ export default function BranchesPanel() {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setDialogOpen(false)}><T>Cancel</T></Button>
+          <Button variant="outlined" color="secondary" onClick={() => setDialogOpen(false)}><T>Cancel</T></Button>
           <Button variant="contained" onClick={() => void save()} disabled={saving || Object.keys(errors).length > 0}>
             {saving ? tr('Saving…') : tr('Save branch')}
           </Button>
