@@ -33,8 +33,14 @@ import { prisma } from './db/prisma.js';
 import { assertSecretStoreConfigured } from './store/secretFile.js';
 import { terminalBranch } from './branch.js';
 import { loadAuthConfig } from './auth/config.js';
-import { requireAuth } from './auth/middleware.js';
+import { requireAuth, requireAdmin } from './auth/middleware.js';
 import { requireTenant } from './auth/tenant.js';
+import {
+  handleDeleteLoginHero,
+  handleGetLoginHero,
+  handleGetLoginHeroMeta,
+  handlePutLoginHero,
+} from './routes/loginHero.js';
 
 async function main(): Promise<void> {
   // SEC-09: never accept traffic in production without a valid envelope key, even if no state file
@@ -66,10 +72,17 @@ async function main(): Promise<void> {
 
   app.get('/health', (_req, res) => res.json({ ok: true, zatcaEnv: config.zatcaEnv }));
 
+  // Public branding asset for the login screen (admin-uploaded hero image). Reads must work
+  // before authentication; writes are mounted admin-only after the tenant gate below.
+  app.get('/api/settings/login-hero/meta', handleGetLoginHeroMeta);
+  app.get('/api/settings/login-hero', handleGetLoginHero);
+
   // Deny by default. Roles and identity come only from the verified JWT, never from the body.
   app.use('/api', requireAuth(authConfig));
   // SEC-07: token-derived tenant scope, checked before any router can read or write SQL mirrors.
   app.use('/api', requireTenant(authConfig));
+  app.put('/api/settings/login-hero', requireAdmin, handlePutLoginHero);
+  app.delete('/api/settings/login-hero', requireAdmin, handleDeleteLoginHero);
 
   // Mock-only RSD helpers are development tools; they must not exist in a production process.
   app.use('/api/rsd/mock', (_req, res, next) => {

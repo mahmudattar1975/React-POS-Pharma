@@ -1,69 +1,90 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Box, Paper, TextField, Button, Typography, Alert, Avatar } from '@mui/material';
+import { useEffect, useState } from 'react';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
-import * as posApi from '../../api/posApi';
-import { useAuthStore } from '../../store/authStore';
+import LoginForm from './LoginForm';
+import { useSettingsStore } from '../../store/settingsStore';
+import { useI18n, T } from '../../i18n';
+import './LoginPage.css';
 
-import { T, useT } from '../../i18n';
+const SERVER_URL = import.meta.env.VITE_ZATCA_SERVER_URL ?? 'http://localhost:4300';
+const DEFAULT_HERO_SRC = '/images/login-hero.jpg';
+
+// Split-screen sign-in: a local pharmacy photo hero (public/images/login-hero.jpg — cropped
+// from the project's own thank-you artwork, never fetched remotely) beside the login card.
+// Authentication itself is unchanged (see LoginForm): posApi.login -> authStore -> redirect.
+// An administrator may replace the hero from Settings (upload stored server-side per company);
+// when one exists it wins over the bundled default, and any load failure falls back to it.
 export default function LoginPage() {
-  const tr = useT();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const login = useAuthStore((s) => s.login);
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    try {
-      const session = await posApi.login(username, password);
-      login(session);
-      const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
-      navigate(redirectTo, { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const { locale, toggleLocale } = useI18n();
+  const settings = useSettingsStore((s) => s.settings);
+  const [heroSrc, setHeroSrc] = useState(DEFAULT_HERO_SRC);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${SERVER_URL}/api/settings/login-hero/meta`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((meta: { exists?: boolean; version?: number | null } | null) => {
+        if (!cancelled && meta?.exists && meta.version) {
+          setHeroSrc(`${SERVER_URL}/api/settings/login-hero?v=${meta.version}`);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const brandName =
+    locale === 'ar' && settings.storeNameAr ? settings.storeNameAr : settings.storeNameEn || 'Al-Shifa Pharmacy';
 
   return (
-    <Box sx={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.default' }}>
-      <Paper sx={{ p: 4, width: 360 }} elevation={3}>
-        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', mb: 3 }}>
-          <Avatar sx={{ bgcolor: 'primary.main', width: 48, height: 48, mb: 1.5 }}>
-            <LocalPharmacyIcon />
-          </Avatar>
-          <Typography variant="h6" sx={{ fontWeight: 700 }}><T>Cashier Login</T></Typography>
-        </Box>
-        <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {error && <Alert severity="error">{error}</Alert>}
-          <TextField
-            label={tr('Username')}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoFocus
-            fullWidth
-            disabled={submitting}
-          />
-          <TextField
-            label={tr('Password')}
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            fullWidth
-            disabled={submitting}
-          />
-          <Button type="submit" variant="contained" size="large" disabled={submitting || !username || !password}>
-            {submitting ? tr("Signing in...") : tr("Sign In")}
-          </Button>
-        </Box>
-      </Paper>
-    </Box>
+    <div className="login-page">
+      <section className="login-hero" aria-label={brandName}>
+        <img
+          className="login-hero-img"
+          src={heroSrc}
+          alt=""
+          fetchPriority="high"
+          decoding="async"
+          onError={() => {
+            if (heroSrc !== DEFAULT_HERO_SRC) setHeroSrc(DEFAULT_HERO_SRC);
+          }}
+        />
+        <div className="login-hero-overlay" aria-hidden="true" />
+        <div className="login-hero-brand">
+          <div className="login-hero-logo" aria-hidden="true">
+            <LocalPharmacyIcon fontSize="large" />
+          </div>
+          <h1>{brandName}</h1>
+          <p className="login-hero-tagline">
+            <T>Your Health, Our Priority</T>
+          </p>
+        </div>
+      </section>
+
+      <main className="login-main">
+        <button type="button" className="login-lang-toggle" onClick={toggleLocale}>
+          {locale === 'en' ? 'العربية' : 'English'}
+        </button>
+        <div className="login-card">
+          <div className="login-card-head">
+            <div className="login-logo-tile" aria-hidden="true">
+              <LocalPharmacyIcon fontSize="large" />
+            </div>
+            <span className="login-brand-name">{brandName}</span>
+            <h2>
+              <T>Welcome Back</T>
+            </h2>
+            <p className="login-card-sub">
+              <T>Sign in to your pharmacy workspace</T>
+            </p>
+          </div>
+
+          <LoginForm />
+
+          <p className="login-footnote">
+            {settings.branchCode ? `${settings.branchCode} · ` : ''}
+            {brandName}
+          </p>
+        </div>
+      </main>
+    </div>
   );
 }
