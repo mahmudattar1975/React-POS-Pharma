@@ -13,7 +13,7 @@ import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
 import PageHeader from '../common/PageHeader';
-import { useColoredTabStyles, lightenTowardWhite } from '../common/tabStyles';
+import { useColoredTabStyles, useToolbarToggleStyles, lightenTowardWhite } from '../common/tabStyles';
 import { T, useT, useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/settingsStore';
 import { cleanVatNumberInput, isVatNumberComplete } from '../../utils/vat';
@@ -25,6 +25,7 @@ import WasfatySettingsPanel from './WasfatySettingsPanel';
 import RsdSettingsPanel from './RsdSettingsPanel';
 import HardwareSettingsPanel from './HardwareSettingsPanel';
 import NotifySettingsPanel from './NotifySettingsPanel';
+import LoginHeroPanel from './LoginHeroPanel';
 import BranchesPanel from './BranchesPanel';
 import UsersRolesPanel from './UsersRolesPanel';
 
@@ -70,6 +71,7 @@ export default function SettingsPage() {
   const { settings, update } = useSettingsStore();
   const muiTheme = useTheme();
   const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
+  const { groupSx: toolbarGroupSx, buttonSx: toolbarButtonSx } = useToolbarToggleStyles();
   const [form, setForm] = useState(settings);
   const [saved, setSaved] = useState(false);
   const [zatcaTab, setZatcaTab] = useState(0);
@@ -117,9 +119,10 @@ export default function SettingsPage() {
             value={locale}
             aria-label={t('Interface language')}
             onChange={(_e, next: 'en' | 'ar' | null) => { if (next) setLocale(next); }}
+            sx={toolbarGroupSx}
           >
-            <ToggleButton value="en"><T>English</T></ToggleButton>
-            <ToggleButton value="ar">العربية</ToggleButton>
+            <ToggleButton value="en" sx={toolbarButtonSx}><T>English</T></ToggleButton>
+            <ToggleButton value="ar" sx={toolbarButtonSx}>العربية</ToggleButton>
           </ToggleButtonGroup>
           <Typography variant="caption" color="text.secondary">
             <T>Arabic mirrors the whole interface; the language is saved on this device.</T>
@@ -282,6 +285,16 @@ export default function SettingsPage() {
           <T>Send replenishment alerts (SLA breaches, overdue orders, decisions, critical cover) to WhatsApp, email or a webhook. Credentials stay on the server; each alert is delivered once per recipient.</T>
         </SectionHeader>
         <NotifySettingsPanel />
+      </Box>
+
+      <Box sx={{ mt: 3 }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+          <T>Login Screen Image</T>
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          <T>The photo shown beside the sign-in form. Upload your own pharmacy picture or remove it to return to the bundled default.</T>
+        </Typography>
+        <LoginHeroPanel />
       </Box>
 
       <Box sx={{ mt: 3 }}>

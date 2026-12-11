@@ -17,6 +17,7 @@ import { T, useT } from '../../i18n';
 import { useHardwareStore } from '../../store/hardwareStore';
 import { validateHardwareSettings } from '../../utils/hardware';
 import { getHardwareSettings, saveHardwareSettings, showCustomerDisplay } from '../../api/hardwareApi';
+import { useToolbarToggleStyles } from '../common/tabStyles';
 import {
   CUSTOMER_DISPLAY_CONNECTIONS, DRAWER_CONNECTIONS, TERMINAL_CONNECTIONS,
   type HardwareSettings,
@@ -112,6 +113,7 @@ function SectionHeader({
 export default function HardwareSettingsPanel() {
   const tr = useT();
   const muiTheme = useTheme();
+  const { groupSx: toolbarGroupSx, buttonSx: toolbarButtonSx } = useToolbarToggleStyles();
   const { hardware, update } = useHardwareStore();
   const [form, setForm] = useState<HardwareSettings>(hardware);
   const [saved, setSaved] = useState(false);
@@ -281,10 +283,10 @@ export default function HardwareSettingsPanel() {
                   size="small"
                   value={form.splitTenderMode}
                   onChange={(_e, value) => { if (value) set('splitTenderMode', value); }}
-                  sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}
+                  sx={{ ...toolbarGroupSx, display: 'flex', flexWrap: 'wrap', mt: 0.5 }}
                 >
-                  <ToggleButton value="per-tender"><T>One call per card row</T></ToggleButton>
-                  <ToggleButton value="summed"><T>One call for the summed amount</T></ToggleButton>
+                  <ToggleButton value="per-tender" sx={toolbarButtonSx}><T>One call per card row</T></ToggleButton>
+                  <ToggleButton value="summed" sx={toolbarButtonSx}><T>One call for the summed amount</T></ToggleButton>
                 </ToggleButtonGroup>
               </Box>
               <Box>
@@ -294,10 +296,10 @@ export default function HardwareSettingsPanel() {
                   size="small"
                   value={form.offlineCardPolicy}
                   onChange={(_e, value) => { if (value) set('offlineCardPolicy', value); }}
-                  sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}
+                  sx={{ ...toolbarGroupSx, display: 'flex', flexWrap: 'wrap', mt: 0.5 }}
                 >
-                  <ToggleButton value="block"><T>Block the card sale</T></ToggleButton>
-                  <ToggleButton value="manual-approval"><T>Allow a manual approval code</T></ToggleButton>
+                  <ToggleButton value="block" sx={toolbarButtonSx}><T>Block the card sale</T></ToggleButton>
+                  <ToggleButton value="manual-approval" sx={toolbarButtonSx}><T>Allow a manual approval code</T></ToggleButton>
                 </ToggleButtonGroup>
               </Box>
             </Stack>
@@ -358,10 +360,10 @@ export default function HardwareSettingsPanel() {
                     size="small"
                     value={form.drawerPin}
                     onChange={(_e, value) => { if (value !== null) set('drawerPin', value); }}
-                    sx={{ display: 'flex', mt: 0.5 }}
+                    sx={{ ...toolbarGroupSx, display: 'flex', mt: 0.5 }}
                   >
-                    <ToggleButton value={0}><T>Pin 0</T></ToggleButton>
-                    <ToggleButton value={1}><T>Pin 1</T></ToggleButton>
+                    <ToggleButton value={0} sx={toolbarButtonSx}><T>Pin 0</T></ToggleButton>
+                    <ToggleButton value={1} sx={toolbarButtonSx}><T>Pin 1</T></ToggleButton>
                   </ToggleButtonGroup>
                 </Box>
               )}

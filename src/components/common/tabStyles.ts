@@ -1,4 +1,5 @@
 import { alpha } from '@mui/material/styles';
+import { useTheme } from '@mui/material';
 import { useThemeStore } from '../../store/themeStore';
 
 // One tab colour system for every workspace: the label, icon, hover/selected tint and active
@@ -58,5 +59,42 @@ export function useColoredTabStyles() {
   return {
     coloredTabSx: (color: string) => tabSxFor(resolve(color)),
     coloredTabsIndicatorSx: (color: string) => indicatorSxFor(resolve(color)),
+  };
+}
+
+// Toolbar toggle groups (Settings language, hardware policy switches...): a defined
+// paper surface with a divider border instead of borderless transparent buttons, so the
+// control reads as one toolbar on any background. The selected option carries the active
+// accent tint with accent text (primary.light in dark mode, where primary.main on the
+// tint lands just under 4.5:1 — same fix as the selected sidebar row). Unselected options
+// keep secondary text on paper, which passes in both modes.
+export function useToolbarToggleStyles() {
+  const theme = useTheme();
+  const dark = theme.palette.mode === 'dark';
+  const selectedBg = alpha(theme.palette.primary.main, dark ? 0.18 : 0.12);
+  return {
+    groupSx: {
+      bgcolor: theme.palette.background.paper,
+      border: `1px solid ${theme.palette.divider}`,
+      borderRadius: 1.5,
+      overflow: 'hidden',
+      '& .MuiToggleButton-root': { border: 'none', borderRadius: 0 },
+      '& .MuiToggleButton-root + .MuiToggleButton-root': {
+        borderInlineStart: `1px solid ${theme.palette.divider}`,
+      },
+    },
+    buttonSx: {
+      textTransform: 'none' as const,
+      fontWeight: 500,
+      color: theme.palette.text.secondary,
+      px: 1.5,
+      '&:hover': { bgcolor: theme.palette.action.hover, color: theme.palette.text.primary },
+      '&.Mui-selected': {
+        fontWeight: 700,
+        color: dark ? theme.palette.primary.light : theme.palette.primary.main,
+        bgcolor: selectedBg,
+        '&:hover': { bgcolor: alpha(theme.palette.primary.main, dark ? 0.24 : 0.18) },
+      },
+    },
   };
 }
