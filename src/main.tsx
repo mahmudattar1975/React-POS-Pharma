@@ -19,10 +19,16 @@ try {
   const persisted = JSON.parse(localStorage.getItem('pharmacy-theme-mode') ?? 'null') as
     | { state?: { mode?: string; accent?: string } }
     | null;
-  document.documentElement.dataset.theme = persisted?.state?.mode === 'dark' ? 'dark' : 'light';
+  const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  document.documentElement.dataset.theme =
+    persisted?.state?.mode === 'dark' || (persisted?.state?.mode === 'auto' && systemDark)
+      ? 'dark'
+      : 'light';
   const accent = persisted?.state?.accent;
   document.documentElement.dataset.accent =
-    accent === 'emerald' || accent === 'royal' || accent === 'sunset' || accent === 'ruby' ? accent : 'ocean';
+    accent === 'emerald' || accent === 'royal' || accent === 'sunset' || accent === 'ruby' || accent === 'custom'
+      ? accent
+      : 'ocean';
 } catch {
   document.documentElement.dataset.theme = 'light';
   document.documentElement.dataset.accent = 'ocean';

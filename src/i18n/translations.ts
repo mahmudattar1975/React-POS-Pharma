@@ -2028,6 +2028,8 @@ export const arTranslations: Record<string, string> = {
   "Swallow whole with water; do not crush or chew.": "ابتلاع كاملا مع الماء. لا تسحق أو تمضغ.",
   "Switch language": "تغيير اللغة",
   "Theme": "السمة",
+  "Auto": "تلقائي",
+  "Custom colour": "لون مخصص",
   "Light mode": "الوضع الفاتح",
   "Dark mode": "الوضع الداكن",
   "Ocean Blue": "الأزرق المحيطي",

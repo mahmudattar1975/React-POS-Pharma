@@ -110,3 +110,29 @@ Documented exceptions (intentional, do not "fix" blindly):
 3. Hub tab? Register the colour in the hub's `TABS` and use `useColoredTabStyles()`.
 4. Run `npm run build`, `npm run lint`, `npx vitest run src`, and eyeball light + dark
    (sidebar toggle) at `/`, `/inventory`, `/delivery-orders`, `/settings`.
+
+## 7. Intelligent theming (v2)
+
+Two adaptive behaviours on top of the preset accents, both in the sidebar appearance
+picker (`ThemePicker`):
+
+- **Auto mode** — preference `'auto'` follows the OS `prefers-color-scheme` live
+  (`matchMedia` listener in `I18nProvider`); flipping the Windows theme flips the ERP
+  with no reload. Explicit Light/Dark remain available. Persisted mode may be
+  `light | dark | auto`; `main.tsx` resolves `auto` before first paint.
+- **Custom colour** — one seed colour generates a complete accent (`deriveAccent` in
+  `theme.ts`, modelled on Material 3 dynamic colour's seed → tonal-roles idea, simplified
+  to HSL tonal steps): hue/saturation drive the background tints, and lightness is
+  adjusted until the contrast guarantees hold in **both** modes (light main: white text
+  and main-on-background ≥ 4.6:1; dark main ≥ 4.8:1 on the dark background). Extreme
+  seeds (pure yellow, near-white, greys) are corrected automatically instead of breaking
+  readability — locked in by `src/theme.test.ts`. The picker swatch shows the *effective*
+  derived colour, not the raw seed. Custom tokens reach native elements via inline CSS
+  variables set by the provider.
+
+Verified by unit tests (9 seeds incl. extremes) and in-browser sampling for custom seeds
+and emulated OS light/dark under Auto.
+
+Roadmap (not yet built): time-based schedule (light by day / dark after hours),
+branch-default accent from Settings for new tills, and a "harmonise" option that derives
+hub identity colours from the active accent instead of the fixed per-module hues.

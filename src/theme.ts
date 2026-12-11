@@ -11,6 +11,9 @@ import { createTheme, alpha } from '@mui/material/styles';
 
 export type ThemeMode = 'light' | 'dark';
 
+/** User preference: an explicit mode, or 'auto' following the OS colour scheme live. */
+export type ThemePreference = ThemeMode | 'auto';
+
 const EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const BORDER = '#dfe4ec';
 const TEXT_SECONDARY = '#5a6472';
@@ -21,9 +24,12 @@ const TEXT_SECONDARY = '#5a6472';
 // cannot break the contrast-tested semantics. Each accent's light main keeps white text
 // >= 5:1 and >= 4.6:1 on its light background; dark mains are the light main mixed toward
 // white and clear >= 5.8:1 on the dark background (verified numerically, then in-browser).
-export type AccentId = 'ocean' | 'emerald' | 'royal' | 'sunset' | 'ruby';
+export type PresetAccentId = 'ocean' | 'emerald' | 'royal' | 'sunset' | 'ruby';
 
-interface AccentDef {
+/** Presets plus the user-derived custom accent (see deriveAccent). */
+export type AccentId = PresetAccentId | 'custom';
+
+export interface AccentDef {
   label: string;
   swatch: string;
   lightBg: string;
@@ -32,7 +38,7 @@ interface AccentDef {
   darkPrimary: { main: string; light: string; dark: string; contrastText: string };
 }
 
-export const ACCENTS: Record<AccentId, AccentDef> = {
+export const ACCENTS: Record<PresetAccentId, AccentDef> = {
   ocean: {
     label: 'Ocean Blue', swatch: '#1565c0', lightBg: '#f2f5fa', darkBg: '#0f141b',
     primary: { main: '#1565c0', light: '#3d84d6', dark: '#0d3f7a', contrastText: '#ffffff' },
@@ -60,7 +66,125 @@ export const ACCENTS: Record<AccentId, AccentDef> = {
   },
 };
 
-export const ACCENT_IDS = Object.keys(ACCENTS) as AccentId[];
+export const ACCENT_IDS = Object.keys(ACCENTS) as PresetAccentId[];
+
+// --- Intelligent accents: derive a full, contrast-checked palette from one seed colour.
+// Inspired by Material 3 dynamic colour (a seed generates tonal roles), simplified to HSL
+// tonal steps with a hard accessibility guarantee: whatever seed the user picks — even
+// pure yellow or near-white — the derived light main is darkened until white text on it
+// and it on the light background both clear 4.6:1, and the dark main is lightened until
+// it clears 4.8:1 on the dark background. Covered by src/theme.test.ts.
+
+function parseHex(hex: string): { r: number; g: number; b: number } | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return { r: (n >> 16) & 0xff, g: (n >> 8) & 0xff, b: n & 0xff };
+}
+
+function toHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+/** WCAG relative luminance of a #rrggbb colour. */
+export function relativeLuminance(hex: string): number {
+  const rgb = parseHex(hex);
+  if (!rgb) return 0;
+  const f = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(rgb.r) + 0.7152 * f(rgb.g) + 0.0722 * f(rgb.b);
+}
+
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function rgbToHsl({ r, g, b }: { r: number; g: number; b: number }): { h: number; s: number; l: number } {
+  const rn = r / 255; const gn = g / 255; const bn = b / 255;
+  const max = Math.max(rn, gn, bn); const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+  else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+  else h = ((rn - gn) / d + 4) * 60;
+  return { h, s, l };
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hn = ((h % 360) + 360) % 360 / 360;
+  const f = (n: number) => {
+    const k = (n + hn * 12) % 12;
+    const a = s * Math.min(l, 1 - l);
+    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  };
+  return toHex(f(0) * 255, f(8) * 255, f(4) * 255);
+}
+
+function mixTowardWhite(hex: string, amount: number): string {
+  const rgb = parseHex(hex);
+  if (!rgb) return hex;
+  const m = (c: number) => c + (255 - c) * amount;
+  return toHex(m(rgb.r), m(rgb.g), m(rgb.b));
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Build a complete AccentDef from any seed colour, contrast-checked in both modes. */
+export function deriveAccent(seedHex: string): AccentDef {
+  const rgb = parseHex(seedHex) ?? parseHex('#1565c0')!;
+  const parsed = rgbToHsl(rgb);
+  const h = parsed.h;
+  // Near-grey seeds carry no hue identity; give them the seed's hue at a usable saturation.
+  const s = parsed.s < 0.15 ? 0.4 : parsed.s;
+  const lightBg = hslToHex(h, clamp(s * 0.35, 0.12, 0.35), 0.96);
+  const darkBg = hslToHex(h, clamp(s * 0.3, 0.1, 0.3), 0.07);
+
+  let l = parsed.l;
+  let main = hslToHex(h, s, l);
+  while (l > 0.1 && (contrastRatio('#ffffff', main) < 4.6 || contrastRatio(main, lightBg) < 4.6)) {
+    l -= 0.02;
+    main = hslToHex(h, s, l);
+  }
+
+  let dl = l;
+  let darkMain = hslToHex(h, s, dl);
+  while (dl < 0.8 && contrastRatio(darkMain, darkBg) < 4.8) {
+    dl += 0.02;
+    darkMain = hslToHex(h, s, dl);
+  }
+
+  return {
+    label: 'Custom colour',
+    swatch: main,
+    lightBg,
+    darkBg,
+    primary: {
+      main,
+      light: hslToHex(h, s, clamp(l + 0.14, 0, 0.68)),
+      dark: hslToHex(h, s, clamp(l - 0.11, 0.08, 1)),
+      contrastText: '#ffffff',
+    },
+    darkPrimary: {
+      main: darkMain,
+      light: mixTowardWhite(main, 0.55),
+      dark: main,
+      contrastText: '#ffffff',
+    },
+  };
+}
+
+/** Resolve the active accent id (+ custom seed) to a concrete definition. */
+export function resolveAccent(id: AccentId, customSeed?: string): AccentDef {
+  if (id === 'custom') return deriveAccent(customSeed ?? '#7c3aed');
+  return ACCENTS[id] ?? ACCENTS.ocean;
+}
 
 // Contained-button backgrounds per non-primary semantic colour in dark mode (the
 // light-palette mains, darkened on hover). The primary entry is accent-dependent and is
@@ -73,8 +197,8 @@ const DARK_CONTAINED_STATIC: Record<string, { bg: string; hover: string }> = {
   info: { bg: '#026994', hover: '#01526f' },
 };
 
-function buildTheme(mode: ThemeMode, accentId: AccentId = 'ocean') {
-  const accent = ACCENTS[accentId] ?? ACCENTS.ocean;
+function buildTheme(mode: ThemeMode, accentDef: AccentDef = ACCENTS.ocean) {
+  const accent = accentDef;
   const darkContainedMap: Record<string, { bg: string; hover: string }> = {
     ...DARK_CONTAINED_STATIC,
     primary: { bg: accent.primary.main, hover: accent.primary.dark },
@@ -285,15 +409,15 @@ function buildTheme(mode: ThemeMode, accentId: AccentId = 'ocean') {
   });
 }
 
-export const theme = buildTheme('light', 'ocean');
+export const theme = buildTheme('light', ACCENTS.ocean);
 
 export type ThemeDirection = 'ltr' | 'rtl';
 
 // The base design tokens above are direction-neutral. Only a handful of rules are physical, so the
 // RTL theme is built by layering those few overrides on top instead of duplicating the whole theme.
 // MUI reads `direction` to mirror component internals (menus, dialog actions, steppers, spacing).
-export function createAppTheme(direction: ThemeDirection = 'ltr', mode: ThemeMode = 'light', accent: AccentId = 'ocean') {
-  return createTheme(buildTheme(mode, accent), {
+export function createAppTheme(direction: ThemeDirection = 'ltr', mode: ThemeMode = 'light', accentDef: AccentDef = ACCENTS.ocean) {
+  return createTheme(buildTheme(mode, accentDef), {
     direction,
     typography: {
       // Roboto has no Arabic glyphs; Windows/macOS/Linux fallbacks cover Arabic without shipping
