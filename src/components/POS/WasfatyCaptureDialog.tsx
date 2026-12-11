@@ -117,7 +117,10 @@ export default function WasfatyCaptureDialog({ open, initialPatientId, onClose, 
           {lookupState.error && <Alert severity="warning" onClose={() => setLookupState({ loading: false })}>{lookupState.error}</Alert>}
           {lookupState.info && <Alert severity="success">{lookupState.info}</Alert>}
 
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
+          {/* Prescription No. + Look up stay on ONE line at every width (never wrap the button
+              to its own row); flex-start aligns the button with the input box, not the
+              taller input+helper block. Button height matches the small (40px) field. */}
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
             <TextField
               label={tr('Prescription No. (وصفة)')}
               value={values.prescriptionNo}
@@ -127,13 +130,14 @@ export default function WasfatyCaptureDialog({ open, initialPatientId, onClose, 
               size="small"
               fullWidth
               autoFocus
+              sx={{ flex: 1, minWidth: 0 }}
             />
             <Button
               variant="outlined"
               startIcon={lookupState.loading ? <CircularProgress size={16} /> : <SearchOutlinedIcon />}
               disabled={lookupState.loading}
               onClick={lookup}
-              sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+              sx={{ flexShrink: 0, whiteSpace: 'nowrap', height: 40 }}
             >
               <T>Look up</T>
             </Button>

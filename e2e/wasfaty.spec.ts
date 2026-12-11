@@ -288,4 +288,25 @@ test.describe('Wasfaty / NUPCO dispensing', () => {
     await page.getByRole('button', { name: /Check connection/ }).click();
     await expect(page.getByText(/Wasfaty server not reachable/)).toBeVisible();
   });
+
+  test('prescription number and Look up stay on the same line (wide and narrow)', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Start Wasfaty dispense' }).click();
+    await expect(page.getByText('Wasfaty / وصفتي dispense')).toBeVisible();
+
+    const field = page.getByLabel('Prescription No. (وصفة)');
+    const lookup = page.getByRole('dialog').getByRole('button', { name: /Look up/i });
+    const sameLine = async () => {
+      const f = await field.boundingBox();
+      const b = await lookup.boundingBox();
+      if (!f || !b) return false;
+      // Beside the field (to its right) and vertically aligned with the input box itself,
+      // not centred over input+helper text and not wrapped to the next line.
+      return b.x > f.x && Math.abs(b.y - f.y) <= 4 && b.y + b.height <= f.y + f.height + 4;
+    };
+
+    await expect.poll(sameLine).toBe(true);
+    await page.setViewportSize({ width: 560, height: 800 });
+    await expect.poll(sameLine).toBe(true);
+  });
 });

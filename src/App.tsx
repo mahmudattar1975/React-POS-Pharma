@@ -39,6 +39,9 @@ const IncentiveReportPage = lazy(() => import('./components/Incentives/Incentive
 const BranchShortagePage = lazy(() => import('./components/Replenishment/BranchShortagePage'));
 const HqReplenishmentPage = lazy(() => import('./components/Replenishment/HqReplenishmentPage'));
 const ZatcaSetupPage = lazy(() => import('./components/Zatca/ZatcaSetupPage'));
+// Customer-facing second-monitor display: intentionally OUTSIDE RequireAuth/DrawerGate so
+// it can run fullscreen on the customer monitor without a cashier session/shift gate.
+const CustomerDisplayPage = lazy(() => import('./components/POS/CustomerDisplayPage'));
 
 export default function App() {
   // Every success / error / warning / info alert gets a matching short tone, so a message is
@@ -220,6 +223,7 @@ export default function App() {
         <Suspense fallback={<Box sx={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CircularProgress /></Box>}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/customer-display" element={<CustomerDisplayPage />} />
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
               <Route element={<DrawerGate />}>

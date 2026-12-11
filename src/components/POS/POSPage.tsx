@@ -39,7 +39,8 @@ import { formatUnitPrice, PACK_LEVEL_LABEL_PLURAL, SELLABLE_PACK_LEVELS } from '
 import { pointsEarnedFor, sarToPoints } from '../../utils/loyalty';
 import { round2 } from '../../utils/vat';
 import { currentBranchId } from '../../utils/branchScope';
-import { customerDisplayLines } from '../../utils/customerDisplay';
+import { customerDisplayLines, customerDisplayThankYouFrame } from '../../utils/customerDisplay';
+import { useCustomerDisplayStore } from '../../store/customerDisplayStore';
 import { checkPrice, type PriceCheckResult } from '../../utils/priceCheck';
 import { matchesScannerTerminator, normalizeScannerValue, scannerTerminatorKey } from '../../utils/scannerConfig';
 import { formatMoney, formatQty } from '../../utils/format';
@@ -119,6 +120,12 @@ export default function POSPage() {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Customer displays (pole + full-screen): paid thank-you hold-until timestamp, a frame
+  // sequence guarding the pole's delayed welcome resend, and the last invoice already shown
+  // thank-you for (duplicate success events must never re-trigger the display).
+  const paidDisplayUntilRef = useRef(0);
+  const displaySeqRef = useRef(0);
+  const thankYouShownForInvoiceRef = useRef<string | null>(null);
 
   // Same substring match as the Inventory & Expiry page's search (name AR/EN or ANY barcode) - lets
   // the cashier find an item by typing its name or one of its printed codes, not just the main
@@ -199,20 +206,47 @@ export default function POSPage() {
     [coveredLines],
   );
   const patientDue = round2(t.totalInclVat - coveredTotal);
-  // Customer display: currently supported output is TWO fixed-width ASCII lines. Mirror idle /
-  // cart / amount-due frames; best effort - a display fault must never block the sale.
+  // Customer displays: the 2-line pole display (ASCII frames) and the full-screen second
+  // monitor (/customer-display, driven by useCustomerDisplayStore) mirror the same states:
+  // welcome (empty cart) / last item + its price (building) / total due (payment open).
+  // After a settled sale the paid thank-you frame is held (paidDisplayUntilRef) so the
+  // cleared cart does not instantly overwrite it; the full-screen page returns to welcome
+  // itself after 10s. Best effort throughout - a display fault must never block the sale.
   useEffect(() => {
     const hardware = useHardwareStore.getState().hardware;
+    const names = { storeNameEn: settings.storeNameEn, storeNameAr: settings.storeNameAr };
+    const webDisplay = useCustomerDisplayStore.getState();
+    const lastLine = lines.find((l) => l.id === selectedLineId) ?? lines[lines.length - 1];
+    if (paymentOpen) {
+      webDisplay.showPayment({
+        invoiceTotal: t.totalInclVat, patientDue, wasfatyCovered: coveredTotal, linesCount: lines.length,
+      });
+    } else if (lines.length === 0) {
+      if (Date.now() < paidDisplayUntilRef.current) return;
+      webDisplay.showWelcome(names.storeNameEn, names.storeNameAr);
+    } else if (lastLine) {
+      webDisplay.showItem({
+        ...names,
+        itemNameEn: lastLine.itemNameEn, itemNameAr: lastLine.itemNameAr,
+        qty: lastLine.qty, unitPrice: lastLine.unitPrice, lineTotal: lastLine.totalInclVat,
+        linesCount: lines.length, invoiceTotal: t.totalInclVat,
+      });
+    }
     if (hardware.customerDisplayConnection === 'disabled') return;
+    if (Date.now() < paidDisplayUntilRef.current) return;
     const [line1, line2] = customerDisplayLines({
       paymentOpen,
       linesCount: lines.length,
       totalInclVat: t.totalInclVat,
       patientDue,
       idleLine1: settings.storeNameEn,
+      lastItemName: lastLine?.itemNameEn,
+      lastItemAmount: lastLine?.totalInclVat,
+      columns: hardware.customerDisplayColumns,
     });
+    displaySeqRef.current += 1;
     hardwareApi.showCustomerDisplay(line1, line2).catch(() => undefined);
-  }, [paymentOpen, patientDue, lines, t.totalInclVat, settings.storeNameEn]);
+  }, [paymentOpen, patientDue, lines, selectedLineId, coveredTotal, t.totalInclVat, settings.storeNameEn, settings.storeNameAr]);
   const unmappedWasfaty = useMemo(
     () => unmappedWasfatyLines(lines),
     [lines],
@@ -650,7 +684,7 @@ export default function POSPage() {
     inputRef.current?.focus();
   }
 
-  async function completeSale(patientPayments: Payment[]) {
+  async function completeSale(patientPayments: Payment[], changeDue = 0) {
     if (refuseExpiredLines()) {
       setPaymentOpen(false);
       return;
@@ -965,8 +999,31 @@ export default function POSPage() {
     if (shouldOpenDrawer(settledPayments, hardware, 'sale')) {
       hardwareApi.openCashDrawer(`sale ${invoiceNo}`).catch((err) => console.warn('Cash drawer failed:', err));
     }
-    if (hardware.customerDisplayConnection !== 'disabled') {
-      hardwareApi.showCustomerDisplay('PAID', `SAR ${formatMoney(t.totalInclVat)}`).catch(() => undefined);
+    // Customer displays: thank-you ONLY here - the invoice is recorded (recordSale above) and
+    // payment has settled. Payment failures/cancels return earlier and never reach this block.
+    // Guarded per invoice so a duplicate completion event cannot re-trigger the display.
+    if (thankYouShownForInvoiceRef.current !== invoiceNo) {
+      thankYouShownForInvoiceRef.current = invoiceNo;
+      paidDisplayUntilRef.current = Date.now() + 10_000;
+      useCustomerDisplayStore.getState().showThankYou({
+        invoiceTotal: t.totalInclVat,
+        paidAmount: patientDue,
+        changeDue,
+        wasfatyCovered: coveredTotal,
+        invoiceNo,
+      });
+      if (hardware.customerDisplayConnection !== 'disabled') {
+        const [line1, line2] = customerDisplayThankYouFrame(t.totalInclVat);
+        displaySeqRef.current += 1;
+        const seqAtPaid = displaySeqRef.current;
+        hardwareApi.showCustomerDisplay(line1, line2).catch(() => undefined);
+        // Back to the pole welcome frame after 10s, unless a new scan superseded it meanwhile.
+        setTimeout(() => {
+          if (displaySeqRef.current !== seqAtPaid) return;
+          hardwareApi.showCustomerDisplay(settings.storeNameEn || 'WELCOME', 'SCAN ITEM').catch(() => undefined);
+          displaySeqRef.current += 1;
+        }, 10_000);
+      }
     }
 
     // Best-effort record of incentive/profit bonus granted on this sale. Never blocks the sale
@@ -1118,7 +1175,7 @@ export default function POSPage() {
   }
 
   return (
-    <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2, height: '100%' }}>
+    <Box sx={{ px: 2, py: 1.5, display: 'flex', flexDirection: 'column', gap: 1, height: '100%', minHeight: 0 }}>
       <Stack direction="row" spacing={2} sx={{ alignItems: 'flex-start' }}>
         <Box sx={{ position: 'relative', flex: 1 }}>
           <TextField
@@ -1192,14 +1249,14 @@ export default function POSPage() {
           <Button
             variant="outlined"
             aria-label={tr('Select customer')}
-            sx={{ justifyContent: 'start', textTransform: 'none', minWidth: 200, height: 56, py: 0, px: 1.5 }}
+            sx={{ justifyContent: 'start', textTransform: 'none', minWidth: 168, height: 56, py: 0, px: 1.5 }}
             onClick={() => setCustomerDialogOpen(true)}
           >
             <Stack sx={{ alignItems: 'flex-start', minWidth: 0 }}>
-              <Typography variant="body2" noWrap sx={{ fontWeight: 600, maxWidth: 180 }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 600, fontSize: '1rem', maxWidth: 148 }}>
                 {customer.nameEn} {customer.tier !== 'normal' ? `(${customer.tier})` : ''}
               </Typography>
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ maxWidth: 180 }}>
+              <Typography variant="caption" color="text.secondary" noWrap sx={{ fontSize: '0.8125rem', maxWidth: 148 }}>
                 {customer.phone
                   ? `${customer.phone} · ${customerPointsBalance} pts`
                   : tr("Walk-in sale")}
@@ -1211,18 +1268,22 @@ export default function POSPage() {
             color={wasfatySession ? 'primary' : 'inherit'}
             startIcon={<LocalPharmacyOutlinedIcon />}
             aria-label={wasfatySession ? tr('Wasfaty dispense in progress') : tr('Start Wasfaty dispense')}
-            sx={{ justifyContent: 'start', textTransform: 'none', minWidth: 215, height: 56, py: 0, px: 1.5 }}
+            sx={{
+              justifyContent: 'start', textTransform: 'none', minWidth: 'auto', height: 56, py: 0, px: 1.5,
+              // Keep the pharmacy icon close to the label text (MUI default end margin is 8px).
+              '& .MuiButton-startIcon': { mr: 0.5, ml: 0 },
+            }}
             onClick={() => setWasfatyDialogOpen(true)}
           >
             <Stack sx={{ alignItems: 'flex-start', minWidth: 0 }}>
-              <Typography variant="body2" noWrap sx={{ fontWeight: 600, maxWidth: 200 }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 600, fontSize: '1rem', maxWidth: 190 }}>
                 {wasfatySession ? `${tr("Wasfaty · ")}${wasfatySession.prescriptionNo}` : tr("Wasfaty / وصفتي")}
               </Typography>
               <Typography
                 variant="caption"
                 noWrap
                 color={wasfatySession ? 'inherit' : 'text.secondary'}
-                sx={{ maxWidth: 200, opacity: wasfatySession ? 0.85 : 1 }}
+                sx={{ fontSize: '0.8125rem', maxWidth: 190, opacity: wasfatySession ? 0.85 : 1 }}
               >
                 {wasfatySession
                   ? `${tr("Patient ")}${maskNationalId(wasfatySession.patientNationalId)} · ${coveredLines.length} covered`
@@ -1282,7 +1343,14 @@ export default function POSPage() {
       <CustomerLookupDialog
         open={customerDialogOpen}
         onClose={() => setCustomerDialogOpen(false)}
-        onSelect={setCustomer}
+        onSelect={(selected) => {
+          setCustomer(selected);
+          // Selecting a customer (incl. Walk-in) means a sale is being built, so price-check
+          // mode ends here: the scan label returns to barcode scan-for-sale and the next scan
+          // adds to the cart instead of opening the price-check dialog.
+          setPriceCheckMode(false);
+          setPriceCheckResult(null);
+        }}
       />
       <WasfatyCaptureDialog
         open={wasfatyDialogOpen}
@@ -1298,7 +1366,7 @@ export default function POSPage() {
         }}
       />
 
-      <Stack direction="row" spacing={1} sx={{ mb: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         <Button
           variant="outlined"
           onClick={holdCurrentCart}
@@ -1334,10 +1402,10 @@ export default function POSPage() {
         )}
       </Stack>
 
-      <Paper variant="outlined" sx={{ flex: 1, overflow: 'auto' }}>
+      <Paper variant="outlined" sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         <Table stickyHeader size="small" sx={{ '& th, & td': { px: 1.25 } }}>
           <TableHead>
-            <TableRow sx={{ '& th': { whiteSpace: 'nowrap' } }}>
+            <TableRow sx={{ '& th': { whiteSpace: 'nowrap', py: 0.75, borderBottom: 'none' } }}>
               <TableCell><T>Item</T></TableCell>
               <TableCell sx={{ minWidth: 160 }}><T>Directions</T></TableCell>
               <TableCell><T>Batch / Expiry</T></TableCell>
@@ -1366,7 +1434,7 @@ export default function POSPage() {
   selected={selectedLineId === l.id}
   onClick={() => setSelectedLineId(l.id)}
   onFocus={() => setSelectedLineId(l.id)}
-  sx={{ '& td': { py: 1.25 } }}
+  sx={{ '& td': { py: 0.5 } }}
 >
                 <TableCell sx={{ minWidth: 240 }}>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>{l.itemNameEn}</Typography>
@@ -1560,7 +1628,7 @@ export default function POSPage() {
                 <TableCell align="right">
                   <Typography sx={{ fontWeight: 600 }}>{formatMoney(l.totalInclVat)}</Typography>
                 </TableCell>
-                <TableCell>
+                <TableCell align="right">
                   <IconButton size="small" aria-label={`Remove ${l.itemNameEn} from sale`} onClick={(e) => {
   e.stopPropagation();
   if (selectedLineId === l.id) setSelectedLineId(null);
@@ -1575,7 +1643,7 @@ export default function POSPage() {
         </Table>
       </Paper>
 
-      <Paper variant="outlined" sx={{ p: 2 }}>
+      <Paper variant="outlined" sx={{ px: 2, py: 1 }}>
         <Stack direction="row" spacing={3} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <Stack spacing={0.25} sx={{ minWidth: 220 }}>
             <Stack direction="row" sx={{ justifyContent: 'space-between' }}>

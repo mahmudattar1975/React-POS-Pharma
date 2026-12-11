@@ -29,7 +29,9 @@ interface Props {
   } | null;
   isSubmitting?: boolean;
   onCancel: () => void;
-  onConfirm: (payments: Payment[]) => void;
+  // changeDue is the cash handed back to the customer (excluded from the settled payments);
+  // the POS forwards it to the customer display's thank-you screen.
+  onConfirm: (payments: Payment[], changeDue: number) => void;
 }
 
 interface PaymentRow {
@@ -129,7 +131,7 @@ export default function PaymentDialog({
       }
       return payment;
     });
-    onConfirm(payments);
+    onConfirm(payments, changeDue);
   }
 
   return (

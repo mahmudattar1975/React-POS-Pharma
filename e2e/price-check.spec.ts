@@ -53,4 +53,27 @@ test.describe('Price check (no-add)', () => {
     expect(await customer.innerText()).toBe(customerBefore);
     await expect(page.getByText('Cart is empty')).toHaveCount(0);
   });
+
+  test('selecting Walk-in Customer exits price-check mode (label back to barcode scan-for-sale)', async ({ page }) => {
+    await page.goto('/');
+    const priceCheckButton = page.getByRole('button', { name: /Price check/ });
+    await priceCheckButton.click();
+    await expect(priceCheckButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel(/Price check - scan barcode/)).toBeVisible();
+
+    await page.getByRole('button', { name: /Select customer/ }).click();
+    await page.getByRole('button', { name: /Walk-in \(no phone\)/ }).click();
+
+    // Customer selection ends price-check: pressed state off, normal scan label restored.
+    await expect(priceCheckButton).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByLabel(/Scan barcode or type item name/)).toBeVisible();
+
+    // Scanning now adds to the sale instead of opening the price-check dialog.
+    const scan = page.getByLabel(/Scan barcode or type item name/);
+    await scan.click();
+    await scan.fill(AMOXICILLIN_BARCODE);
+    await scan.press('Enter');
+    await expect(page.getByText('Amoxicillin Syrup')).toBeVisible();
+    await expect(page.getByRole('dialog').filter({ hasText: 'Price check' })).toHaveCount(0);
+  });
 });

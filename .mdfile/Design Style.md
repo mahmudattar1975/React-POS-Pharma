@@ -56,3 +56,75 @@ One important question: What CSS/UI framework are you currently using in React?
 - Material UI (MUI)
 - Ant Design
 - Plain CSS
+
+
+////////////////////////////////
+
+Act as a Senior UI/UX Designer and React Frontend Developer.
+
+Redesign the existing login page of my Pharmacy ERP system (Al-Shifa Pharmacy).
+
+### 1. Visual Design
+Create a premium, modern healthcare login experience.
+
+Use a split-screen layout:
+
+LEFT SIDE:
+- Add a beautiful, intelligent pharmacy-related hero image.
+- Show a modern pharmacy interior, medicine shelves, medical products and subtle healthcare technology elements.
+- Use professional blue and green tones.
+- The image should look realistic, elegant and welcoming.
+- Add a subtle gradient overlay.
+- Display:
+  "Al-Shifa Pharmacy"
+  "Your Health, Our Priority"
+
+RIGHT SIDE:
+Create a clean login card containing:
+- Pharmacy logo.
+- Al-Shifa Pharmacy title.
+- Welcome Back heading.
+- Username input with user icon.
+- Password input with lock icon.
+- Show/Hide password functionality.
+- Remember Me checkbox.
+- Forgot Password link (only if supported by existing authentication).
+- Professional Login button.
+- Loading indicator during authentication.
+- Clear validation and error messages.
+
+### 2. UI Requirements
+- React reusable components.
+- Responsive design.
+- Arabic RTL and English LTR support.
+- Light blue and green healthcare color palette.
+- Smooth animations and transitions.
+- Rounded input fields and modern buttons.
+- Professional typography.
+- Full desktop and mobile support.
+
+### 3. Security Requirements
+- Preserve existing authentication functionality.
+- Do not hardcode usernames or passwords.
+- Do not store passwords in localStorage.
+- Never bypass JWT authentication.
+- Preserve existing authorization and session handling.
+- Ensure password visibility does not expose credentials in logs.
+
+### 4. Implementation
+First inspect the existing React login page and authentication architecture.
+
+Create or update:
+- LoginPage.jsx
+- LoginPage.css
+- LoginForm.jsx
+
+Use an AI-generated pharmacy image if image generation is available; otherwise use an appropriate existing local asset.
+
+Optimize image size and loading performance.
+
+Do not modify backend APIs, JWT logic, database structures, or existing authentication rules.
+
+Implement the design without breaking existing functionality.
+
+ملاحظة مهمة: اطلب من Claude Code إنشاء الصورة كملف محلي داخل المشروع، وليس تحميل صورة من الإنترنت في كل مرة تفتح فيها شاشة الدخول. هذا أفضل للأداء ويضمن ظهور الصورة دائماً.
