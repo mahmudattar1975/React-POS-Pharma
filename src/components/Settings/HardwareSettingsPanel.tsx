@@ -4,8 +4,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, Divider, FormControlLabel, Paper,
-  Stack, TextField, ToggleButton, ToggleButtonGroup, Typography,
+  Stack, TextField, ToggleButton, ToggleButtonGroup, Typography, useTheme,
 } from '@mui/material';
+import { alpha, type Theme } from '@mui/material/styles';
 import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import MonitorOutlinedIcon from '@mui/icons-material/MonitorOutlined';
@@ -27,7 +28,7 @@ type Tone = 'off' | 'test' | 'live';
 
 const TONE_LABEL: Record<Tone, string> = { off: 'Disabled', test: 'Test mode', live: 'Live' };
 const TONE_CHIP: Record<Tone, 'default' | 'warning' | 'success'> = { off: 'default', test: 'warning', live: 'success' };
-const TONE_DOT: Record<Tone, string> = { off: 'grey.400', test: 'warning.main', live: 'success.main' };
+const TONE_DOT: Record<Tone, string> = { off: 'grey.500', test: 'warning.main', live: 'success.main' };
 
 function toneFor(connection: string): Tone {
   if (connection === 'disabled') return 'off';
@@ -36,15 +37,33 @@ function toneFor(connection: string): Tone {
 }
 
 // Selected options carry the tone colour; unselected stay quiet so the eye lands on what is on.
-function toneButtonSx(tone: Tone) {
-  const main = tone === 'live' ? 'success.main' : tone === 'test' ? 'warning.main' : 'grey.500';
-  const dark = tone === 'live' ? 'success.dark' : tone === 'test' ? 'warning.dark' : 'grey.700';
+// Colours are resolved from the theme (not fixed palette steps) because the dark palette's
+// lightened mains (#3fa97c / #d99757) fail 4.5:1 with white text, while their `dark` steps
+// pass in both modes. "Off" is neutral: action.selected + primary text in either mode.
+function toneButtonSx(tone: Tone, theme: Theme) {
   return {
     textTransform: 'none',
+    fontWeight: 500,
+    color: theme.palette.text.secondary,
+    borderColor: theme.palette.divider,
+    bgcolor: theme.palette.background.paper,
+    '&:hover': { bgcolor: theme.palette.action.hover },
     '&.Mui-selected': {
-      bgcolor: main,
-      color: 'common.white',
-      '&:hover': { bgcolor: dark },
+      fontWeight: 700,
+      ...(tone === 'off'
+        ? {
+            bgcolor: theme.palette.action.selected,
+            color: theme.palette.text.primary,
+            '&:hover': { bgcolor: theme.palette.action.selected, filter: 'brightness(0.97)' },
+          }
+        : {
+            bgcolor: tone === 'live' ? theme.palette.success.dark : theme.palette.warning.dark,
+            color: '#ffffff',
+            '&:hover': {
+              bgcolor: tone === 'live' ? theme.palette.success.dark : theme.palette.warning.dark,
+              filter: 'brightness(1.12)',
+            },
+          }),
     },
   };
 }
@@ -65,10 +84,23 @@ function StatusChip({ connection }: { connection: string }) {
 function SectionHeader({
   icon, title, connection, caption,
 }: { icon: ReactNode; title: string; connection: string; caption: string }) {
+  const theme = useTheme();
+  const tone = toneFor(connection);
+  const toneColor =
+    tone === 'live' ? theme.palette.success.main : tone === 'test' ? theme.palette.warning.main : theme.palette.text.secondary;
   return (
     <Box>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.25 }}>
-        <Box sx={{ display: 'flex', color: 'text.secondary' }}>{icon}</Box>
+        <Box
+          sx={{
+            display: 'grid', placeItems: 'center', width: 32, height: 32, borderRadius: 1.5,
+            color: toneColor,
+            bgcolor: alpha(toneColor, theme.palette.mode === 'dark' ? 0.16 : 0.1),
+            flex: '0 0 auto',
+          }}
+        >
+          {icon}
+        </Box>
         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}><T>{title}</T></Typography>
         <StatusChip connection={connection} />
       </Stack>
@@ -79,6 +111,7 @@ function SectionHeader({
 
 export default function HardwareSettingsPanel() {
   const tr = useT();
+  const muiTheme = useTheme();
   const { hardware, update } = useHardwareStore();
   const [form, setForm] = useState<HardwareSettings>(hardware);
   const [saved, setSaved] = useState(false);
@@ -186,7 +219,7 @@ export default function HardwareSettingsPanel() {
             sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}
           >
             {TERMINAL_CONNECTIONS.map((c) => (
-              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id))}>{tr(c.label)}</ToggleButton>
+              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id), muiTheme)}>{tr(c.label)}</ToggleButton>
             ))}
           </ToggleButtonGroup>
 
@@ -289,7 +322,7 @@ export default function HardwareSettingsPanel() {
             sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}
           >
             {DRAWER_CONNECTIONS.map((c) => (
-              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id))}>{tr(c.label)}</ToggleButton>
+              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id), muiTheme)}>{tr(c.label)}</ToggleButton>
             ))}
           </ToggleButtonGroup>
 
@@ -371,7 +404,7 @@ export default function HardwareSettingsPanel() {
             sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mt: 1 }}
           >
             {CUSTOMER_DISPLAY_CONNECTIONS.map((c) => (
-              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id))}>{tr(c.label)}</ToggleButton>
+              <ToggleButton key={c.id} value={c.id} sx={toneButtonSx(toneFor(c.id), muiTheme)}>{tr(c.label)}</ToggleButton>
             ))}
           </ToggleButtonGroup>
 
@@ -424,6 +457,7 @@ export default function HardwareSettingsPanel() {
               />
               <Button
                 variant="outlined"
+                color="info"
                 onClick={testDisplay}
                 disabled={hasErrors || testing}
                 startIcon={testing ? <CircularProgress size={14} /> : undefined}
@@ -451,7 +485,7 @@ export default function HardwareSettingsPanel() {
             <T>Save hardware settings</T>
           </Button>
           {dirty && (
-            <Button color="inherit" startIcon={<RestartAltOutlinedIcon />} onClick={() => setForm(hardware)}>
+            <Button variant="outlined" color="secondary" startIcon={<RestartAltOutlinedIcon />} onClick={() => setForm(hardware)}>
               <T>Discard changes</T>
             </Button>
           )}
