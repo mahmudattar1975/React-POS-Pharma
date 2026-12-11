@@ -43,3 +43,56 @@
 
   --erp-focus-ring: rgba(91, 155, 213, 0.55);
 }
+
+/* Accent themes (data-accent, set alongside data-theme). Only the primary colour, its
+   darkened hover shade, the page-background tint and the focus ring change; all other
+   tokens stay shared. Values mirror ACCENTS in src/theme.ts. */
+[data-accent='emerald'] {
+  --erp-primary: #0f766e;
+  --erp-primary-dark: #115e59;
+  --erp-bg: #f0f7f3;
+  --erp-focus-ring: rgba(15, 118, 110, 0.45);
+}
+[data-accent='royal'] {
+  --erp-primary: #6d28d9;
+  --erp-primary-dark: #5b21b6;
+  --erp-bg: #f4f3fa;
+  --erp-focus-ring: rgba(109, 40, 217, 0.45);
+}
+[data-accent='sunset'] {
+  --erp-primary: #b45309;
+  --erp-primary-dark: #92400e;
+  --erp-bg: #fbf5ee;
+  --erp-focus-ring: rgba(180, 83, 9, 0.45);
+}
+[data-accent='ruby'] {
+  --erp-primary: #be185d;
+  --erp-primary-dark: #9d174d;
+  --erp-bg: #faf2f6;
+  --erp-focus-ring: rgba(190, 24, 93, 0.45);
+}
+
+[data-theme='dark'][data-accent='emerald'] {
+  --erp-primary: #6aaaa5;
+  --erp-primary-dark: #0f766e;
+  --erp-bg: #0d1512;
+  --erp-focus-ring: rgba(106, 170, 165, 0.55);
+}
+[data-theme='dark'][data-accent='royal'] {
+  --erp-primary: #a47ae7;
+  --erp-primary-dark: #6d28d9;
+  --erp-bg: #12101c;
+  --erp-focus-ring: rgba(164, 122, 231, 0.55);
+}
+[data-theme='dark'][data-accent='sunset'] {
+  --erp-primary: #d19466;
+  --erp-primary-dark: #b45309;
+  --erp-bg: #171310;
+  --erp-focus-ring: rgba(209, 148, 102, 0.55);
+}
+[data-theme='dark'][data-accent='ruby'] {
+  --erp-primary: #d7709b;
+  --erp-primary-dark: #be185d;
+  --erp-bg: #170f14;
+  --erp-focus-ring: rgba(215, 112, 155, 0.55);
+}

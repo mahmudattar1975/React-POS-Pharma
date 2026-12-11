@@ -17,11 +17,15 @@ import { I18nProvider } from './i18n';
 // data-theme in sync afterwards.
 try {
   const persisted = JSON.parse(localStorage.getItem('pharmacy-theme-mode') ?? 'null') as
-    | { state?: { mode?: string } }
+    | { state?: { mode?: string; accent?: string } }
     | null;
   document.documentElement.dataset.theme = persisted?.state?.mode === 'dark' ? 'dark' : 'light';
+  const accent = persisted?.state?.accent;
+  document.documentElement.dataset.accent =
+    accent === 'emerald' || accent === 'royal' || accent === 'sunset' || accent === 'ruby' ? accent : 'ocean';
 } catch {
   document.documentElement.dataset.theme = 'light';
+  document.documentElement.dataset.accent = 'ocean';
 }
 
 // Language, direction and the derived MUI theme all come from one provider, so a locale switch

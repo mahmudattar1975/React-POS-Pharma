@@ -15,39 +15,57 @@ const EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const BORDER = '#dfe4ec';
 const TEXT_SECONDARY = '#5a6472';
 
-const LIGHT_PALETTE = {
-  primary: { main: '#1565c0', light: '#3d84d6', dark: '#0d3f7a', contrastText: '#ffffff' },
-  secondary: { main: '#8a4f13', light: '#d99757', dark: '#6b3b0e' },
-  info: { main: '#026994' },
-  background: { default: '#f2f5fa', paper: '#ffffff' },
-  error: { main: '#b3261e' },
-  // Darkened from the earlier tints so tab labels keep >= 4.5:1 contrast on both the page
-  // background and the selected-tab tint (verified with the axe audit on every hub).
-  warning: { main: '#7d5714' },
-  success: { main: '#1f5e40' },
-  divider: BORDER,
-  text: { primary: '#1c2430', secondary: TEXT_SECONDARY },
-} as const;
+// Accent themes: the enterprise blue (Ocean) plus four alternatives. Only the primary
+// colour and the page-background tint change per accent; every other semantic role
+// (success/warning/error/info/secondary, text, divider) is shared, so switching accent
+// cannot break the contrast-tested semantics. Each accent's light main keeps white text
+// >= 5:1 and >= 4.6:1 on its light background; dark mains are the light main mixed toward
+// white and clear >= 5.8:1 on the dark background (verified numerically, then in-browser).
+export type AccentId = 'ocean' | 'emerald' | 'royal' | 'sunset' | 'ruby';
 
-// Dark semantic mains are lightened for text-on-dark contrast; contained buttons in dark
-// mode use the light mains as backgrounds instead (see MuiButton overrides below) so white
-// button text keeps its contrast too.
-const DARK_PALETTE = {
-  primary: { main: '#4a90d9', light: '#8abcec', dark: '#1565c0', contrastText: '#ffffff' },
-  secondary: { main: '#d99757', light: '#e8b98a', dark: '#8a4f13' },
-  info: { main: '#4db8dd', dark: '#026994' },
-  background: { default: '#0f141b', paper: '#171e27' },
-  error: { main: '#e5534b', dark: '#b3261e' },
-  warning: { main: '#d99757', dark: '#7d5714' },
-  success: { main: '#3fa97c', dark: '#1f5e40' },
-  divider: '#2b3644',
-  text: { primary: '#e8edf4', secondary: '#a7b6c8' },
-} as const;
+interface AccentDef {
+  label: string;
+  swatch: string;
+  lightBg: string;
+  darkBg: string;
+  primary: { main: string; light: string; dark: string; contrastText: string };
+  darkPrimary: { main: string; light: string; dark: string; contrastText: string };
+}
 
-// Contained-button backgrounds per semantic colour in dark mode (the light-palette mains,
-// darkened on hover). White text on these keeps >= 4.5:1.
-const DARK_CONTAINED: Record<string, { bg: string; hover: string }> = {
-  primary: { bg: '#1565c0', hover: '#0d3f7a' },
+export const ACCENTS: Record<AccentId, AccentDef> = {
+  ocean: {
+    label: 'Ocean Blue', swatch: '#1565c0', lightBg: '#f2f5fa', darkBg: '#0f141b',
+    primary: { main: '#1565c0', light: '#3d84d6', dark: '#0d3f7a', contrastText: '#ffffff' },
+    darkPrimary: { main: '#4a90d9', light: '#8abcec', dark: '#1565c0', contrastText: '#ffffff' },
+  },
+  emerald: {
+    label: 'Emerald', swatch: '#0f766e', lightBg: '#f0f7f3', darkBg: '#0d1512',
+    primary: { main: '#0f766e', light: '#3a8f88', dark: '#115e59', contrastText: '#ffffff' },
+    darkPrimary: { main: '#6aaaa5', light: '#93c1be', dark: '#0f766e', contrastText: '#ffffff' },
+  },
+  royal: {
+    label: 'Royal Violet', swatch: '#6d28d9', lightBg: '#f4f3fa', darkBg: '#12101c',
+    primary: { main: '#6d28d9', light: '#874fe0', dark: '#5b21b6', contrastText: '#ffffff' },
+    darkPrimary: { main: '#a47ae7', light: '#bd9eee', dark: '#6d28d9', contrastText: '#ffffff' },
+  },
+  sunset: {
+    label: 'Sunset Amber', swatch: '#b45309', lightBg: '#fbf5ee', darkBg: '#171310',
+    primary: { main: '#b45309', light: '#c27235', dark: '#92400e', contrastText: '#ffffff' },
+    darkPrimary: { main: '#d19466', light: '#ddb290', dark: '#b45309', contrastText: '#ffffff' },
+  },
+  ruby: {
+    label: 'Ruby Rose', swatch: '#be185d', lightBg: '#faf2f6', darkBg: '#170f14',
+    primary: { main: '#be185d', light: '#ca417a', dark: '#9d174d', contrastText: '#ffffff' },
+    darkPrimary: { main: '#d7709b', light: '#e297b6', dark: '#be185d', contrastText: '#ffffff' },
+  },
+};
+
+export const ACCENT_IDS = Object.keys(ACCENTS) as AccentId[];
+
+// Contained-button backgrounds per non-primary semantic colour in dark mode (the
+// light-palette mains, darkened on hover). The primary entry is accent-dependent and is
+// built inside buildTheme. White text on these keeps >= 4.5:1.
+const DARK_CONTAINED_STATIC: Record<string, { bg: string; hover: string }> = {
   secondary: { bg: '#8a4f13', hover: '#6b3b0e' },
   success: { bg: '#1f5e40', hover: '#174a32' },
   warning: { bg: '#7d5714', hover: '#6b3b0e' },
@@ -55,12 +73,46 @@ const DARK_CONTAINED: Record<string, { bg: string; hover: string }> = {
   info: { bg: '#026994', hover: '#01526f' },
 };
 
-function buildTheme(mode: ThemeMode) {
+function buildTheme(mode: ThemeMode, accentId: AccentId = 'ocean') {
+  const accent = ACCENTS[accentId] ?? ACCENTS.ocean;
+  const darkContainedMap: Record<string, { bg: string; hover: string }> = {
+    ...DARK_CONTAINED_STATIC,
+    primary: { bg: accent.primary.main, hover: accent.primary.dark },
+  };
+  // Dark semantic mains are lightened for text-on-dark contrast; contained buttons in dark
+  // mode use the light mains as backgrounds instead (see MuiButton overrides below) so white
+  // button text keeps its contrast too.
+  const palette =
+    mode === 'dark'
+      ? {
+          primary: accent.darkPrimary,
+          secondary: { main: '#d99757', light: '#e8b98a', dark: '#8a4f13' },
+          info: { main: '#4db8dd', dark: '#026994' },
+          background: { default: accent.darkBg, paper: '#171e27' },
+          error: { main: '#e5534b', dark: '#b3261e' },
+          warning: { main: '#d99757', dark: '#7d5714' },
+          success: { main: '#3fa97c', dark: '#1f5e40' },
+          divider: '#2b3644',
+          text: { primary: '#e8edf4', secondary: '#a7b6c8' },
+        }
+      : {
+          primary: accent.primary,
+          secondary: { main: '#8a4f13', light: '#d99757', dark: '#6b3b0e' },
+          info: { main: '#026994' },
+          background: { default: accent.lightBg, paper: '#ffffff' },
+          error: { main: '#b3261e' },
+          // Darkened from the earlier tints so tab labels keep >= 4.5:1 contrast on both the page
+          // background and the selected-tab tint (verified with the axe audit on every hub).
+          warning: { main: '#7d5714' },
+          success: { main: '#1f5e40' },
+          divider: BORDER,
+          text: { primary: '#1c2430', secondary: TEXT_SECONDARY },
+        };
 
   return createTheme({
     palette: {
       mode,
-      ...(mode === 'dark' ? DARK_PALETTE : LIGHT_PALETTE),
+      ...palette,
     },
     shape: { borderRadius: 12 },
     typography: {
@@ -113,7 +165,7 @@ function buildTheme(mode: ThemeMode) {
           root: ({ theme, ownerState }) => {
             const darkContained =
               theme.palette.mode === 'dark' && ownerState.variant === 'contained'
-                ? DARK_CONTAINED[String(ownerState.color ?? 'primary')]
+                ? darkContainedMap[String(ownerState.color ?? 'primary')]
                 : undefined;
             return {
               borderRadius: 10,
@@ -233,15 +285,15 @@ function buildTheme(mode: ThemeMode) {
   });
 }
 
-export const theme = buildTheme('light');
+export const theme = buildTheme('light', 'ocean');
 
 export type ThemeDirection = 'ltr' | 'rtl';
 
 // The base design tokens above are direction-neutral. Only a handful of rules are physical, so the
 // RTL theme is built by layering those few overrides on top instead of duplicating the whole theme.
 // MUI reads `direction` to mirror component internals (menus, dialog actions, steppers, spacing).
-export function createAppTheme(direction: ThemeDirection = 'ltr', mode: ThemeMode = 'light') {
-  return createTheme(buildTheme(mode), {
+export function createAppTheme(direction: ThemeDirection = 'ltr', mode: ThemeMode = 'light', accent: AccentId = 'ocean') {
+  return createTheme(buildTheme(mode, accent), {
     direction,
     typography: {
       // Roboto has no Arabic glyphs; Windows/macOS/Linux fallbacks cover Arabic without shipping

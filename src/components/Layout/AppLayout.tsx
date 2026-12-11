@@ -12,11 +12,9 @@ import InsightsIcon from '@mui/icons-material/Insights';
 import SettingsIcon from '@mui/icons-material/Settings';
 import LogoutIcon from '@mui/icons-material/Logout';
 import LanguageIcon from '@mui/icons-material/Language';
-import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
-import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import { T, useT, useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/settingsStore';
-import { useThemeStore } from '../../store/themeStore';
 import { lightenTowardWhite } from '../common/tabStyles';
 import { useAuthStore } from '../../store/authStore';
 import { useShiftStore } from '../../store/shiftStore';
@@ -24,6 +22,9 @@ import { useShiftStore } from '../../store/shiftStore';
 // eager bundle like the compliance pages in App.tsx.
 const CloseDrawerDialog = lazy(() => import('../Auth/CloseDrawerDialog'));
 const ShiftHistoryDialog = lazy(() => import('../Auth/ShiftHistoryDialog'));
+// Appearance picker (mode + accent themes) is occasional-use UI - keep its menu code and
+// the accent palette out of the eager header bundle, like the dialogs above.
+const ThemePicker = lazy(() => import('./ThemePicker'));
 import { formatMoney } from '../../utils/format';
 
 // Each module gets its own icon color so the sidebar reads as a colorful, scannable icon set
@@ -68,8 +69,6 @@ export default function AppLayout() {
   const logout = useAuthStore((s) => s.logout);
   const shift = useShiftStore((s) => s.shift);
   const { locale, direction, toggleLocale, t } = useI18n();
-  const themeMode = useThemeStore((s) => s.mode);
-  const toggleTheme = useThemeStore((s) => s.toggle);
   const muiTheme = useTheme();
   // Sidebar identity colours are authored for the light palette; in dark mode the darkest
   // ones (purchasing brown, cost-center indigo) nearly vanish on the paper background.
@@ -135,16 +134,15 @@ export default function AppLayout() {
               </Typography>
             </IconButton>
           </Tooltip>
-          <Tooltip title={themeMode === 'dark' ? tr('Switch to light mode') : tr('Switch to dark mode')}>
-            <IconButton
-              size="small"
-              onClick={toggleTheme}
-              aria-label={themeMode === 'dark' ? t('Switch to light mode') : t('Switch to dark mode')}
-              sx={{ flex: 'none', color: 'text.secondary' }}
-            >
-              {themeMode === 'dark' ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
-            </IconButton>
-          </Tooltip>
+          <Suspense
+            fallback={
+              <IconButton size="small" disabled aria-label={t('Theme')} sx={{ flex: 'none', color: 'text.secondary' }}>
+                <PaletteOutlinedIcon fontSize="small" />
+              </IconButton>
+            }
+          >
+            <ThemePicker />
+          </Suspense>
         </Box>
         <Divider />
         <List sx={{ px: 1, py: 1 }}>

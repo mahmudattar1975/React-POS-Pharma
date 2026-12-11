@@ -11,6 +11,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const setLocale = useLocaleStore((s) => s.setLocale);
   const toggle = useLocaleStore((s) => s.toggle);
   const mode = useThemeStore((s) => s.mode);
+  const accent = useThemeStore((s) => s.accent);
   const direction: Direction = locale === 'ar' ? 'rtl' : 'ltr';
 
   // The document element (not just the React tree) must carry dir/lang: tooltips, portals,
@@ -21,7 +22,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale;
     document.documentElement.dir = direction;
     document.documentElement.dataset.theme = mode;
-  }, [locale, direction, mode]);
+    document.documentElement.dataset.accent = accent;
+  }, [locale, direction, mode, accent]);
 
   const value = useMemo<I18nContextValue>(
     () => ({
@@ -46,7 +48,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   // One theme instance per direction+mode: MUI flips spacing, alignment and directional icons
   // from the theme's `direction`, and the palette from `mode`, so component code never has to
   // branch on the language or the colour scheme itself.
-  const theme = useMemo(() => createAppTheme(direction, mode), [direction, mode]);
+  const theme = useMemo(() => createAppTheme(direction, mode, accent), [direction, mode, accent]);
 
   return (
     <I18nContext.Provider value={value}>

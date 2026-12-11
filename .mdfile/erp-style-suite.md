@@ -21,6 +21,27 @@ secondary `#8a4f13`. Dark text mains are lightened (`#4a90d9`, `#3fa97c`, `#d997
 `#e5534b`, `#4db8dd`, `#d99757`); dark **contained** buttons keep the light mains as
 backgrounds via MUI-v9 `ownerState` overrides in `theme.ts`, so white button text passes too.
 
+### Accent themes (user-selectable)
+
+Five accents × light/dark, chosen from the palette button in the sidebar header
+(`ThemePicker`, lazy-loaded). Only `primary` and the page-background tint change per
+accent (`ACCENTS` in `theme.ts`, mirrored as `[data-accent]` CSS variables); all other
+semantic roles stay shared. Persisted with the mode in `pharmacy-theme-mode`
+(`{ state: { mode, accent } }`), painted before first render in `main.tsx`.
+
+| Accent | Light main | Dark main | Light bg | Dark bg |
+|---|---|---|---|---|
+| Ocean Blue (default) | `#1565c0` | `#4a90d9` | `#f2f5fa` | `#0f141b` |
+| Emerald | `#0f766e` | `#6aaaa5` | `#f0f7f3` | `#0d1512` |
+| Royal Violet | `#6d28d9` | `#a47ae7` | `#f4f3fa` | `#12101c` |
+| Sunset Amber | `#b45309` | `#d19466` | `#fbf5ee` | `#171310` |
+| Ruby Rose | `#be185d` | `#d7709b` | `#faf2f6` | `#170f14` |
+
+Every accent was contrast-verified in both modes (white-on-main ≥5.0:1, dark mains
+≥5.8:1 on their backgrounds, sampled in-browser on headings/tabs/buttons/body).
+To add an accent: extend `AccentId` + `ACCENTS`, mirror the CSS variables, add the
+`main.tsx` early-paint allow-list entry and translations, then re-run the contrast check.
+
 ## 2. Button semantics (use these, don't invent colours)
 
 | Intent | MUI props | Notes |
