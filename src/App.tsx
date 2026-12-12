@@ -8,12 +8,14 @@ import { getItemCategories } from './api/itemCategoryApi';
 import { getUnits } from './api/unitApi';
 import { getLocations } from './api/locationApi';
 import { getBrands } from './api/brandApi';
+import { getScientificMaterials } from './api/scientificMaterialApi';
 import { getManufacturers } from './api/manufacturerApi';
 import { getVendors } from './api/vendorApi';
 import { useItemCategoryStore } from './store/itemCategoryStore';
 import { useUnitStore } from './store/unitStore';
 import { useLocationStore } from './store/locationStore';
 import { useBrandStore } from './store/brandStore';
+import { useScientificMaterialStore } from './store/scientificMaterialStore';
 import { useManufacturerStore } from './store/manufacturerStore';
 import { usePurchasingStore } from './store/purchasingStore';
 import { syncSharedCatalog } from './utils/catalogSync';
@@ -173,6 +175,24 @@ export default function App() {
       .then((rows) => useBrandStore.getState().replaceBrands(rows))
       .catch(() => {
         // Advisory only: the persisted/seeded brand list remains authoritative offline.
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [authToken]);
+
+  // Scientific materials are the fifth shared lookup master (no offline seed: the persisted
+  // list from the last successful sync is the fallback, and a failed sync never blocks the till).
+  useEffect(() => {
+    if (!authToken) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    getScientificMaterials(controller.signal)
+      .then((rows) => useScientificMaterialStore.getState().replaceMaterials(rows))
+      .catch(() => {
+        // Advisory only: the persisted material list remains authoritative offline.
       })
       .finally(() => clearTimeout(timeout));
     return () => {

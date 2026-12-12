@@ -37,6 +37,15 @@ export function autoBarcodeFor(itemNo: number): string {
   return `${AUTO_BARCODE_PREFIX}${String(itemNo).padStart(6, '0')}`;
 }
 
+// One scientific-material link row (dbo.ItemScientificMaterials). Present (possibly empty)
+// replaces the item's links; absent leaves existing links untouched - same contract as barcodes.
+export interface ItemScientificMaterialInput {
+  materialId: number;
+  strengthValue?: number;
+  strengthUnit?: string;
+  sequence: number;
+}
+
 export interface ItemImportInput {
   preferredId?: string;
   barcode: string;
@@ -80,6 +89,7 @@ export interface ItemImportInput {
   registrationNo?: string;
   vendorNo?: string;
   manufacturerNo?: string;
+  scientificMaterials?: ItemScientificMaterialInput[];
 }
 
 function text(value: unknown, label: string, max: number, required = false): string {
@@ -135,6 +145,46 @@ function extraBarcodes(value: unknown, barcode: string, at: (label: string) => s
   // only an absent field (undefined) leaves existing aliases untouched. The Item Master
   // sync-out sends [] when the user removed every extra barcode in the form.
   return codes;
+}
+
+function scientificMaterials(value: unknown, at: (label: string) => string): ItemScientificMaterialInput[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) throw new Error(`${at('scientific materials')} must be an array.`);
+  if (value.length > 20) throw new Error(`${at('scientific materials')} can contain at most 20 materials.`);
+  const seen = new Set<number>();
+  const links: ItemScientificMaterialInput[] = [];
+  value.forEach((raw, i) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error(`${at('scientific material')} ${i + 1} is not an object.`);
+    }
+    const entry = raw as Record<string, unknown>;
+    const materialId = entry.materialId;
+    if (typeof materialId !== 'number' || !Number.isInteger(materialId) || materialId <= 0) {
+      throw new Error(`${at('scientific material')} ${i + 1} must have a positive whole-number material id.`);
+    }
+    if (seen.has(materialId)) {
+      throw new Error(`${at('scientific material')} ${materialId} is linked twice to the same item.`);
+    }
+    seen.add(materialId);
+    let strengthValue: number | undefined;
+    const rawStrength = entry.strengthValue;
+    if (rawStrength !== undefined && rawStrength !== null && rawStrength !== '') {
+      strengthValue = number(rawStrength, at('strength'));
+      if (strengthValue < 0) throw new Error(`${at('strength')} cannot be negative.`);
+      strengthValue = Math.round((strengthValue + Number.EPSILON) * 1000) / 1000;
+    }
+    const strengthUnit = text(entry.strengthUnit, at('strength unit'), 20) || undefined;
+    const rawSequence = entry.sequence;
+    let sequence = i;
+    if (rawSequence !== undefined && rawSequence !== null && rawSequence !== '') {
+      if (typeof rawSequence !== 'number' || !Number.isInteger(rawSequence) || rawSequence < 0) {
+        throw new Error(`${at('sequence')} must be a whole number of 0 or more.`);
+      }
+      sequence = rawSequence;
+    }
+    links.push({ materialId, strengthValue, strengthUnit, sequence });
+  });
+  return links;
 }
 
 function validateRow(raw: unknown, index: number): ItemImportInput {
@@ -218,6 +268,7 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   const registrationNo = text(row.registrationNo, at('registration number'), 40) || undefined;
   const vendorNo = text(row.vendorNo, at('vendor'), 50) || undefined;
   const manufacturerNo = text(row.manufacturerNo, at('manufactured'), 50) || undefined;
+  const scientificMaterialsInput = scientificMaterials(row.scientificMaterials, at);
 
   return {
     preferredId,
@@ -250,6 +301,7 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     registrationNo,
     vendorNo,
     manufacturerNo,
+    scientificMaterials: scientificMaterialsInput,
   };
 }
 

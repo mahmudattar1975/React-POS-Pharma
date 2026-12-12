@@ -16,20 +16,25 @@ import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import StraightenOutlinedIcon from '@mui/icons-material/StraightenOutlined';
 import LocalPharmacyOutlinedIcon from '@mui/icons-material/LocalPharmacyOutlined';
 import PlaceOutlinedIcon from '@mui/icons-material/PlaceOutlined';
+import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   createCategory, updateCategory,
 } from '../../api/itemCategoryApi';
 import { createUnit, updateUnit } from '../../api/unitApi';
 import { createLocation, updateLocation } from '../../api/locationApi';
 import { createBrand, updateBrand } from '../../api/brandApi';
+import { createScientificMaterial, updateScientificMaterial, getItemsByMaterial } from '../../api/scientificMaterialApi';
+import type { ScientificMaterialItem } from '../../types/scientificMaterial';
 import type { MasterWritePayload } from '../../api/masterRequest';
 import { useItemCategoryStore } from '../../store/itemCategoryStore';
 import { useUnitStore } from '../../store/unitStore';
 import { useBrandStore } from '../../store/brandStore';
+import { useScientificMaterialStore } from '../../store/scientificMaterialStore';
 import { useLocationStore } from '../../store/locationStore';
 import { T, useT } from '../../i18n';
 
-type MasterKind = 'categories' | 'units' | 'brands' | 'locations';
+type MasterKind = 'categories' | 'units' | 'brands' | 'locations' | 'materials';
 type StatusFilter = 'all' | 'active' | 'inactive';
 
 interface MasterRow {
@@ -39,6 +44,7 @@ interface MasterRow {
   nameAr: string;
   isActive: boolean;
   parentCategoryId?: number | null;
+  description?: string | null;
 }
 
 interface Draft {
@@ -47,9 +53,10 @@ interface Draft {
   nameAr: string;
   isActive: boolean;
   parentCategoryId: string;
+  description: string;
 }
 
-const EMPTY_DRAFT: Draft = { code: '', nameEn: '', nameAr: '', isActive: true, parentCategoryId: '' };
+const EMPTY_DRAFT: Draft = { code: '', nameEn: '', nameAr: '', isActive: true, parentCategoryId: '', description: '' };
 
 const KINDS: Array<{
   key: MasterKind;
@@ -63,6 +70,7 @@ const KINDS: Array<{
   { key: 'units', label: 'Units', singular: 'Unit', icon: <StraightenOutlinedIcon fontSize="small" />, color: '#00695c', count: 'units' },
   { key: 'brands', label: 'Brands', singular: 'Brand', icon: <LocalPharmacyOutlinedIcon fontSize="small" />, color: '#7b1fa2', count: 'brands' },
   { key: 'locations', label: 'Locations', singular: 'Location', icon: <PlaceOutlinedIcon fontSize="small" />, color: '#7d5714', count: 'locations' },
+  { key: 'materials', label: 'Scientific Materials', singular: 'Scientific Material', icon: <ScienceOutlinedIcon fontSize="small" />, color: '#00796b', count: 'materials' },
 ];
 
 export default function ItemMastersPage() {
@@ -71,6 +79,10 @@ export default function ItemMastersPage() {
   const units = useUnitStore((s) => s.units);
   const brands = useBrandStore((s) => s.brands);
   const locations = useLocationStore((s) => s.locations);
+  const materials = useScientificMaterialStore((s) => s.materials);
+  const [itemsFor, setItemsFor] = useState<MasterRow | null>(null);
+  const [materialItems, setMaterialItems] = useState<ScientificMaterialItem[]>([]);
+  const [materialItemsError, setMaterialItemsError] = useState<string | null>(null);
 
   const [kind, setKind] = useState<MasterKind>('categories');
   const [filter, setFilter] = useState('');
@@ -101,8 +113,13 @@ export default function ItemMastersPage() {
         return locations.map((l) => ({
           id: l.locationId, code: l.locationCode, nameEn: l.nameEn, nameAr: l.nameAr, isActive: l.isActive !== false,
         }));
+      case 'materials':
+        return materials.map((m) => ({
+          id: m.materialId, code: m.materialCode, nameEn: m.nameEn, nameAr: m.nameAr,
+          isActive: m.isActive !== false, description: m.description ?? null,
+        }));
     }
-  }, [kind, categories, units, brands, locations]);
+  }, [kind, categories, units, brands, locations, materials]);
 
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -111,7 +128,7 @@ export default function ItemMastersPage() {
         if (statusFilter === 'active' && !row.isActive) return false;
         if (statusFilter === 'inactive' && row.isActive) return false;
         if (!q) return true;
-        return [row.code, row.nameEn, row.nameAr].some((value) => value.toLowerCase().includes(q));
+        return [row.code, row.nameEn, row.nameAr, row.description ?? ''].some((value) => value.toLowerCase().includes(q));
       })
       .sort((a, b) => a.id - b.id || a.nameEn.localeCompare(b.nameEn));
   }, [allRows, filter, statusFilter]);
@@ -134,6 +151,7 @@ export default function ItemMastersPage() {
       nameAr: row.nameAr,
       isActive: row.isActive,
       parentCategoryId: row.parentCategoryId ? String(row.parentCategoryId) : '',
+      description: row.description ?? '',
     });
     setDialog({ open: true, row });
   }
@@ -161,6 +179,11 @@ export default function ItemMastersPage() {
         useLocationStore.getState().upsertLocation(saved);
         break;
       }
+      case 'materials': {
+        const saved = row ? await updateScientificMaterial(row.id, payload) : await createScientificMaterial(payload);
+        useScientificMaterialStore.getState().upsertMaterial(saved);
+        break;
+      }
     }
   }
 
@@ -179,6 +202,7 @@ export default function ItemMastersPage() {
       ...(kind === 'categories'
         ? { parentCategoryId: draft.parentCategoryId ? Number(draft.parentCategoryId) : null }
         : {}),
+      ...(kind === 'materials' ? { description: draft.description.trim() || null } : {}),
     };
     try {
       await persist(payload, dialog.row);
@@ -200,6 +224,7 @@ export default function ItemMastersPage() {
         nameAr: row.nameAr,
         isActive: !row.isActive,
         ...(kind === 'categories' ? { parentCategoryId: row.parentCategoryId ?? null } : {}),
+        ...(kind === 'materials' ? { description: row.description ?? null } : {}),
       }, row);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -208,7 +233,24 @@ export default function ItemMastersPage() {
     }
   }
 
-  const columns = kind === 'categories' ? 6 : 5;
+  const columns = kind === 'categories' || kind === 'materials' ? 6 : 5;
+  const countFor = (key: MasterKind) =>
+    key === 'categories' ? categories.length
+      : key === 'units' ? units.length
+        : key === 'brands' ? brands.length
+          : key === 'materials' ? materials.length
+            : locations.length;
+
+  async function openMaterialItems(row: MasterRow) {
+    setItemsFor(row);
+    setMaterialItems([]);
+    setMaterialItemsError(null);
+    try {
+      setMaterialItems(await getItemsByMaterial(row.id));
+    } catch (err) {
+      setMaterialItemsError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   return (
     <Box sx={{ mt: 1 }}>
@@ -225,7 +267,7 @@ export default function ItemMastersPage() {
             value={entry.key}
             icon={entry.icon}
             iconPosition="start"
-            label={`${tr(entry.label)} (${entry.key === 'categories' ? categories.length : entry.key === 'units' ? units.length : entry.key === 'brands' ? brands.length : locations.length})`}
+            label={`${tr(entry.label)} (${countFor(entry.key)})`}
             aria-label={tr(entry.label)}
           />
         ))}
@@ -277,6 +319,7 @@ export default function ItemMastersPage() {
               <TableCell><T>English name</T></TableCell>
               <TableCell><T>Arabic name</T></TableCell>
               {kind === 'categories' && <TableCell><T>Parent category</T></TableCell>}
+              {kind === 'materials' && <TableCell><T>Description</T></TableCell>}
               <TableCell align="center"><T>Status</T></TableCell>
               <TableCell align="right"><T>Actions</T></TableCell>
             </TableRow>
@@ -297,6 +340,7 @@ export default function ItemMastersPage() {
                 <TableCell>{row.nameEn}</TableCell>
                 <TableCell dir="rtl" sx={{ textAlign: 'right' }}>{row.nameAr}</TableCell>
                 {kind === 'categories' && <TableCell>{parentLabel(row.parentCategoryId)}</TableCell>}
+                {kind === 'materials' && <TableCell>{row.description ?? '—'}</TableCell>}
                 <TableCell align="center">
                   <Switch
                     checked={row.isActive}
@@ -306,6 +350,15 @@ export default function ItemMastersPage() {
                   />
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                  {kind === 'materials' && (
+                    <IconButton
+                      size="small"
+                      aria-label={`${tr('View items')} ${row.nameEn}`}
+                      onClick={() => void openMaterialItems(row)}
+                    >
+                      <VisibilityOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  )}
                   <IconButton
                     size="small"
                     aria-label={`${tr('Edit')} ${row.nameEn}`}
@@ -355,6 +408,17 @@ export default function ItemMastersPage() {
               fullWidth
               slotProps={{ htmlInput: { dir: 'rtl', style: { textAlign: 'right' } } }}
             />
+            {kind === 'materials' && (
+              <TextField
+                label={tr('Description')}
+                value={draft.description}
+                onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
+                size="small"
+                multiline
+                rows={2}
+                fullWidth
+              />
+            )}
             {kind === 'categories' && (
               <FormControl size="small" fullWidth>
                 <InputLabel id="master-parent-category-label"><T>Parent category</T></InputLabel>
@@ -391,6 +455,46 @@ export default function ItemMastersPage() {
           <Button variant="contained" onClick={() => void save()} disabled={saving}>
             {dialog.row ? tr('Save Changes') : tr('Add')}
           </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={itemsFor !== null} onClose={() => setItemsFor(null)} fullWidth maxWidth="md">
+        <DialogTitle>
+          {tr('Items containing')} {itemsFor?.nameEn}
+        </DialogTitle>
+        <DialogContent>
+          {materialItemsError && <Alert severity="error" sx={{ mb: 2 }}>{materialItemsError}</Alert>}
+          {materialItems.length === 0 && !materialItemsError ? (
+            <Typography color="text.secondary"><T>No items use this material yet.</T></Typography>
+          ) : (
+            <TableContainer component={Paper} variant="outlined">
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell><T>Item</T></TableCell>
+                    <TableCell><T>Code</T></TableCell>
+                    <TableCell><T>Barcode</T></TableCell>
+                    <TableCell align="right"><T>Strength</T></TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {materialItems.map((row) => (
+                    <TableRow key={row.itemId} hover>
+                      <TableCell>{row.nameEn} · {row.nameAr}</TableCell>
+                      <TableCell sx={{ fontFamily: 'monospace' }}>{row.itemCode ?? '—'}</TableCell>
+                      <TableCell sx={{ fontFamily: 'monospace' }}>{row.barcode}</TableCell>
+                      <TableCell align="right">
+                        {row.strengthValue !== null ? `${row.strengthValue} ${row.strengthUnit ?? ''}`.trim() : '—'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setItemsFor(null)}><T>Close</T></Button>
         </DialogActions>
       </Dialog>
     </Box>

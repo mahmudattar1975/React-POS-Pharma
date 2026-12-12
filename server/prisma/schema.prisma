@@ -445,6 +445,7 @@ model Item {
   manufacturer      Manufacturer?   @relation(fields: [manufacturerId], references: [manufacturerId], onDelete: NoAction, onUpdate: NoAction)
   vendor            Vendor?         @relation(fields: [vendorId], references: [vendorId], onDelete: NoAction, onUpdate: NoAction)
   batches           Batch[]
+  scientificMaterials ItemScientificMaterial[]
   offers         Offer[]
   dailySales     ItemDailySales[]
   replenishmentLines ReplenishmentRequestLine[]
@@ -497,6 +498,56 @@ model Brand {
   createdById Int? @map("CreatedById")
   updatedById Int? @map("UpdatedById")
   @@map("BrandMaster")
+}
+
+// Scientific material (active ingredient) master for the Item Master. Follows the BrandMaster
+// conventions (server-generated SCI-#### code, bilingual names, IsActive, audit columns) plus
+// timestamps, which the older masters predate. Items link many-to-many through
+// ItemScientificMaterial, where the per-material strength lives - the item's own free-text
+// strength/dosageForm columns stay untouched (material != strength != dosage form).
+model ScientificMaterial {
+  materialId   Int     @id @default(autoincrement()) @map("MaterialID")
+  materialCode String  @unique @map("MaterialCode") @db.NVarChar(50)
+  nameEn       String  @unique @map("ScientificNameEn") @db.NVarChar(150)
+  nameAr       String  @map("ScientificNameAr") @db.NVarChar(150)
+  description  String? @map("Description") @db.NVarChar(500)
+  isActive     Boolean @default(true) @map("IsActive")
+  links        ItemScientificMaterial[]
+
+  @@index([nameAr])
+  @@index([isActive])
+  @@map("ScientificMaterials")
+  createdAt  DateTime  @default(now()) @map("CreatedAt")
+  updatedAt  DateTime? @updatedAt @map("UpdatedAt")
+  createdBy  String?   @map("CreatedBy") @db.NVarChar(30)
+  updatedBy  String?   @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?     @map("CreatedById")
+  updatedById Int?     @map("UpdatedById")
+}
+
+// Many-to-many item <-> scientific material. ItemId is dbo.items.id (Decimal(8,0) row number,
+// the real PK - not the browser string id, which lives in items.legacyId). Composite PK stops
+// duplicate links at the database; the reverse index serves material -> items lookups
+// (alternatives search) without scanning. NO ACTION deletes, like every master FK here:
+// deactivate the material instead of deleting rows that history points at.
+model ItemScientificMaterial {
+  itemId        Decimal             @map("ItemId") @db.Decimal(8, 0)
+  materialId    Int                 @map("MaterialID")
+  strengthValue Decimal?            @map("StrengthValue") @db.Decimal(18, 3)
+  strengthUnit  String?             @map("StrengthUnit") @db.NVarChar(20)
+  sequence      Int                 @default(0)
+  item          Item                @relation(fields: [itemId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  material      ScientificMaterial  @relation(fields: [materialId], references: [materialId], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([itemId, materialId])
+  @@index([materialId, itemId], map: "IX_ISM_Material_Item")
+  @@map("ItemScientificMaterials")
+  createdAt   DateTime  @default(now()) @map("CreatedAt")
+  updatedAt   DateTime? @updatedAt @map("UpdatedAt")
+  createdBy   String?   @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String?   @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?      @map("CreatedById")
+  updatedById Int?      @map("UpdatedById")
 }
 
 // Unit-of-measure master. Seeded codes follow the same sequential rule as Categories (UNT-001..),

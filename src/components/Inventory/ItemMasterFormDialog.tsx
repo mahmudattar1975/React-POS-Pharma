@@ -11,9 +11,9 @@
 // prices as tiles rather than as a sentence - the owner can see what the POS will charge before
 // saving. Labels and field ids are unchanged from the flat version so existing habits and any UI
 // automation keep working.
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
+  Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   FormHelperText, IconButton, InputAdornment, InputLabel, MenuItem, Paper, Select, Stack, Switch,
   TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
@@ -31,6 +31,10 @@ import WarehouseOutlinedIcon from '@mui/icons-material/WarehouseOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
+import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
+import { getItemScientificMaterials, searchScientificMaterials } from '../../api/scientificMaterialApi';
+import { useScientificMaterialStore } from '../../store/scientificMaterialStore';
+import type { ScientificMaterial } from '../../types/scientificMaterial';
 import type { Batch, Item, ItemCategory } from '../../types/catalog';
 import type { Vendor } from '../../types/purchasing';
 import type { Manufacturer } from '../../types/manufacturer';
@@ -109,6 +113,84 @@ export default function ItemMasterFormDialog({
   );
   const hasErrors = Object.keys(errors).length > 0;
   const errorCount = Object.keys(errors).length;
+
+  // Scientific-material links (many-to-many with per-material strength). Seeded from the item's
+  // known links (names resolved from the offline master copy), then refreshed from SQL on open;
+  // `linksLoaded` blocks saving an existing item before that refresh lands, so an offline/still-
+  // loading form can never silently clear links it has not seen yet.
+  const [materialRows, setMaterialRows] = useState<Array<{
+    materialId: number; materialCode: string; nameEn: string; nameAr: string;
+    strengthValue: string; strengthUnit: string;
+  }>>(() => {
+    const known = useScientificMaterialStore.getState().materials;
+    return (item?.scientificMaterials ?? []).map((link) => {
+      const mat = known.find((m) => m.materialId === link.materialId);
+      return {
+        materialId: link.materialId,
+        materialCode: mat?.materialCode ?? '',
+        nameEn: mat?.nameEn ?? '',
+        nameAr: mat?.nameAr ?? '',
+        strengthValue: link.strengthValue != null ? String(link.strengthValue) : '',
+        strengthUnit: link.strengthUnit ?? '',
+      };
+    });
+  });
+  const [linksLoaded, setLinksLoaded] = useState(!item || item.scientificMaterials !== undefined);
+  const [materialQuery, setMaterialQuery] = useState('');
+  const [materialOptions, setMaterialOptions] = useState<ScientificMaterial[]>([]);
+  const [materialError, setMaterialError] = useState<string | null>(null);
+  const materialSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const materialAbort = useRef<AbortController | null>(null);
+  const materialSectionRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open || !item?.id) return;
+    let cancelled = false;
+    getItemScientificMaterials(item.id)
+      .then((links) => {
+        if (cancelled) return;
+        setMaterialRows(links.map((link) => ({
+          materialId: link.materialId,
+          materialCode: link.materialCode,
+          nameEn: link.nameEn,
+          nameAr: link.nameAr,
+          strengthValue: link.strengthValue != null ? String(link.strengthValue) : '',
+          strengthUnit: link.strengthUnit ?? '',
+        })));
+        setLinksLoaded(true);
+      })
+      .catch(() => {
+        // Offline: keep the locally seeded rows and allow saving them back unchanged.
+        if (!cancelled) setLinksLoaded(true);
+      });
+    return () => { cancelled = true; };
+  }, [open, item?.id]);
+
+  function searchMaterials(query: string) {
+    if (materialSearchTimer.current) clearTimeout(materialSearchTimer.current);
+    materialSearchTimer.current = setTimeout(() => {
+      materialAbort.current?.abort();
+      const controller = new AbortController();
+      materialAbort.current = controller;
+      searchScientificMaterials(query, controller.signal)
+        .then((rows) => setMaterialOptions(rows.filter((m) => !materialRows.some((r) => r.materialId === m.materialId))))
+        .catch(() => { if (!controller.signal.aborted) setMaterialOptions([]); });
+    }, 300);
+  }
+
+  function addMaterialRow(material: ScientificMaterial) {
+    if (materialRows.some((r) => r.materialId === material.materialId)) {
+      setMaterialError(tr('This material is already linked to the item.'));
+      return;
+    }
+    setMaterialError(null);
+    setMaterialRows((rows) => [...rows, {
+      materialId: material.materialId, materialCode: material.materialCode,
+      nameEn: material.nameEn, nameAr: material.nameAr, strengthValue: '', strengthUnit: '',
+    }]);
+    setMaterialQuery('');
+    setMaterialOptions([]);
+  }
 
   // Live price ladder for the pack block: the owner types the box price once and sees the strip /
   // tablet prices the POS will charge (exact division, no per-level rounding).
@@ -193,7 +275,28 @@ export default function ItemMasterFormDialog({
     const savedValues = companyNo && companyNo !== values.manufacturerNo
       ? { ...values, manufacturerNo: companyNo }
       : values;
-    onSave(formToItemInput(savedValues, itemCategories), stockFactor > 1 ? stockFactor : undefined);
+    if (!linksLoaded) {
+      setMaterialError(tr('Scientific materials are still loading.'));
+      materialSectionRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    const invalidStrength = materialRows.some(
+      (r) => r.strengthValue.trim() !== '' && (!Number.isFinite(Number(r.strengthValue)) || Number(r.strengthValue) < 0),
+    );
+    if (invalidStrength) {
+      setMaterialError(tr('Strength must be a number of 0 or more.'));
+      materialSectionRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    onSave({
+      ...formToItemInput(savedValues, itemCategories),
+      scientificMaterials: materialRows.map((r, i) => ({
+        materialId: r.materialId,
+        strengthValue: r.strengthValue.trim() === '' ? undefined : Number(r.strengthValue),
+        strengthUnit: r.strengthUnit.trim() || undefined,
+        sequence: i,
+      })),
+    }, stockFactor > 1 ? stockFactor : undefined);
   }
 
   // The list is the single source of truth in the UI; row 0 is the canonical `barcode`, the rest
@@ -487,6 +590,78 @@ export default function ItemMasterFormDialog({
               />
             </Box>
           </Section>
+
+          <Box ref={materialSectionRef}>
+            <Section
+              icon={<ScienceOutlinedIcon />}
+              title={tr('Scientific Materials / المواد العلمية')}
+              caption="Active ingredients in this item, each with its own strength"
+            >
+              <Stack spacing={1.5}>
+                {materialError && <Alert severity="error">{materialError}</Alert>}
+                <Autocomplete
+                  size="small"
+                  options={materialOptions}
+                  value={null}
+                  inputValue={materialQuery}
+                  getOptionLabel={(m) => `${m.nameEn} · ${m.nameAr} (${m.materialCode})`}
+                  onInputChange={(_e, value, reason) => {
+                    setMaterialQuery(value);
+                    if (reason === 'input') searchMaterials(value);
+                  }}
+                  onChange={(_e, selected) => { if (selected) addMaterialRow(selected); }}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label={tr('Search by English or Arabic name or code')}
+                      placeholder={tr('e.g. Amoxicillin')}
+                      fullWidth
+                    />
+                  )}
+                />
+                {materialRows.map((row, index) => (
+                  <Stack key={row.materialId} direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{row.nameEn || `#${row.materialId}`}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {row.materialCode} {row.nameAr ? `· ${row.nameAr}` : ''}
+                      </Typography>
+                    </Box>
+                    <TextField
+                      label={tr('Strength')}
+                      type="number"
+                      size="small"
+                      value={row.strengthValue}
+                      onChange={(e) => setMaterialRows((rows) => rows.map((r, i) => i === index ? { ...r, strengthValue: e.target.value } : r))}
+                      slotProps={{ htmlInput: { min: 0, step: 'any', 'aria-label': 'Strength value' } }}
+                      sx={{ width: 130 }}
+                    />
+                    <TextField
+                      label={tr('Unit')}
+                      size="small"
+                      slotProps={{ htmlInput: { 'aria-label': 'Strength unit' } }}
+                      value={row.strengthUnit}
+                      onChange={(e) => setMaterialRows((rows) => rows.map((r, i) => i === index ? { ...r, strengthUnit: e.target.value } : r))}
+                      placeholder="mg"
+                      sx={{ width: 100 }}
+                    />
+                    <IconButton
+                      size="small"
+                      aria-label={`${tr('Remove')} ${row.nameEn}`}
+                      onClick={() => setMaterialRows((rows) => rows.filter((_, i) => i !== index))}
+                    >
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </Stack>
+                ))}
+                {materialRows.length === 0 && (
+                  <Typography variant="caption" color="text.secondary">
+                    <T>No scientific materials linked yet.</T>
+                  </Typography>
+                )}
+              </Stack>
+            </Section>
+          </Box>
 
           <Section
             icon={<CategoryOutlinedIcon />}

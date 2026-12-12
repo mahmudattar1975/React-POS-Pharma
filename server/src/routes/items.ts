@@ -68,6 +68,11 @@ interface AliasSnapshot {
   before: AliasRow[];
 }
 
+interface MaterialLinkSnapshot {
+  itemId: number;
+  before: Array<{ materialId: number; strengthValue: Prisma.Decimal | null; strengthUnit: string | null; sequence: number }>;
+}
+
 // A barcode claimed by a different item is a data error, not something to guess past: tell the
 // owner which code to fix instead of silently reassigning a scannable identity.
 class ImportConflict extends Error {}
@@ -391,13 +396,19 @@ itemsRouter.get('/', async (req, res) => {
 itemsRouter.get('/search', async (req, res) => {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    // Scientific-material filter (alternatives lookup): by material id, code, or name text.
+    const materialIdRaw = Number.parseInt(String(req.query.materialId ?? ''), 10);
+    const materialIdParam = Number.isInteger(materialIdRaw) && materialIdRaw > 0 ? materialIdRaw : null;
+    const materialCodeParam = typeof req.query.materialCode === 'string' ? req.query.materialCode.trim() : '';
+    const materialQ = typeof req.query.materialQ === 'string' ? req.query.materialQ.trim() : '';
+    const materialRequested = materialIdParam !== null || materialCodeParam !== '' || materialQ !== '';
     const pageParsed = Number.parseInt(String(req.query.page ?? '1'), 10);
     const sizeParsed = Number.parseInt(String(req.query.pageSize ?? '50'), 10);
     const page = Number.isFinite(pageParsed) && pageParsed >= 1 ? pageParsed : 1;
     const pageSize = Number.isFinite(sizeParsed) ? Math.min(200, Math.max(1, sizeParsed)) : 50;
 
     const fingerprint = await catalogueFingerprint();
-    const cacheKey = `${fingerprint?.version ?? 'nocache'}|${q}|${page}|${pageSize}`;
+    const cacheKey = `${fingerprint?.version ?? 'nocache'}|${q}|${page}|${pageSize}|${materialIdParam ?? ''}|${materialCodeParam}|${materialQ}`;
     if (fingerprint) {
       res.set('ETag', `"${fingerprint.version}"`).set('X-Catalogue-Version', fingerprint.version);
       res.set('X-Catalogue-Count', String(fingerprint.count));
@@ -451,20 +462,46 @@ itemsRouter.get('/search', async (req, res) => {
     }
     const extraIds = [...new Set([...aliasIds, ...itemNoIds])];
 
+    // Resolve the material filter to item ids up front (same pre-query pattern as aliases, so
+    // the UNION below stays seek-only): materials by id/code/name, then the junction index.
+    let materialItemIds: number[] = [];
+    if (materialRequested) {
+      const mats = await prisma.scientificMaterial.findMany({
+        where: materialIdParam !== null
+          ? { materialId: materialIdParam }
+          : materialCodeParam
+            ? { materialCode: { equals: materialCodeParam } }
+            : { OR: [{ nameEn: { contains: materialQ } }, { nameAr: { contains: materialQ } }] },
+        select: { materialId: true },
+        take: 200,
+      });
+      if (mats.length > 0) {
+        const links = await prisma.itemScientificMaterial.findMany({
+          where: { materialId: { in: mats.map((m) => m.materialId) } },
+          select: { itemId: true },
+        });
+        materialItemIds = [...new Set(links.map((link) => itemIdToNumber(link.itemId)))];
+      }
+    }
+
     const runSearch = async (withNames: boolean) => {
       // One UNION branch per search field so each predicate keeps its own index seek;
       // a single OR over the same predicates collapsed to heap scans in practice.
       // Phase 1 resolves the ordered page of ids (+nameEn for ordering) only, phase 2
       // fetches full rows for those ids alone instead of every match.
       const idBranches: Prisma.Sql[] = [];
-      if (q) {
-        const branchConds: Prisma.Sql[] = [
-          Prisma.sql`i.barcode LIKE ${prefixSql} ESCAPE '\\'`,
-          Prisma.sql`i.itemCode LIKE ${prefixSql} ESCAPE '\\'`,
-          Prisma.sql`(i.gtin LIKE ${prefixSql} ESCAPE '\\' AND i.gtin <> N'None')`,
-        ];
+      if (q || materialItemIds.length > 0) {
+        const branchConds: Prisma.Sql[] = [];
+        if (q) {
+          branchConds.push(
+            Prisma.sql`i.barcode LIKE ${prefixSql} ESCAPE '\\'`,
+            Prisma.sql`i.itemCode LIKE ${prefixSql} ESCAPE '\\'`,
+            Prisma.sql`(i.gtin LIKE ${prefixSql} ESCAPE '\\' AND i.gtin <> N'None')`,
+          );
+        }
         if (extraIds.length > 0) branchConds.push(Prisma.sql`i.id IN (${Prisma.join(extraIds)})`);
-        if (withNames) {
+        if (materialItemIds.length > 0) branchConds.push(Prisma.sql`i.id IN (${Prisma.join(materialItemIds)})`);
+        if (withNames && q) {
           branchConds.push(
             Prisma.sql`i.nameEn LIKE ${containsSql} ESCAPE '\\'`,
             Prisma.sql`i.nameAr LIKE ${containsSql} ESCAPE '\\'`,
@@ -473,6 +510,9 @@ itemsRouter.get('/search', async (req, res) => {
         for (const cond of branchConds) {
           idBranches.push(Prisma.sql`SELECT i.id, i.nameEn FROM dbo.items i WHERE ${cond}`);
         }
+      } else if (materialRequested) {
+        // A known-empty material filter must not fall back to the whole catalogue.
+        idBranches.push(Prisma.sql`SELECT i.id, i.nameEn FROM dbo.items i WHERE 1 = 0`);
       } else {
         idBranches.push(Prisma.sql`SELECT i.id, i.nameEn FROM dbo.items i`);
       }
@@ -569,6 +609,52 @@ itemsRouter.get('/by-barcode/:code', async (req, res) => {
   }
 });
 
+// One item's scientific-material links, for the Item Master form (which edits items by their
+// browser string id, so :id accepts the numeric row id or the legacyId). Ordered by sequence.
+itemsRouter.get('/:id/scientific-materials', async (req, res) => {
+  try {
+    const param = req.params.id;
+    const numericId = /^\d+$/.test(param) ? Number(param) : null;
+    const item = await prisma.item.findFirst({
+      where: {
+        OR: [
+          { legacyId: param },
+          ...(numericId !== null ? [{ id: itemIdToDecimal(numericId) }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (!item) {
+      res.status(404).json({ error: 'item_not_found' });
+      return;
+    }
+    const links = await prisma.itemScientificMaterial.findMany({
+      where: { itemId: item.id },
+      orderBy: [{ sequence: 'asc' }, { material: { nameEn: 'asc' } }],
+      select: {
+        materialId: true,
+        strengthValue: true,
+        strengthUnit: true,
+        sequence: true,
+        material: { select: { materialCode: true, nameEn: true, nameAr: true } },
+      },
+    });
+    res.json({
+      links: links.map((link) => ({
+        materialId: link.materialId,
+        materialCode: link.material.materialCode,
+        nameEn: link.material.nameEn,
+        nameAr: link.material.nameAr,
+        strengthValue: link.strengthValue?.toNumber() ?? null,
+        strengthUnit: link.strengthUnit,
+        sequence: link.sequence,
+      })),
+    });
+  } catch (err) {
+    res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
 itemsRouter.post('/import', requirePermission('inventory.items.import'), async (req, res) => {
   let inputs: ItemImportInput[];
   try {
@@ -600,6 +686,22 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
     const missing = requestedCategoryIds.filter((id) => !validCategoryIds.has(id));
     if (missing.length > 0) {
       res.status(400).json({ error: `Unknown Categories id(s): ${missing.join(', ')}.` });
+      return;
+    }
+  }
+
+  // Scientific-material links are validated before any write, so a bad material id can never
+  // leave an item half-saved; the link replacement itself is snapshot-rolled-back below.
+  const requestedMaterialIds = [...new Set(inputs.flatMap((item) => item.scientificMaterials ?? []).map((l) => l.materialId))];
+  if (requestedMaterialIds.length > 0) {
+    const foundMaterials = await prisma.scientificMaterial.findMany({
+      where: { materialId: { in: requestedMaterialIds } },
+      select: { materialId: true },
+    });
+    const foundIds = new Set(foundMaterials.map((m) => m.materialId));
+    const missingMaterials = requestedMaterialIds.filter((id) => !foundIds.has(id));
+    if (missingMaterials.length > 0) {
+      res.status(400).json({ error: `Unknown scientific material id(s): ${missingMaterials.join(', ')}.` });
       return;
     }
   }
@@ -826,6 +928,7 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
 
     const appSnapshots: AppSnapshot[] = [];
     const aliasSnapshots: AliasSnapshot[] = [];
+    const materialSnapshots: MaterialLinkSnapshot[] = [];
     let appCreated = 0;
     let appUpdated = 0;
 
@@ -899,11 +1002,58 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
         if (row.barcodes !== undefined) {
           aliasSnapshots.push(await replaceAliases(row.appExisting?.id ?? row.id, row.barcodes));
         }
+        // Scientific-material links: present (possibly empty) replaces the item's links;
+        // absent leaves them untouched. Snapshot first so a later failure restores them -
+        // link rollback runs BEFORE item rollback below, or created items could not delete.
+        if (row.scientificMaterials !== undefined) {
+          const linkItemId = row.appExisting?.id ?? row.id;
+          const before = await prisma.itemScientificMaterial.findMany({
+            where: { itemId: itemIdToDecimal(linkItemId) },
+            select: { materialId: true, strengthValue: true, strengthUnit: true, sequence: true },
+          });
+          materialSnapshots.push({ itemId: linkItemId, before });
+          await prisma.itemScientificMaterial.deleteMany({ where: { itemId: itemIdToDecimal(linkItemId) } });
+          if (row.scientificMaterials.length > 0) {
+            const actor = currentActor();
+            await prisma.itemScientificMaterial.createMany({
+              data: row.scientificMaterials.map((link) => ({
+                itemId: itemIdToDecimal(linkItemId),
+                materialId: link.materialId,
+                strengthValue: link.strengthValue !== undefined ? new Prisma.Decimal(link.strengthValue) : null,
+                strengthUnit: link.strengthUnit ?? null,
+                sequence: link.sequence,
+                createdBy: actor.username,
+                createdById: actor.id,
+              })),
+            });
+          }
+        }
       }
     } catch (err) {
       // Reverse in the opposite order so a failed re-import restores the exact previous values.
       // If a compensating write itself fails, include it in the response rather than hiding it.
       const rollbackErrors: string[] = [];
+      for (const snapshot of materialSnapshots.reverse()) {
+        try {
+          await prisma.itemScientificMaterial.deleteMany({ where: { itemId: itemIdToDecimal(snapshot.itemId) } });
+          if (snapshot.before.length > 0) {
+            const actor = currentActor();
+            await prisma.itemScientificMaterial.createMany({
+              data: snapshot.before.map((link) => ({
+                itemId: itemIdToDecimal(snapshot.itemId),
+                materialId: link.materialId,
+                strengthValue: link.strengthValue,
+                strengthUnit: link.strengthUnit,
+                sequence: link.sequence,
+                createdBy: actor.username,
+                createdById: actor.id,
+              })),
+            });
+          }
+        } catch (rollbackErr) {
+          rollbackErrors.push(`ItemScientificMaterials ${snapshot.itemId}: ${String(rollbackErr)}`);
+        }
+      }
       for (const snapshot of aliasSnapshots.reverse()) {
         try {
           await prisma.$executeRaw`DELETE FROM [dbo].[ItemBarcodes] WHERE [ItemId] = ${snapshot.itemId}`;
@@ -992,6 +1142,8 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
         vendorNo: row.vendorNo,
         manufacturerNo: row.manufacturerNo,
         barcodes: row.barcodes ?? [],
+        // Echoed only when the caller sent links, so adoption never clears existing ones.
+        ...(row.scientificMaterials !== undefined ? { scientificMaterials: row.scientificMaterials } : {}),
       })),
     });
   } catch (err) {

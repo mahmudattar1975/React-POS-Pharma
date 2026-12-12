@@ -32,6 +32,7 @@ export const PERMISSION_CODES = [
   'masters.locations.edit',
   'masters.categories.edit',
   'masters.manufacturers.edit',
+  'masters.scientificMaterials.edit',
   'reports.view',
   'reports.financial',
   'settings.hardware.edit',

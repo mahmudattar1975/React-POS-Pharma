@@ -10,6 +10,8 @@ export interface MasterWritePayload {
   isActive?: boolean;
   // Categories only: the parent row id, or null for a top-level category.
   parentCategoryId?: number | null;
+  // Scientific materials only: free-text description.
+  description?: string | null;
 }
 
 async function request<T>(url: string, init: RequestInit, key: string): Promise<T> {

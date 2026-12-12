@@ -225,4 +225,47 @@ describe('item import server validation', () => {
   it('rejects a malformed Units id before any write', () => {
     expect(() => validateItemImportBody({ items: [row({ unitId: 'UNT-012' })] })).toThrow(/unit id/i);
   });
+
+  it('accepts scientific-material links with strength, defaulting sequence to row order', () => {
+    const result = validateItemImportBody({
+      items: [row({
+        scientificMaterials: [
+          { materialId: 7, strengthValue: 875, strengthUnit: 'mg' },
+          { materialId: 9, strengthValue: 125.1255, strengthUnit: 'mg', sequence: 5 },
+        ],
+      })],
+    });
+    expect(result.items[0].scientificMaterials).toEqual([
+      { materialId: 7, strengthValue: 875, strengthUnit: 'mg', sequence: 0 },
+      { materialId: 9, strengthValue: 125.126, strengthUnit: 'mg', sequence: 5 },
+    ]);
+  });
+
+  it('keeps an explicitly empty scientific-material list empty so links can be cleared', () => {
+    const result = validateItemImportBody({ items: [row({ scientificMaterials: [] })] });
+    expect(result.items[0]?.scientificMaterials).toEqual([]);
+    const absent = validateItemImportBody({ items: [row()] });
+    expect(absent.items[0]?.scientificMaterials).toBeUndefined();
+  });
+
+  it('rejects duplicate, malformed, or negative-strength scientific-material links', () => {
+    expect(() => validateItemImportBody({
+      items: [row({ scientificMaterials: [{ materialId: 7 }, { materialId: 7 }] })],
+    })).toThrow(/linked twice/i);
+    expect(() => validateItemImportBody({
+      items: [row({ scientificMaterials: [{ materialId: 0 }] })],
+    })).toThrow(/material id/i);
+    expect(() => validateItemImportBody({
+      items: [row({ scientificMaterials: [{ materialId: 'SCI-0007' }] })],
+    })).toThrow(/material id/i);
+    expect(() => validateItemImportBody({
+      items: [row({ scientificMaterials: [{ materialId: 7, strengthValue: -1 }] })],
+    })).toThrow(/strength.*negative/i);
+    expect(() => validateItemImportBody({
+      items: [row({ scientificMaterials: [{ materialId: 7, sequence: -1 }] })],
+    })).toThrow(/sequence/i);
+    expect(() => validateItemImportBody({
+      items: [row({ scientificMaterials: Array.from({ length: 21 }, (_, i) => ({ materialId: i + 1 })) })],
+    })).toThrow(/at most 20/i);
+  });
 });

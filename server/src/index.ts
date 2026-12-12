@@ -24,6 +24,7 @@ import { itemCategoriesRouter } from './routes/itemCategories.js';
 import { unitsRouter } from './routes/units.js';
 import { locationsRouter } from './routes/locations.js';
 import { brandsRouter } from './routes/brands.js';
+import { scientificMaterialsRouter } from './routes/scientificMaterials.js';
 import { manufacturersRouter } from './routes/manufacturers.js';
 import { vendorsRouter } from './routes/vendors.js';
 import { initRsdSettings } from './rsd/settings.js';
@@ -115,6 +116,7 @@ async function main(): Promise<void> {
   app.use('/api/units', unitsRouter);
   app.use('/api/locations', locationsRouter);
   app.use('/api/brands', brandsRouter);
+  app.use('/api/scientific-materials', scientificMaterialsRouter);
   app.use('/api/manufacturers', manufacturersRouter);
   app.use('/api/vendors', vendorsRouter);
 

@@ -189,6 +189,13 @@ export type ItemImportStatus = 'create' | 'update' | 'error';
 // The shape sent to POST /api/items/import. `id` is deliberately absent: the server owns the SQL
 // primary key. A supplied `itemNo` is only an optional sheet value used to build a generated code;
 // the server still decides the final identity.
+export interface ItemScientificMaterialPayloadRow {
+  materialId: number;
+  strengthValue?: number;
+  strengthUnit?: string;
+  sequence: number;
+}
+
 export interface ItemImportPayloadRow {
   preferredId?: string;
   // Blank in the sheet means "let the server assign a cosmetic code from the item number". The
@@ -237,6 +244,9 @@ export interface ItemImportPayloadRow {
   registrationNo?: string;
   vendorNo?: string;
   manufacturerNo?: string;
+  // Scientific-material links: present (possibly empty) replaces the item's links in SQL;
+  // absent leaves them untouched (Excel imports never send this field).
+  scientificMaterials?: ItemScientificMaterialPayloadRow[];
 }
 
 export interface ItemImportRow extends ItemImportPayloadRow {
@@ -888,6 +898,16 @@ export function itemToImportPayload(item: Item, preferredId?: string): ItemImpor
     registrationNo: item.registrationNo || undefined,
     vendorNo: item.vendorNo || undefined,
     manufacturerNo: item.manufacturerNo || undefined,
+    // Present whenever the local item carries a link list (possibly empty = clear all links),
+    // mirroring the alias-list contract above.
+    scientificMaterials: item.scientificMaterials
+      ? item.scientificMaterials.map((link) => ({
+        materialId: link.materialId,
+        strengthValue: link.strengthValue ?? undefined,
+        strengthUnit: link.strengthUnit ?? undefined,
+        sequence: link.sequence,
+      }))
+      : undefined,
   };
 }
 
@@ -924,5 +944,6 @@ export function importedRecordToItem(record: ItemImportPayloadRow & { id: string
     registrationNo: record.registrationNo ?? undefined,
     vendorNo: record.vendorNo ?? undefined,
     manufacturerNo: record.manufacturerNo ?? undefined,
+    scientificMaterials: record.scientificMaterials ?? undefined,
   };
 }

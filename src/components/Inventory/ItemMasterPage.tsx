@@ -291,7 +291,10 @@ export default function ItemMasterPage() {
       // those two from the form input after adoption.
       useCatalogStore.setState((s) => ({
         items: s.items.map((i) => (i.id === adopted.id
-          ? { ...i, barcodes: [...(adopted.barcodes ?? [])], isActive: input.isActive ?? i.isActive }
+          ? {
+            ...i, barcodes: [...(adopted.barcodes ?? [])], isActive: input.isActive ?? i.isActive,
+            scientificMaterials: input.scientificMaterials ?? i.scientificMaterials,
+          }
           : i)),
       }));
       // Enabling a ladder converts the item to tablet stock: the batches must follow, otherwise
@@ -326,8 +329,8 @@ export default function ItemMasterPage() {
         onChange={(_, value: 'items' | 'masters') => { setView(value); setSaveError(null); }}
         sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}
       >
-        <Tab label={tr('Items')} aria-label="Items" />
-        <Tab label={tr('Masters')} aria-label="Item masters" />
+        <Tab value="items" label={tr('Items')} aria-label="Items" />
+        <Tab value="masters" label={tr('Masters')} aria-label="Item masters" />
       </Tabs>
       {view === 'masters' ? (
         <ItemMastersPage />

@@ -28,6 +28,8 @@ export interface ItemCategory {
   isActive: boolean;
 }
 
+import type { ItemScientificMaterialLink } from './scientificMaterial';
+
 export interface Item {
   id: string;
   // Legacy FCODSTOCK.ITEM_NO shown as "رقم الصنف" on the Item Master screen. Local seed/created
@@ -103,6 +105,10 @@ export interface Item {
   // the suggestion the POS shows first. The links are OPTIONAL and never block a sale: the
   // pharmacist still chooses the final instruction per line at the till.
   dosageIds?: string[];
+  // Scientific-material links (dbo.ItemScientificMaterials): many-to-many active ingredients
+  // with per-material strength. Additive/optional - items saved before this module have none,
+  // and the legacy free-text scientificName above stays untouched for back-compat.
+  scientificMaterials?: ItemScientificMaterialLink[];
   defaultDosageId?: string; // one of dosageIds, shown first / marked "Suggested" in the POS picker
   location?: string; // shelf / store location ("موقع الصنف")
   cartonQty?: number; // units per carton ("كمية الكرتونة")
