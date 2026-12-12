@@ -249,8 +249,12 @@ export const useCatalogStore = create<CatalogState>()(
       findItemsByBarcode: (barcode) => {
         const key = barcode.trim().toLowerCase();
         if (!key) return [];
+        // Exact scan lookup also answers to the item's ITM code / Item No, so a shelf label
+        // or a typed ITM-31842 at the till resolves the same way a printed barcode does.
         return get().items.filter((i) =>
           itemCodes(i).some((code) => code.toLowerCase() === key)
+          || (i.itemCode ?? '').trim().toLowerCase() === key
+          || (i.itemNo !== undefined && String(i.itemNo) === key)
         );
       },
       // Singular compatibility helper for callers that only need one item. The POS uses the plural

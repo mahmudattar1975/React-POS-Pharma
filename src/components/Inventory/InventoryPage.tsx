@@ -24,7 +24,7 @@ export default function InventoryPage() {
     const q = filter.trim().toLowerCase();
     return batches
       .map((b) => ({ batch: b, item: items.find((i) => i.id === b.itemId)! }))
-      .filter((r) => r.item && (!q || r.item.nameEn.toLowerCase().includes(q) || r.item.nameAr.includes(q) || itemCodes(r.item).some((code) => code.toLowerCase().includes(q))))
+      .filter((r) => r.item && (!q || r.item.nameEn.toLowerCase().includes(q) || r.item.nameAr.includes(q) || itemCodes(r.item).some((code) => code.toLowerCase().includes(q)) || (r.item.itemCode ?? '').toLowerCase().includes(q) || (r.item.itemNo !== undefined && String(r.item.itemNo).includes(q))))
       .sort((a, b) => {
         if (a.batch.expiryDate === null && b.batch.expiryDate === null) return 0;
         if (a.batch.expiryDate === null) return 1;

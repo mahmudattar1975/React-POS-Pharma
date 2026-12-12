@@ -636,9 +636,18 @@ itemsRouter.get('/by-barcode/:code', async (req, res) => {
       res.status(400).json({ error: 'Barcode is required.' });
       return;
     }
+    // An ITM item code (or numeric Item No) typed/scanned at the till resolves the same way.
+    const numericCode = /^\d+$/.test(code) ? Number(code) : null;
     const [primaryRows, aliasRows] = await Promise.all([
       prisma.item.findMany({
-        where: { OR: [{ barcode: code }, { gtin: { equals: code, not: 'None' } }] },
+        where: {
+          OR: [
+            { barcode: code },
+            { gtin: { equals: code, not: 'None' } },
+            { itemCode: { equals: code } },
+            ...(numericCode !== null ? [{ itemNo: numericCode }] : []),
+          ],
+        },
         select: catalogueSelect,
       }),
       aliasOwners([code]),

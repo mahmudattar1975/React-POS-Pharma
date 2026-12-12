@@ -167,6 +167,8 @@ export default function POSPage() {
           i.nameEn.toLowerCase().includes(q) ||
           i.nameAr.includes(q) ||
           itemCodes(i).some((code) => code.toLowerCase().includes(q)) ||
+          (i.itemCode ?? '').toLowerCase().includes(q) ||
+          (i.itemNo !== undefined && String(i.itemNo).includes(q)) ||
           matchesMaterial(i)
       )
       .slice(0, 8);
