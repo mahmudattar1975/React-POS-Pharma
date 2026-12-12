@@ -31,6 +31,106 @@ const MATERIALS: Array<{ nameEn: string; nameAr: string; description: string }> 
   { nameEn: 'Hydrocortisone', nameAr: 'هيدروكورتيزون', description: 'Corticosteroid anti-inflammatory' },
   { nameEn: 'Dextromethorphan', nameAr: 'ديكستروميثورفان', description: 'Cough suppressant' },
   { nameEn: 'Cholecalciferol (Vitamin D3)', nameAr: 'فيتامين د3 (كوليكالسيفيرول)', description: 'Vitamin D supplement' },
+  // Second batch: the other ingredients a Saudi pharmacy catalogue hits every day.
+  { nameEn: 'Naproxen', nameAr: 'نابروكسين', description: 'NSAID pain reliever and anti-inflammatory' },
+  { nameEn: 'Ketoprofen', nameAr: 'كيتوبروفين', description: 'NSAID pain reliever and anti-inflammatory' },
+  { nameEn: 'Celecoxib', nameAr: 'سيليكوكسيب', description: 'COX-2 NSAID pain reliever' },
+  { nameEn: 'Tramadol', nameAr: 'ترامادول', description: 'Opioid pain reliever' },
+  { nameEn: 'Cefuroxime', nameAr: 'سيفوروكسيم', description: 'Cephalosporin antibiotic' },
+  { nameEn: 'Ceftriaxone', nameAr: 'سيفترياكسون', description: 'Cephalosporin antibiotic (injectable)' },
+  { nameEn: 'Levofloxacin', nameAr: 'ليفوفلوكساسين', description: 'Fluoroquinolone antibiotic' },
+  { nameEn: 'Doxycycline', nameAr: 'دوكسيسيكلين', description: 'Tetracycline antibiotic' },
+  { nameEn: 'Clarithromycin', nameAr: 'كلاريثروميسين', description: 'Macrolide antibiotic' },
+  { nameEn: 'Fluconazole', nameAr: 'فلوكونازول', description: 'Antifungal' },
+  { nameEn: 'Acyclovir', nameAr: 'أسيكلوفير', description: 'Antiviral for herpes infections' },
+  { nameEn: 'Oseltamivir', nameAr: 'أوسيلتاميفير', description: 'Antiviral for influenza' },
+  { nameEn: 'Fexofenadine', nameAr: 'فيكسوفينادين', description: 'Antihistamine for allergy' },
+  { nameEn: 'Desloratadine', nameAr: 'ديسلوراتادين', description: 'Antihistamine for allergy' },
+  { nameEn: 'Montelukast', nameAr: 'مونتلوكاست', description: 'Leukotriene modifier for asthma' },
+  { nameEn: 'Budesonide', nameAr: 'بوديسونيد', description: 'Inhaled corticosteroid for asthma' },
+  { nameEn: 'Fluticasone', nameAr: 'فلوتيكازون', description: 'Inhaled/nasal corticosteroid' },
+  { nameEn: 'Beclometasone', nameAr: 'بيكلوميثازون', description: 'Inhaled corticosteroid for asthma' },
+  { nameEn: 'Gliclazide', nameAr: 'غليكلازيد', description: 'Sulfonylurea for type 2 diabetes' },
+  { nameEn: 'Sitagliptin', nameAr: 'سيتاغليبتين', description: 'DPP-4 inhibitor for type 2 diabetes' },
+  { nameEn: 'Empagliflozin', nameAr: 'إمباغليفلوزين', description: 'SGLT2 inhibitor for type 2 diabetes' },
+  { nameEn: 'Simvastatin', nameAr: 'سيمفاستاتين', description: 'Statin for high cholesterol' },
+  { nameEn: 'Fenofibrate', nameAr: 'فينوفايبرات', description: 'Fibrate for high triglycerides' },
+  { nameEn: 'Carvedilol', nameAr: 'كارفيديلول', description: 'Beta blocker for hypertension and heart failure' },
+  { nameEn: 'Metoprolol', nameAr: 'ميتوبرولول', description: 'Beta blocker for hypertension' },
+  { nameEn: 'Atenolol', nameAr: 'أتينولول', description: 'Beta blocker for hypertension' },
+  { nameEn: 'Valsartan', nameAr: 'فالسارتان', description: 'Angiotensin receptor blocker for hypertension' },
+  { nameEn: 'Enalapril', nameAr: 'إنالابريل', description: 'ACE inhibitor for hypertension' },
+  { nameEn: 'Ramipril', nameAr: 'راميبريل', description: 'ACE inhibitor for hypertension' },
+  { nameEn: 'Furosemide', nameAr: 'فوروسيميد', description: 'Loop diuretic' },
+  { nameEn: 'Hydrochlorothiazide', nameAr: 'هيدروكلوروثيازيد', description: 'Thiazide diuretic for hypertension' },
+  { nameEn: 'Spironolactone', nameAr: 'سبيرونولاكتون', description: 'Potassium-sparing diuretic' },
+  { nameEn: 'Gabapentin', nameAr: 'غابابنتين', description: 'Nerve pain and seizure medicine' },
+  { nameEn: 'Pregabalin', nameAr: 'بريغابالين', description: 'Nerve pain and seizure medicine' },
+  { nameEn: 'Sertraline', nameAr: 'سيرترالين', description: 'SSRI antidepressant' },
+  { nameEn: 'Escitalopram', nameAr: 'إسيتالوبرام', description: 'SSRI antidepressant' },
+  { nameEn: 'Fluoxetine', nameAr: 'فلوكسيتين', description: 'SSRI antidepressant' },
+  { nameEn: 'Alprazolam', nameAr: 'ألبرازولام', description: 'Benzodiazepine for anxiety' },
+  { nameEn: 'Clonazepam', nameAr: 'كلونازيبام', description: 'Benzodiazepine for anxiety and seizures' },
+  { nameEn: 'Zolpidem', nameAr: 'زولبيديم', description: 'Sleep medicine' },
+  { nameEn: 'Domperidone', nameAr: 'دومبيريدون', description: 'Anti-nausea medicine' },
+  { nameEn: 'Ondansetron', nameAr: 'أوندانسيترون', description: 'Anti-nausea medicine' },
+  { nameEn: 'Metoclopramide', nameAr: 'ميتوكلوبراميد', description: 'Anti-nausea and prokinetic medicine' },
+  { nameEn: 'Hyoscine Butylbromide', nameAr: 'هيوسين بوتيل بروميد', description: 'Antispasmodic for abdominal cramps' },
+  { nameEn: 'Mebeverine', nameAr: 'ميبيفيرين', description: 'Antispasmodic for irritable bowel syndrome' },
+  { nameEn: 'Lactulose', nameAr: 'لاكتولوز', description: 'Osmotic laxative' },
+  { nameEn: 'Bisacodyl', nameAr: 'بيساكوديل', description: 'Stimulant laxative' },
+  { nameEn: 'Ferrous Sulfate', nameAr: 'كبريتات الحديدوز', description: 'Iron supplement' },
+  { nameEn: 'Folic Acid', nameAr: 'حمض الفوليك', description: 'Vitamin B9 supplement' },
+  { nameEn: 'Cyanocobalamin (Vitamin B12)', nameAr: 'فيتامين ب12 (سيانوكوبالامين)', description: 'Vitamin B12 supplement' },
+  { nameEn: 'Calcium Carbonate', nameAr: 'كربونات الكالسيوم', description: 'Calcium supplement and antacid' },
+  { nameEn: 'Mupirocin', nameAr: 'موبيروسين', description: 'Topical antibiotic' },
+  { nameEn: 'Fusidic Acid', nameAr: 'حمض الفوسيديك', description: 'Topical antibiotic' },
+  { nameEn: 'Clotrimazole', nameAr: 'كلوتريمازول', description: 'Topical antifungal' },
+  { nameEn: 'Terbinafine', nameAr: 'تيربينافين', description: 'Antifungal' },
+  { nameEn: 'Betamethasone', nameAr: 'بيتاميثازون', description: 'Corticosteroid anti-inflammatory' },
+  { nameEn: 'Zinc Oxide', nameAr: 'أكسيد الزنك', description: 'Topical skin protectant' },
+  // Third batch: cross-checked against the WHO Model List of Essential Medicines.
+  { nameEn: 'Morphine', nameAr: 'مورفين', description: 'Opioid pain reliever' },
+  { nameEn: 'Codeine', nameAr: 'كودايين', description: 'Opioid pain reliever and cough suppressant' },
+  { nameEn: 'Lidocaine', nameAr: 'ليدوكايين', description: 'Local anaesthetic' },
+  { nameEn: 'Adrenaline', nameAr: 'أدرينالين', description: 'Epinephrine; anaphylaxis and resuscitation' },
+  { nameEn: 'Atropine', nameAr: 'أتروبين', description: 'Anticholinergic for bradycardia and poisoning' },
+  { nameEn: 'Midazolam', nameAr: 'ميدازولام', description: 'Benzodiazepine sedative' },
+  { nameEn: 'Diazepam', nameAr: 'ديازيبام', description: 'Benzodiazepine for anxiety and seizures' },
+  { nameEn: 'Lorazepam', nameAr: 'لورازيبام', description: 'Benzodiazepine for anxiety and seizures' },
+  { nameEn: 'Haloperidol', nameAr: 'هالوبيريدول', description: 'Antipsychotic' },
+  { nameEn: 'Chlorpromazine', nameAr: 'كلوربرومازين', description: 'Antipsychotic' },
+  { nameEn: 'Amitriptyline', nameAr: 'أميتريبتيلين', description: 'Tricyclic antidepressant' },
+  { nameEn: 'Carbamazepine', nameAr: 'كاربامازيبين', description: 'Antiseizure medicine' },
+  { nameEn: 'Phenytoin', nameAr: 'فينيتوين', description: 'Antiseizure medicine' },
+  { nameEn: 'Valproic Acid', nameAr: 'حمض الفالبرويك', description: 'Antiseizure and mood medicine' },
+  { nameEn: 'Levetiracetam', nameAr: 'ليفيتيراسيتام', description: 'Antiseizure medicine' },
+  { nameEn: 'Lamotrigine', nameAr: 'لاموتريجين', description: 'Antiseizure medicine' },
+  { nameEn: 'Sumatriptan', nameAr: 'سوماتريبتان', description: 'Migraine treatment' },
+  { nameEn: 'Methotrexate', nameAr: 'ميثوتريكسات', description: 'Immunosuppressant and chemotherapy' },
+  { nameEn: 'Tamoxifen', nameAr: 'تاموكسيفين', description: 'Breast cancer hormone therapy' },
+  { nameEn: 'Heparin', nameAr: 'هيبارين', description: 'Anticoagulant' },
+  { nameEn: 'Warfarin', nameAr: 'وارفارين', description: 'Anticoagulant' },
+  { nameEn: 'Clopidogrel', nameAr: 'كلوبيدوغريل', description: 'Antiplatelet medicine' },
+  { nameEn: 'Digoxin', nameAr: 'ديجوكسين', description: 'Heart failure and rate control' },
+  { nameEn: 'Amiodarone', nameAr: 'أميودارون', description: 'Antiarrhythmic medicine' },
+  { nameEn: 'Verapamil', nameAr: 'فيراباميل', description: 'Calcium-channel blocker' },
+  { nameEn: 'Levothyroxine', nameAr: 'ليفوثيروكسين', description: 'Thyroid hormone replacement' },
+  { nameEn: 'Prednisone', nameAr: 'بريدنيزون', description: 'Corticosteroid anti-inflammatory' },
+  { nameEn: 'Dexamethasone', nameAr: 'ديكساميثازون', description: 'Corticosteroid anti-inflammatory' },
+  { nameEn: 'Methylprednisolone', nameAr: 'ميثيل بريدنيزولون', description: 'Corticosteroid anti-inflammatory' },
+  { nameEn: 'Chlorhexidine', nameAr: 'كلورهيكسيدين', description: 'Topical antiseptic' },
+  { nameEn: 'Itraconazole', nameAr: 'إيتراكونازول', description: 'Antifungal' },
+  { nameEn: 'Erythromycin', nameAr: 'إريثروميسين', description: 'Macrolide antibiotic' },
+  { nameEn: 'Gentamicin', nameAr: 'جنتاميسين', description: 'Aminoglycoside antibiotic' },
+  { nameEn: 'Vancomycin', nameAr: 'فانكوميسين', description: 'Glycopeptide antibiotic' },
+  { nameEn: 'Albendazole', nameAr: 'ألبيندازول', description: 'Intestinal worm treatment' },
+  { nameEn: 'Mebendazole', nameAr: 'ميبيندازول', description: 'Intestinal worm treatment' },
+  { nameEn: 'Loperamide', nameAr: 'لوبيراميد', description: 'Antidiarrhoeal medicine' },
+  { nameEn: 'Acetylcysteine', nameAr: 'أسيتيل سيستئين', description: 'Mucolytic and paracetamol overdose antidote' },
+  { nameEn: 'Ipratropium', nameAr: 'إبراتروبيوم', description: 'Inhaled anticholinergic bronchodilator' },
+  { nameEn: 'Tiotropium', nameAr: 'تيوتروبيوم', description: 'Inhaled anticholinergic for COPD' },
+  { nameEn: 'Glucagon', nameAr: 'غلوكاغون', description: 'Treatment for severe hypoglycaemia' },
 ];
 
 async function main() {
@@ -59,6 +159,34 @@ async function main() {
   }
   const total = await prisma.scientificMaterial.count();
   console.log(`Done: ${created} created, ${skipped} skipped, ${total} materials in table.`);
+
+  // Sample links so the junction + POS material search can be exercised immediately.
+  // Keyed by item barcode (seeded catalogue items); skipped silently when the item or
+  // material is absent. Remove them any time from the Item Master form.
+  const SAMPLE_LINKS = [
+    { barcode: '6281007320014', materialNameEn: 'Paracetamol', strengthValue: 500, strengthUnit: 'mg' },
+    { barcode: '6281007320021', materialNameEn: 'Amoxicillin', strengthValue: 125, strengthUnit: 'mg/5ml' },
+  ];
+  for (const sample of SAMPLE_LINKS) {
+    const item = await prisma.item.findFirst({ where: { barcode: sample.barcode }, select: { id: true, nameEn: true } });
+    const material = await prisma.scientificMaterial.findFirst({
+      where: { nameEn: { equals: sample.materialNameEn } }, select: { materialId: true },
+    });
+    if (!item || !material) {
+      console.log(`link skip ${sample.barcode} -> ${sample.materialNameEn} (item or material not found)`);
+      continue;
+    }
+    await prisma.itemScientificMaterial.upsert({
+      where: { itemId_materialId: { itemId: item.id, materialId: material.materialId } },
+      update: { strengthValue: sample.strengthValue, strengthUnit: sample.strengthUnit, sequence: 0 },
+      create: {
+        itemId: item.id, materialId: material.materialId,
+        strengthValue: sample.strengthValue, strengthUnit: sample.strengthUnit, sequence: 0,
+      },
+    });
+    console.log(`linked ${item.nameEn} -> ${sample.materialNameEn} ${sample.strengthValue} ${sample.strengthUnit}`);
+  }
+  console.log(`ItemScientificMaterials links in table: ${await prisma.itemScientificMaterial.count()}`);
 }
 
 main()
