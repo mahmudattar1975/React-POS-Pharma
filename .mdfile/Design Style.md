@@ -128,3 +128,37 @@ Do not modify backend APIs, JWT logic, database structures, or existing authenti
 Implement the design without breaking existing functionality.
 
 ملاحظة مهمة: اطلب من Claude Code إنشاء الصورة كملف محلي داخل المشروع، وليس تحميل صورة من الإنترنت في كل مرة تفتح فيها شاشة الدخول. هذا أفضل للأداء ويضمن ظهور الصورة دائماً.
+
+///////////////
+
+Act as a Senior React UI/UX Developer.
+
+Improve the color styling of all tabs inside Item Master → Master Tabs in Al-Shifa Pharmacy ERP.
+
+Requirements:
+
+1. Apply a consistent professional blue healthcare theme.
+2. Active tab:
+   - Background: #2563EB
+   - Text: #FFFFFF
+   - Font weight: 600
+3. Inactive tabs:
+   - Background: #F1F5F9
+   - Text: #334155
+4. Hover:
+   - Background: #DBEAFE
+   - Smooth transition.
+5. Border: #CBD5E1.
+6. Add a subtle active indicator.
+7. Support Arabic RTL and English LTR.
+8. Maintain responsive layout.
+9. Apply consistent styling to every Item Master tab.
+10. Preserve existing tab navigation, component state, forms, validation, and business logic.
+
+First inspect the existing tab component and CSS framework.
+Use centralized reusable CSS classes or theme tokens.
+Do not duplicate CSS or introduce conflicting styles.
+
+IMPORTANT:
+Only change the visual appearance of Item Master tabs.
+Do not modify database, APIs, or business logic.

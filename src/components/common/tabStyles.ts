@@ -156,38 +156,48 @@ export function usePillTabStyles() {
   return useMasterTabStyles();
 }
 
-// Toolbar toggle groups (Settings language, hardware policy switches...): a defined
-// paper surface with a divider border instead of borderless transparent buttons, so the
-// control reads as one toolbar on any background. The selected option carries the active
-// accent tint with accent text (primary.light in dark mode, where primary.main on the
-// tint lands just under 4.5:1 — same fix as the selected sidebar row). Unselected options
-// keep secondary text on paper, which passes in both modes.
+// Toolbar toggle groups (Settings language, hardware policy switches...): separated pills in
+// the SAME visual system as the tabs (.mdfile/tab-style.md) — inactive pale slate with the
+// #CBD5E1 border, hover soft blue, selected filled #2563EB with white 600 text. One segmented
+// language everywhere; the previous joined-surface tint treatment is retired.
 export function useToolbarToggleStyles() {
-  const theme = useTheme();
-  const dark = theme.palette.mode === 'dark';
-  const selectedBg = alpha(theme.palette.primary.main, dark ? 0.18 : 0.12);
   return {
     groupSx: {
-      bgcolor: theme.palette.background.paper,
-      border: `1px solid ${theme.palette.divider}`,
-      borderRadius: 1.5,
-      overflow: 'hidden',
-      '& .MuiToggleButton-root': { border: 'none', borderRadius: 0 },
-      '& .MuiToggleButton-root + .MuiToggleButton-root': {
-        borderInlineStart: `1px solid ${theme.palette.divider}`,
+      gap: 0.75,
+      '& .MuiToggleButtonGroup-grouped': {
+        marginInlineStart: 0,
+        borderRadius: '10px',
+        border: '1px solid #CBD5E1',
+        '&:not(:first-of-type)': {
+          borderRadius: '10px',
+          borderInlineStart: '1px solid #CBD5E1',
+        },
       },
     },
     buttonSx: {
       textTransform: 'none' as const,
       fontWeight: 500,
-      color: theme.palette.text.secondary,
-      px: 1.5,
-      '&:hover': { bgcolor: theme.palette.action.hover, color: theme.palette.text.primary },
+      fontSize: 14,
+      minHeight: 42,
+      color: '#334155',
+      backgroundColor: '#F1F5F9',
+      border: '1px solid #CBD5E1',
+      borderRadius: '10px',
+      px: 2,
+      transition:
+        'background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease',
+      '&:hover': { backgroundColor: '#DBEAFE' },
       '&.Mui-selected': {
-        fontWeight: 700,
-        color: dark ? theme.palette.primary.light : theme.palette.primary.main,
-        bgcolor: selectedBg,
-        '&:hover': { bgcolor: alpha(theme.palette.primary.main, dark ? 0.24 : 0.18) },
+        backgroundColor: '#2563EB',
+        color: '#FFFFFF',
+        fontWeight: 600,
+        borderColor: '#2563EB',
+        boxShadow: '0 4px 12px rgba(37, 99, 235, 0.28)',
+        '&:hover': { backgroundColor: '#1D4ED8' },
+      },
+      '&:focus-visible': {
+        outline: '3px solid rgba(37, 99, 235, 0.45)',
+        outlineOffset: 2,
       },
     },
   };
