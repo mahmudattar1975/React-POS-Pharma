@@ -103,6 +103,50 @@ export const masterTabSx = {
   },
 } as const;
 
+/**
+ * Per-kind coloured pills for the Item Masters inner tabs: each master kind carries its own
+ * semantic colour (categories blue, units emerald, brands violet, locations amber, materials
+ * cyan). Inactive tabs are a light tint of that colour (text/border in the same hue); the
+ * active tab fills with the full colour at white 600 — filled in both modes so white text keeps
+ * its contrast, while the tint lightens toward white in dark mode (same rule as hub tabs).
+ */
+export function useMasterTabStyles() {
+  const mode = useThemeStore((s) => s.mode);
+  const dark = mode === 'dark';
+  return {
+    masterTabSxFor: (color: string) => {
+      const tintBase = dark ? lightenTowardWhite(color, 0.45) : color;
+      return {
+        minHeight: 42,
+        px: 2,
+        borderRadius: '10px',
+        border: `1px solid ${alpha(tintBase, 0.45)}`,
+        backgroundColor: alpha(tintBase, dark ? 0.16 : 0.08),
+        color: tintBase,
+        fontWeight: 500,
+        fontSize: 14,
+        textTransform: 'none' as const,
+        transition:
+          'background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease',
+        '& .MuiTab-iconWrapper': { color: 'inherit' },
+        '&:hover': { backgroundColor: alpha(tintBase, dark ? 0.24 : 0.16) },
+        '&.Mui-selected': {
+          backgroundColor: color,
+          color: '#FFFFFF',
+          fontWeight: 600,
+          borderColor: color,
+          boxShadow: `0 4px 12px ${alpha(color, 0.35)}`,
+        },
+        '&.Mui-selected:hover': { backgroundColor: alpha(color, 0.88) },
+        '&:focus-visible': {
+          outline: `3px solid ${alpha(color, 0.45)}`,
+          outlineOffset: 2,
+        },
+      };
+    },
+  };
+}
+
 // Toolbar toggle groups (Settings language, hardware policy switches...): a defined
 // paper surface with a divider border instead of borderless transparent buttons, so the
 // control reads as one toolbar on any background. The selected option carries the active

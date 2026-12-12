@@ -27,7 +27,7 @@ import { createBrand, updateBrand } from '../../api/brandApi';
 import { createScientificMaterial, updateScientificMaterial, getItemsByMaterial, getScientificMaterials } from '../../api/scientificMaterialApi';
 import type { ScientificMaterialItem } from '../../types/scientificMaterial';
 import type { MasterWritePayload } from '../../api/masterRequest';
-import { masterTabsSx, masterTabSx } from '../common/tabStyles';
+import { masterTabsSx, useMasterTabStyles } from '../common/tabStyles';
 import { useItemCategoryStore } from '../../store/itemCategoryStore';
 import { useUnitStore } from '../../store/unitStore';
 import { useBrandStore } from '../../store/brandStore';
@@ -67,15 +67,16 @@ const KINDS: Array<{
   color: string;
   count: string;
 }> = [
-  { key: 'categories', label: 'Categories', singular: 'Category', icon: <CategoryOutlinedIcon fontSize="small" />, color: '#1565c0', count: 'categories' },
-  { key: 'units', label: 'Units', singular: 'Unit', icon: <StraightenOutlinedIcon fontSize="small" />, color: '#00695c', count: 'units' },
-  { key: 'brands', label: 'Brands', singular: 'Brand', icon: <LocalPharmacyOutlinedIcon fontSize="small" />, color: '#7b1fa2', count: 'brands' },
-  { key: 'locations', label: 'Locations', singular: 'Location', icon: <PlaceOutlinedIcon fontSize="small" />, color: '#7d5714', count: 'locations' },
-  { key: 'materials', label: 'Scientific Materials', singular: 'Scientific Material', icon: <ScienceOutlinedIcon fontSize="small" />, color: '#00796b', count: 'materials' },
+  { key: 'categories', label: 'Categories', singular: 'Category', icon: <CategoryOutlinedIcon fontSize="small" />, color: '#2563EB', count: 'categories' },
+  { key: 'units', label: 'Units', singular: 'Unit', icon: <StraightenOutlinedIcon fontSize="small" />, color: '#0F766E', count: 'units' },
+  { key: 'brands', label: 'Brands', singular: 'Brand', icon: <LocalPharmacyOutlinedIcon fontSize="small" />, color: '#7C3AED', count: 'brands' },
+  { key: 'locations', label: 'Locations', singular: 'Location', icon: <PlaceOutlinedIcon fontSize="small" />, color: '#B45309', count: 'locations' },
+  { key: 'materials', label: 'Scientific Materials', singular: 'Scientific Material', icon: <ScienceOutlinedIcon fontSize="small" />, color: '#0891B2', count: 'materials' },
 ];
 
 export default function ItemMastersPage() {
   const tr = useT();
+  const { masterTabSxFor } = useMasterTabStyles();
   const categories = useItemCategoryStore((s) => s.categories);
   const units = useUnitStore((s) => s.units);
   const brands = useBrandStore((s) => s.brands);
@@ -305,7 +306,7 @@ export default function ItemMastersPage() {
             iconPosition="start"
             label={`${tr(entry.label)} (${countFor(entry.key)})`}
             aria-label={tr(entry.label)}
-            sx={masterTabSx}
+            sx={masterTabSxFor(entry.color)}
           />
         ))}
       </Tabs>
