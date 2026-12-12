@@ -281,6 +281,18 @@ export default function PurchaseInvoicePage() {
       editing?.id,
     );
     setUnitPurchasePrice(lastPrice !== null ? String(lastPrice) : '');
+    // Batch/expiry default like the price does: same-item draft line first (second line of a
+    // split delivery), else the item's most recent stock batch. Only fills empty fields, so a
+    // cashier-typed lot is never overwritten - and scanning a repeat item enables Add Line
+    // without re-typing identity fields (the usual reason it looked stuck on line 2).
+    const lastDraftLine = [...lines].reverse().find((l) => l.itemId === item.id);
+    const lastStockBatch = useCatalogStore.getState().batches
+      .filter((b) => b.itemId === item.id)
+      .sort((a, b) => b.receivedDate.localeCompare(a.receivedDate))[0];
+    const prefillBatchNo = lastDraftLine?.batchNo ?? lastStockBatch?.batchNo ?? '';
+    const prefillExpiry = lastDraftLine?.expiryDate ?? lastStockBatch?.expiryDate ?? '';
+    if (prefillBatchNo && !batchNo) setBatchNo(prefillBatchNo);
+    if (prefillExpiry && itemTracksExpiry(item) && !expiryDate) setExpiryDate(prefillExpiry);
     // Sale price carries over from the last purchase record (its batch sale price, else the
     // master price); a first-time item starts blank and mirrors the purchase price as typed.
     const lastBatch = useCatalogStore.getState().batches
@@ -1035,6 +1047,13 @@ export default function PurchaseInvoicePage() {
               </Button>
               {editingLineId && (
                 <Button color="inherit" onClick={resetLineEntry}><T>Cancel line edit</T></Button>
+              )}
+              {!lineValid && headerReadyForLines && (
+                <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
+                  <T>{expiryRequired
+                    ? 'Complete item, qty, batch, expiry and purchase price to enable this button.'
+                    : 'Complete item, qty, batch and purchase price to enable this button.'}</T>
+                </Typography>
               )}
             </Stack>
 
