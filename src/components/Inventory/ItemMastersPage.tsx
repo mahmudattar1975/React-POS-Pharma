@@ -3,7 +3,7 @@
 // absent because existing items refer to these rows by id or label. Every write goes through the SQL
 // master API first and only updates the offline copy after SQL accepts it, so a till cannot invent a
 // code that another branch will never see.
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   FormHelperText, IconButton, InputLabel, MenuItem, Paper, Select, Stack, Switch, Tab, Table,
@@ -24,7 +24,7 @@ import {
 import { createUnit, updateUnit } from '../../api/unitApi';
 import { createLocation, updateLocation } from '../../api/locationApi';
 import { createBrand, updateBrand } from '../../api/brandApi';
-import { createScientificMaterial, updateScientificMaterial, getItemsByMaterial } from '../../api/scientificMaterialApi';
+import { createScientificMaterial, updateScientificMaterial, getItemsByMaterial, getScientificMaterials } from '../../api/scientificMaterialApi';
 import type { ScientificMaterialItem } from '../../types/scientificMaterial';
 import type { MasterWritePayload } from '../../api/masterRequest';
 import { useItemCategoryStore } from '../../store/itemCategoryStore';
@@ -92,6 +92,19 @@ export default function ItemMastersPage() {
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Materials have no offline seed fallback (unlike brands): refresh from SQL whenever the
+  // tab is opened, so rows seeded after this terminal booted still appear without a reload.
+  useEffect(() => {
+    if (kind !== 'materials') return;
+    let cancelled = false;
+    getScientificMaterials()
+      .then((rows) => { if (!cancelled) useScientificMaterialStore.getState().replaceMaterials(rows); })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => { cancelled = true; };
+  }, [kind]);
 
   const active = KINDS.find((entry) => entry.key === kind)!;
   const allRows = useMemo<MasterRow[]>(() => {
