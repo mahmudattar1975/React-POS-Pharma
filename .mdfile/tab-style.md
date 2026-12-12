@@ -74,5 +74,8 @@ Local container spacing (top margin, padding, `flex: 'none'` in full-height hubs
 1. **One system:** never re-declare tab colors/sizes inline in a component. Need a tweak? Change `tabStyles.ts` once.
 2. **Color earns its place:** give a tab its own hue only when the tab already has a semantic color (hub entries, master kinds). Otherwise uniform blue.
 3. **Legacy:** `useColoredTabStyles` (underline style) is retained for compatibility but **do not use it for new tabs** — all existing groups migrated to pills.
-4. ToggleButton groups are a separate control (`useToolbarToggleStyles`) — keep them coherent in spirit (same blue family in dark mode), but they are not tabs.
+4. ToggleButton groups are segmented controls, not tabs — but since the pill unification they
+   deliberately share this system (`useToolbarToggleStyles` in `tabStyles.ts`: pale pill
+   inactive, filled `#2563EB` selected). Use that hook for any new segmented toggle; tone
+   pickers with their own semantic colors (hardware tones) are the one exception.
 5. New tab groups start from this document; if a case doesn't fit, extend `tabStyles.ts` and update this file in the same commit.

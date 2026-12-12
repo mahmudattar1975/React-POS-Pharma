@@ -1,5 +1,4 @@
 import { alpha } from '@mui/material/styles';
-import { useTheme } from '@mui/material';
 import { useThemeStore } from '../../store/themeStore';
 
 // One tab colour system for every workspace: the label, icon, hover/selected tint and active
