@@ -147,6 +147,15 @@ export function useMasterTabStyles() {
   };
 }
 
+/**
+ * Unified pill tabs for EVERY workspace (hubs, settings sub-tabs, HQ console): the same
+ * masterTabSxFor colour logic as the Item Masters, under the generic name hubs should use.
+ * See .mdfile/tab-style.md for the full style contract.
+ */
+export function usePillTabStyles() {
+  return useMasterTabStyles();
+}
+
 // Toolbar toggle groups (Settings language, hardware policy switches...): a defined
 // paper surface with a divider border instead of borderless transparent buttons, so the
 // control reads as one toolbar on any background. The selected option carries the active

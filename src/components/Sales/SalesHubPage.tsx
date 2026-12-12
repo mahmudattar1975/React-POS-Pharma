@@ -12,7 +12,7 @@
 // would eat selling space. The tab strip alone tells you which side of the counter you're on.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
-import { useColoredTabStyles } from '../common/tabStyles';
+import { masterTabsSx, usePillTabStyles } from '../common/tabStyles';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
@@ -44,7 +44,7 @@ const TABS = [
 
 export default function SalesHubPage() {
   const tr = useT();
-  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
+  const { masterTabSxFor } = usePillTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Path-driven (not state) so a refresh on a tab keeps the cashier where they were.
@@ -58,14 +58,7 @@ export default function SalesHubPage() {
       <Tabs
         value={activeTab}
         onChange={(_, value: number) => navigate(TABS[value].path)}
-        sx={{
-          flex: 'none',
-          px: 2,
-          pt: 1,
-          borderBottom: 1,
-          borderColor: 'divider',
-          ...coloredTabsIndicatorSx(TABS[activeTab].color),
-        }}
+        sx={[masterTabsSx, { flex: 'none', px: 2, pt: 1, mb: 0 }]}
       >
         {TABS.map((entry) => (
           <Tab
@@ -74,7 +67,7 @@ export default function SalesHubPage() {
             iconPosition="start"
             label={tr(entry.label)}
             aria-label={tr(entry.ariaLabel)}
-            sx={coloredTabSx(entry.color)}
+            sx={masterTabSxFor(entry.color)}
           />
         ))}
       </Tabs>

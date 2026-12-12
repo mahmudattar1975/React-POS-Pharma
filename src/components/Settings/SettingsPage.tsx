@@ -13,7 +13,7 @@ import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
 import PageHeader from '../common/PageHeader';
-import { useColoredTabStyles, useToolbarToggleStyles, lightenTowardWhite } from '../common/tabStyles';
+import { masterTabsSx, usePillTabStyles, useToolbarToggleStyles, lightenTowardWhite } from '../common/tabStyles';
 import { T, useT, useI18n } from '../../i18n';
 import { useSettingsStore } from '../../store/settingsStore';
 import { cleanVatNumberInput, isVatNumberComplete } from '../../utils/vat';
@@ -70,7 +70,7 @@ export default function SettingsPage() {
   const { locale, setLocale, t } = useI18n();
   const { settings, update } = useSettingsStore();
   const muiTheme = useTheme();
-  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
+  const { masterTabSxFor } = usePillTabStyles();
   const { groupSx: toolbarGroupSx, buttonSx: toolbarButtonSx } = useToolbarToggleStyles();
   const [form, setForm] = useState(settings);
   const [saved, setSaved] = useState(false);
@@ -221,10 +221,10 @@ export default function SettingsPage() {
         <Tabs
           value={zatcaTab}
           onChange={(_e, next: number) => setZatcaTab(next)}
-          sx={{ borderBottom: 1, borderColor: 'divider', mb: 2, ...coloredTabsIndicatorSx('#00695c') }}
+          sx={masterTabsSx}
         >
-          <Tab label={tr("Company &amp; Device")} sx={coloredTabSx('#00695c')} />
-          <Tab label={tr("Onboarding")} sx={coloredTabSx('#00695c')} />
+          <Tab label={tr("Company &amp; Device")} sx={masterTabSxFor('#00695c')} />
+          <Tab label={tr("Onboarding")} sx={masterTabSxFor('#00695c')} />
         </Tabs>
 
         {/* Both panels stay mounted so switching tabs never abandons an in-flight onboarding step;

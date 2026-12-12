@@ -24,6 +24,7 @@ import type {
   ReplenishmentRequest, ReplenishmentRequestStatus, StockoutRow, SuggestionAccuracyRow, VendorOtifRow,
 } from '../../types/replenishment';
 import { useAuthStore } from '../../store/authStore';
+import { masterTabsSx, masterTabSx } from '../common/tabStyles';
 import { formatMoney, formatQty } from '../../utils/format';
 
 const STATUS_COLOR: Record<string, 'warning' | 'success' | 'error' | 'info' | 'default'> = {
@@ -113,12 +114,12 @@ export default function HqReplenishmentPage() {
         </Alert>
       )}
 
-      <Tabs value={tab} onChange={(_, value: number) => setTab(value)} sx={{ mb: 2 }} aria-label={tr('Head office replenishment')}>
-        <Tab label={tr('Branch Requests')} />
-        <Tab label={tr('Supply Plan & Orders')} />
-        <Tab label={tr('Distribution & Receiving')} />
-        <Tab label={tr('Policies')} />
-        <Tab label={tr('Reports')} />
+      <Tabs value={tab} onChange={(_, value: number) => setTab(value)} variant="scrollable" allowScrollButtonsMobile sx={masterTabsSx} aria-label={tr('Head office replenishment')}>
+        <Tab label={tr('Branch Requests')} sx={masterTabSx} />
+        <Tab label={tr('Supply Plan & Orders')} sx={masterTabSx} />
+        <Tab label={tr('Distribution & Receiving')} sx={masterTabSx} />
+        <Tab label={tr('Policies')} sx={masterTabSx} />
+        <Tab label={tr('Reports')} sx={masterTabSx} />
       </Tabs>
 
       {tab === 0 && (

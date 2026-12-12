@@ -5,7 +5,7 @@
 // button still land on the right tab.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
-import { useColoredTabStyles } from '../common/tabStyles';
+import { masterTabsSx, usePillTabStyles } from '../common/tabStyles';
 import InsightsIcon from '@mui/icons-material/Insights';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import DashboardPage from '../Dashboard/DashboardPage';
@@ -22,7 +22,7 @@ const TABS = [
 
 export default function InsightsHubPage() {
   const tr = useT();
-  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
+  const { masterTabSxFor } = usePillTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Path-driven (not state) so a refresh on a tab keeps the owner where they were.
@@ -34,10 +34,10 @@ export default function InsightsHubPage() {
       <Tabs
         value={activeTab}
         onChange={(_, value: number) => navigate(TABS[value].path)}
-        sx={{ flex: 'none', px: 2, pt: 1, borderBottom: 1, borderColor: 'divider', ...coloredTabsIndicatorSx(TABS[activeTab].color) }}
+        sx={[masterTabsSx, { flex: 'none', px: 2, pt: 1, mb: 0 }]}
       >
         {TABS.map((entry) => (
-          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={coloredTabSx(entry.color)} />
+          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={masterTabSxFor(entry.color)} />
         ))}
       </Tabs>
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>

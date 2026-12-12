@@ -6,7 +6,7 @@
 // /category-map and /expenses.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
-import { useColoredTabStyles } from '../common/tabStyles';
+import { masterTabsSx, usePillTabStyles } from '../common/tabStyles';
 import PageHeader from '../common/PageHeader';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CategoryIcon from '@mui/icons-material/Category';
@@ -24,7 +24,7 @@ const TABS = [
 
 export default function CostCentersHubPage() {
   const tr = useT();
-  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
+  const { masterTabSxFor } = usePillTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Resolved from the URL rather than remembered, so refresh/deep link always opens the named tab.
@@ -43,10 +43,10 @@ export default function CostCentersHubPage() {
         onChange={(_, value: number) => navigate(TABS[value].path)}
         variant="scrollable"
         allowScrollButtonsMobile
-        sx={{ mt: 1.5, mb: 2.5, borderBottom: 1, borderColor: 'divider', ...coloredTabsIndicatorSx(TABS[tabIndex].color) }}
+        sx={[masterTabsSx, { mt: 1.5, mb: 2.5 }]}
       >
         {TABS.map((entry) => (
-          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={coloredTabSx(entry.color)} />
+          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={masterTabSxFor(entry.color)} />
         ))}
       </Tabs>
       {tabIndex === 0 && <CostCentersPage />}

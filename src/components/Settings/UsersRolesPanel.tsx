@@ -22,6 +22,7 @@ import type {
   AdminRole, AdminUser, PermissionCatalogItem,
 } from '../../types/userAdmin';
 import { useAuthStore } from '../../store/authStore';
+import { masterTabsSx, masterTabSx } from '../common/tabStyles';
 import { T, useT } from '../../i18n';
 
 // Settings > Users & Roles (RBAC Phase 3): the administration screen for cashier accounts,
@@ -122,10 +123,10 @@ function UsersRolesAdmin() {
 
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
-      <Tabs value={tab} onChange={(_, value: number) => setTab(value)} sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
-        <Tab label={tr('Users')} />
-        <Tab label={tr('Roles')} />
-        <Tab label={tr('Permissions')} />
+      <Tabs value={tab} onChange={(_, value: number) => setTab(value)} variant="scrollable" allowScrollButtonsMobile sx={masterTabsSx}>
+        <Tab label={tr('Users')} sx={masterTabSx} />
+        <Tab label={tr('Roles')} sx={masterTabSx} />
+        <Tab label={tr('Permissions')} sx={masterTabSx} />
       </Tabs>
 
       {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}

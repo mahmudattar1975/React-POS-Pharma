@@ -6,7 +6,7 @@
 // existing bookmarks/deep links always land on the right screen.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
-import { useColoredTabStyles } from '../common/tabStyles';
+import { masterTabsSx, usePillTabStyles } from '../common/tabStyles';
 import PageHeader from '../common/PageHeader';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import ListAltIcon from '@mui/icons-material/ListAlt';
@@ -36,7 +36,7 @@ const TABS = [
 
 export default function InventoryHubPage() {
   const tr = useT();
-  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
+  const { masterTabSxFor } = usePillTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Resolved from the path (not remembered in state) so a refresh or a pasted link always opens the
@@ -56,10 +56,10 @@ export default function InventoryHubPage() {
         onChange={(_, value: number) => navigate(TABS[value].path)}
         variant="scrollable"
         allowScrollButtonsMobile
-        sx={{ mt: 1.5, mb: 2.5, borderBottom: 1, borderColor: 'divider', ...coloredTabsIndicatorSx(TABS[tab].color) }}
+        sx={[masterTabsSx, { mt: 1.5, mb: 2.5 }]}
       >
         {TABS.map((entry) => (
-          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={coloredTabSx(entry.color)} />
+          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={masterTabSxFor(entry.color)} />
         ))}
       </Tabs>
       {tab === 0 && <InventoryPage />}

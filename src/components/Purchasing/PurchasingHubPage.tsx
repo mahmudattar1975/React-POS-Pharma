@@ -4,7 +4,7 @@
 // its own tab: /purchases, /purchase-returns, /vendors, /receiving and /head-office-receiving.
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
-import { useColoredTabStyles } from '../common/tabStyles';
+import { masterTabsSx, usePillTabStyles } from '../common/tabStyles';
 import PageHeader from '../common/PageHeader';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import AssignmentReturnIcon from '@mui/icons-material/AssignmentReturn';
@@ -28,7 +28,7 @@ const TABS = [
 
 export default function PurchasingHubPage() {
   const tr = useT();
-  const { coloredTabSx, coloredTabsIndicatorSx } = useColoredTabStyles();
+  const { masterTabSxFor } = usePillTabStyles();
   const location = useLocation();
   const navigate = useNavigate();
   // Resolved from the path (not remembered in state) so a refresh or a pasted link always opens
@@ -48,10 +48,10 @@ export default function PurchasingHubPage() {
         onChange={(_, value: number) => navigate(TABS[value].path)}
         variant="scrollable"
         allowScrollButtonsMobile
-        sx={{ mt: 1.5, mb: 2.5, borderBottom: 1, borderColor: 'divider', ...coloredTabsIndicatorSx(TABS[tabIndex].color) }}
+        sx={[masterTabsSx, { mt: 1.5, mb: 2.5 }]}
       >
         {TABS.map((entry) => (
-          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={coloredTabSx(entry.color)} />
+          <Tab key={entry.path} icon={entry.icon} iconPosition="start" label={tr(entry.label)} sx={masterTabSxFor(entry.color)} />
         ))}
       </Tabs>
       {tabIndex === 0 && <PurchaseInvoicePage />}
