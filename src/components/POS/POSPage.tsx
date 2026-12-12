@@ -376,7 +376,15 @@ export default function POSPage() {
         `Serial ${result.serialNo} is already in the basket for ${result.itemNameEn}. One pack can only be sold once.`,
         'warning',
       );
-    } else if (result.type === 'added') noteOfferIfAny(result.item);
+    } else if (result.type === 'added') {
+      noteOfferIfAny(result.item);
+      // Unpriced catalogue rows (basePrice 0 and no batch override) would otherwise sell
+      // silently at SAR 0.00 - warn the cashier to price the item in Item Master first.
+      const addedLine = useCartStore.getState().lines.find((l) => l.itemId === result.item.id);
+      if (addedLine && addedLine.unitPrice === 0) {
+        notify(`${result.item.nameEn} has no selling price set. Set a price in Item Master before selling.`, 'warning');
+      }
+    }
   }
 
   // Global cashier shortcuts. Registered every render with fresh cart/dialog state; scan field

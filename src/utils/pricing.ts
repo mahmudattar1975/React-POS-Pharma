@@ -76,7 +76,13 @@ export function allocateBogoFreeUnits(
 // pack ladder (utils/packUnits.ts). Callers that don't pass a level get the box/own-unit price,
 // which is exactly what every pre-pack caller already expects.
 export function resolveSalePrice(item: Item, batch: Batch, packLevel?: PackLevel): number {
-  const base = batch.salePriceOverride ?? item.basePrice;
+  // Unpriced rows (basePrice 0, common in ERP imports) fall back to the batch's purchase-invoice
+  // price so the till never silently sells at SAR 0.00. Gross purchase price (before vendor
+  // discount), so the margin is at most the discount - a proper retail price still belongs in
+  // the Item Master. Packed items are excluded: their stored price is the BOX price while
+  // batch purchasePrice is per base unit, so mixing them would underprice by the pack factor.
+  const base = batch.salePriceOverride
+    ?? (item.basePrice > 0 ? item.basePrice : (!item.pack ? batch.purchasePrice : 0));
   if (!item.pack) return base;
   return priceForLevel(base, item.pack, packLevel ?? 'box');
 }

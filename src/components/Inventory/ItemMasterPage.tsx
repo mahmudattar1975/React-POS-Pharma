@@ -622,7 +622,11 @@ const ItemRows = memo(function ItemRows({
                   <TableCell align="center">
                     <Chip size="small" variant="outlined" label={`${Math.round(item.vatRate * 100)}%`} />
                   </TableCell>
-                  <TableCell align="right">{formatMoney(item.basePrice)}</TableCell>
+                  <TableCell align="right">
+                    {item.basePrice === 0
+                      ? <Chip size="small" color="warning" variant="outlined" label={tr('No price')} />
+                      : formatMoney(item.basePrice)}
+                  </TableCell>
                   <TableCell align="right">
                     {item.pack ? (
                       <>

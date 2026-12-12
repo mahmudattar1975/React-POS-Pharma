@@ -88,6 +88,20 @@ describe('resolveSalePrice', () => {
     // falls through.
     expect(resolveSalePrice(item(), batch({ salePriceOverride: 0 }))).toBe(0);
   });
+
+  it('falls back to the batch purchase-invoice price when the item is unpriced', () => {
+    // ERP imports carry basePrice 0; the batch's gross invoice price (8) is the last honest
+    // number available instead of silently selling at 0.
+    expect(resolveSalePrice(item({ basePrice: 0 }), batch())).toBe(8);
+    // An explicit override still beats the fallback.
+    expect(resolveSalePrice(item({ basePrice: 0 }), batch({ salePriceOverride: 12.5 }))).toBe(12.5);
+  });
+
+  it('never falls back to purchase price for packed items (stored price is the box price)', () => {
+    const packed = item({ basePrice: 0, pack: { cartonSize: 10, boxSize: 5, stripSize: 20 } });
+    expect(resolveSalePrice(packed, batch())).toBe(0);
+    expect(resolveSalePrice(packed, batch(), 'tablet')).toBe(0);
+  });
 });
 
 describe('computeCostPrice', () => {

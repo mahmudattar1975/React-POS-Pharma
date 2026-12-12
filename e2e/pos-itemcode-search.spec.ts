@@ -32,3 +32,59 @@ test('search POS by ITM item code in suggestions and by exact scan', async ({ pa
   await scan.press('Enter');
   await expect(page.locator('input[type="number"]').first()).toHaveValue('2');
 });
+
+test('zero-price item warns at scan instead of silently selling at SAR 0.00', async ({ page }) => {
+  test.setTimeout(120_000);
+  const amoxicillin = seedItems.find((i) => i.id === 'itm-2')!;
+  await page.route('http://localhost:4300/api/items*', async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== 'GET' || url.pathname !== '/api/items') return route.fallback();
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': '*', 'X-Catalogue-Count': '1' },
+      json: { items: [{ ...amoxicillin, basePrice: 0, barcodes: [] }] },
+    });
+  });
+
+  await page.goto('/');
+  // Zero the seed batch's purchase price too: with purchasePrice present the POS now falls
+  // back to it (no warning), so the warning case needs the batch price gone as well.
+  await page.evaluate(() => {
+    const key = 'pharmacy-catalog:rest:cc-co-001';
+    const parsed = JSON.parse(localStorage.getItem(key) ?? '{}') as { state?: { batches?: Array<{ batchNo: string; purchasePrice: number; costPrice: number }> } };
+    for (const b of parsed.state?.batches ?? []) {
+      if (b.batchNo === 'AX24C09') { b.purchasePrice = 0; b.costPrice = 0; }
+    }
+    localStorage.setItem(key, JSON.stringify(parsed));
+  });
+  await page.reload();
+  const scan = page.getByLabel(/Scan barcode/);
+  await expect(scan).toBeVisible();
+  await scan.fill('6281007320021');
+  await scan.press('Enter');
+  await expect(page.getByText(/has no selling price set/)).toBeVisible();
+  await expect(page.locator('tbody tr', { hasText: 'Amoxicillin Syrup' })).toBeVisible();
+});
+
+test('unpriced item falls back to batch purchase price instead of 0.00', async ({ page }) => {
+  test.setTimeout(120_000);
+  const amoxicillin = seedItems.find((i) => i.id === 'itm-2')!;
+  await page.route('http://localhost:4300/api/items*', async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() !== 'GET' || url.pathname !== '/api/items') return route.fallback();
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': '*', 'X-Catalogue-Count': '1' },
+      // No selling price on the item; the seed batch carries purchasePrice 7.5.
+      json: { items: [{ ...amoxicillin, basePrice: 0, barcodes: [] }] },
+    });
+  });
+
+  await page.goto('/');
+  const scan = page.getByLabel(/Scan barcode/);
+  await expect(scan).toBeVisible();
+  await scan.fill('6281007320021');
+  await scan.press('Enter');
+  const row = page.locator('tbody tr', { hasText: 'Amoxicillin Syrup' });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('7.50');
+  await expect(page.getByText(/has no selling price set/)).toHaveCount(0);
+});

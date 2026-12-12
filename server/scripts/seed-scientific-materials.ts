@@ -165,6 +165,10 @@ const MATERIALS: Array<{ nameEn: string; nameAr: string; description: string }> 
   { nameEn: 'Enoxaparin', nameAr: 'إينوكسابارين', description: 'Anticoagulant (injectable heparin)' },
   { nameEn: 'Paliperidone', nameAr: 'باليبيريدون', description: 'Antipsychotic' },
   { nameEn: 'Olmesartan', nameAr: 'أولميسارتان', description: 'Angiotensin receptor blocker for hypertension' },
+  // Sixth batch: ingredients behind the remaining unmatched Drug-category brands.
+  { nameEn: 'Mometasone', nameAr: 'موميتازون', description: 'Corticosteroid anti-inflammatory (topical/nasal)' },
+  { nameEn: 'Sodium Alginate', nameAr: 'ألجينات الصوديوم', description: 'Alginate raft former for reflux (with bicarbonate/carbonate)' },
+  { nameEn: 'Sodium Bicarbonate', nameAr: 'بيكربونات الصوديوم', description: 'Antacid' },
 ];
 
 async function main() {

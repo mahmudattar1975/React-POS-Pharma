@@ -131,6 +131,15 @@ const BRAND_ALIASES: Record<string, string[]> = {
   mounjaro: ['Tirzepatide'],
   betadine: ['Povidone-Iodine'],
   invega: ['Paliperidone'],
+  locasone: ['Mometasone'],
+  gaviscon: ['Sodium Alginate', 'Sodium Bicarbonate', 'Calcium Carbonate'],
+  sevitense: ['Amlodipine', 'Perindopril'],
+  calpol: ['Paracetamol'],
+  dafalgan: ['Paracetamol'],
+  doliprane: ['Paracetamol'],
+  efferalgan: ['Paracetamol'],
+  tempra: ['Paracetamol'],
+  cetamol: ['Paracetamol'],
 };
 
 // Alternate names/salt forms for a material, matched like the canonical name.
