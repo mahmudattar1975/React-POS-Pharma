@@ -18,7 +18,7 @@ export type { ZatcaEnv, ZatcaMode };
 // exactly this - testing an integration's mechanics with no real Fatoora account or OTP required
 // (ZATCA documents a fixed test OTP for it). `simulation` and `production` both need a real
 // business's actual onboarding credentials.
-const ZATCA_BASE_URLS: Record<ZatcaEnv, string> = {
+export const ZATCA_BASE_URLS: Record<ZatcaEnv, string> = {
   sandbox: 'https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal',
   simulation: 'https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation',
   production: 'https://gw-fatoora.zatca.gov.sa/e-invoicing/core',
