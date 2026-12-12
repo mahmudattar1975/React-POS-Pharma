@@ -62,6 +62,47 @@ export function useColoredTabStyles() {
   };
 }
 
+// Item Master tabs (ItemMasterPage level + ItemMastersPage kinds): one professional blue
+// healthcare treatment shared by every tab in the workspace, per the fixed palette below.
+// Pill-segmented tabs sit on a shared baseline; the active pill IS the indicator (filled blue,
+// white 600 text, subtle shadow), inactive pills are pale slate, hover is the soft blue tint.
+// Fixed hexes are deliberate (not theme-derived) so the workspace reads identically in every
+// accent theme; contrast passes on both light and dark page backgrounds.
+export const masterTabsSx = {
+  borderBottom: '1px solid #CBD5E1',
+  mb: 2,
+  minHeight: 46,
+  '& .MuiTabs-indicator': { display: 'none' },
+  '& .MuiTabs-flexContainer': { gap: 0.75 },
+} as const;
+
+export const masterTabSx = {
+  minHeight: 42,
+  px: 2,
+  borderRadius: '10px',
+  border: '1px solid #CBD5E1',
+  backgroundColor: '#F1F5F9',
+  color: '#334155',
+  fontWeight: 500,
+  fontSize: 14,
+  textTransform: 'none' as const,
+  transition: 'background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease',
+  '& .MuiTab-iconWrapper': { color: 'inherit' },
+  '&:hover': { backgroundColor: '#DBEAFE' },
+  '&.Mui-selected': {
+    backgroundColor: '#2563EB',
+    color: '#FFFFFF',
+    fontWeight: 600,
+    borderColor: '#2563EB',
+    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.28)',
+  },
+  '&.Mui-selected:hover': { backgroundColor: '#1D4ED8' },
+  '&:focus-visible': {
+    outline: '3px solid rgba(37, 99, 235, 0.45)',
+    outlineOffset: 2,
+  },
+} as const;
+
 // Toolbar toggle groups (Settings language, hardware policy switches...): a defined
 // paper surface with a divider border instead of borderless transparent buttons, so the
 // control reads as one toolbar on any background. The selected option carries the active

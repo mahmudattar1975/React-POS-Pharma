@@ -28,6 +28,7 @@ import { useUnitStore } from '../../store/unitStore';
 import { useLocationStore } from '../../store/locationStore';
 import { useBrandStore } from '../../store/brandStore';
 import { useDosageStore } from '../../store/dosageStore';
+import { masterTabsSx, masterTabSx } from '../common/tabStyles';
 import type { Item } from '../../types/catalog';
 import { itemCodes, itemMovementTotals, itemNumberOf, nextItemNumber } from '../../utils/itemMaster';
 import { buildDosageText } from '../../utils/dosages';
@@ -327,10 +328,12 @@ export default function ItemMasterPage() {
       <Tabs
         value={view}
         onChange={(_, value: 'items' | 'masters') => { setView(value); setSaveError(null); }}
-        sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}
+        variant="scrollable"
+        allowScrollButtonsMobile
+        sx={masterTabsSx}
       >
-        <Tab value="items" label={tr('Items')} aria-label="Items" />
-        <Tab value="masters" label={tr('Masters')} aria-label="Item masters" />
+        <Tab value="items" label={tr('Items')} aria-label="Items" sx={masterTabSx} />
+        <Tab value="masters" label={tr('Masters')} aria-label="Item masters" sx={masterTabSx} />
       </Tabs>
       {view === 'masters' ? (
         <ItemMastersPage />

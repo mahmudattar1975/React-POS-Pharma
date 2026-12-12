@@ -27,6 +27,7 @@ import { createBrand, updateBrand } from '../../api/brandApi';
 import { createScientificMaterial, updateScientificMaterial, getItemsByMaterial, getScientificMaterials } from '../../api/scientificMaterialApi';
 import type { ScientificMaterialItem } from '../../types/scientificMaterial';
 import type { MasterWritePayload } from '../../api/masterRequest';
+import { masterTabsSx, masterTabSx } from '../common/tabStyles';
 import { useItemCategoryStore } from '../../store/itemCategoryStore';
 import { useUnitStore } from '../../store/unitStore';
 import { useBrandStore } from '../../store/brandStore';
@@ -294,7 +295,7 @@ export default function ItemMastersPage() {
         onChange={(_, value: MasterKind) => { setKind(value); setFilter(''); setStatusFilter('all'); setError(null); }}
         variant="scrollable"
         allowScrollButtonsMobile
-        sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}
+        sx={masterTabsSx}
       >
         {KINDS.map((entry) => (
           <Tab
@@ -304,6 +305,7 @@ export default function ItemMastersPage() {
             iconPosition="start"
             label={`${tr(entry.label)} (${countFor(entry.key)})`}
             aria-label={tr(entry.label)}
+            sx={masterTabSx}
           />
         ))}
       </Tabs>
