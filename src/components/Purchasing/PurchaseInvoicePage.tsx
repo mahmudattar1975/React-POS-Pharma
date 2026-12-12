@@ -98,6 +98,11 @@ export default function PurchaseInvoicePage() {
   const [batchNo, setBatchNo] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [unitPurchasePrice, setUnitPurchasePrice] = useState('');
+  // Selling price for this line (at the received pack level). Auto-mirrors the purchase price
+  // until the cashier types a different value; for a repeat item it starts from the last
+  // purchase record's sale price (see selectItem).
+  const [salePrice, setSalePrice] = useState('');
+  const [salePriceAuto, setSalePriceAuto] = useState(true);
   // Packed items: which unit this delivery line is written in. Price/qty/bonus are all in it.
   const [receiveUnit, setReceiveUnit] = useState<PackLevel>('box');
   // Up to three cascading vendor discount tiers, entered as fractions like the legacy screen's
@@ -223,7 +228,8 @@ export default function PurchaseInvoicePage() {
   const expiryDateInvalid = expiryRequired && !!expiryDate && !isValidIsoDate(expiryDate);
   const lineValid =
     !!selectedItem && Number(qty) > 0 && Number(bonusQty || '0') >= 0 && !!batchNo.trim() &&
-    (!expiryRequired || isValidIsoDate(expiryDate)) && Number(unitPurchasePrice) > 0 && tierValid;
+    (!expiryRequired || isValidIsoDate(expiryDate)) && Number(unitPurchasePrice) > 0 && tierValid
+    && (salePrice.trim() === '' || (Number.isFinite(Number(salePrice)) && Number(salePrice) >= 0));
 
   const totals = useMemo(() => computePurchaseTotals(lines), [lines]);
 
@@ -252,6 +258,8 @@ export default function PurchaseInvoicePage() {
     setBatchNo('');
     setExpiryDate('');
     setUnitPurchasePrice('');
+    setSalePrice('');
+    setSalePriceAuto(true);
     setReceiveUnit('box');
     setDiscountPercent1('');
     setDiscountPercent2('');
@@ -273,6 +281,19 @@ export default function PurchaseInvoicePage() {
       editing?.id,
     );
     setUnitPurchasePrice(lastPrice !== null ? String(lastPrice) : '');
+    // Sale price carries over from the last purchase record (its batch sale price, else the
+    // master price); a first-time item starts blank and mirrors the purchase price as typed.
+    const lastBatch = useCatalogStore.getState().batches
+      .filter((b) => b.itemId === item.id)
+      .sort((a, b) => b.receivedDate.localeCompare(a.receivedDate))[0];
+    const carriedSale = lastBatch?.salePriceOverride ?? (item.basePrice > 0 ? item.basePrice : null);
+    if (carriedSale !== null && carriedSale !== undefined) {
+      setSalePrice(String(carriedSale));
+      setSalePriceAuto(false);
+    } else {
+      setSalePrice('');
+      setSalePriceAuto(true);
+    }
     if (!itemTracksExpiry(item)) setExpiryDate('');
     itemSearchRef.current?.focus();
   }
@@ -320,6 +341,8 @@ export default function PurchaseInvoicePage() {
       batchNo: batchNo.trim(),
       expiryDate: itemTracksExpiry(selectedItem) ? expiryDate : null,
       unitPurchasePrice: Number(unitPurchasePrice),
+      // Blank sale field (never touched) derives from the purchase price at posting.
+      salePrice: salePrice.trim() === '' ? Number(unitPurchasePrice) : Number(salePrice),
       discountTiers: entryTiers,
       packLevel: selectedItem.pack ? receiveUnit : undefined,
     });
@@ -342,6 +365,8 @@ export default function PurchaseInvoicePage() {
     setBatchNo(line.batchNo);
     setExpiryDate(line.expiryDate ?? '');
     setUnitPurchasePrice(String(line.unitPurchasePrice));
+    setSalePrice(line.salePrice != null ? String(line.salePrice) : String(line.unitPurchasePrice));
+    setSalePriceAuto(line.salePrice == null);
     setReceiveUnit(line.packLevel ?? 'box');
     setDiscountPercent1(formatDiscountInput(line.discount1Percent));
     setDiscountPercent2(formatDiscountInput(line.discount2Percent));
@@ -866,7 +891,10 @@ export default function PurchaseInvoicePage() {
                 label={tr('Unit purchase price (excl. VAT)')}
                 type="number"
                 value={unitPurchasePrice}
-                onChange={(e) => setUnitPurchasePrice(e.target.value)}
+                onChange={(e) => {
+                  setUnitPurchasePrice(e.target.value);
+                  if (salePriceAuto) setSalePrice(e.target.value);
+                }}
                 size="small"
                 disabled={!headerReadyForLines}
                 required
@@ -875,6 +903,17 @@ export default function PurchaseInvoicePage() {
                     ? 'Required — defaults to the last purchase price'
                     : 'Defaults to the last purchase price'
                 }
+                slotProps={{ htmlInput: { step: '0.001', min: 0 } }}
+                fullWidth
+              />
+              <TextField
+                label={tr('Sale Price')}
+                type="number"
+                value={salePrice}
+                onChange={(e) => { setSalePrice(e.target.value); setSalePriceAuto(false); }}
+                size="small"
+                disabled={!headerReadyForLines}
+                helperText={salePriceAuto ? tr('Defaults to purchase price') : tr('From last purchase record')}
                 slotProps={{ htmlInput: { step: '0.001', min: 0 } }}
                 fullWidth
               />
@@ -1010,6 +1049,7 @@ export default function PurchaseInvoicePage() {
                       <TableCell><T>Expiry</T></TableCell>
                       <TableCell align="right"><T>Unit price</T></TableCell>
                       <TableCell align="right"><T>Unit cost</T></TableCell>
+                      <TableCell align="right"><T>Sale Price</T></TableCell>
                       <TableCell align="right"><T>Discount 1</T></TableCell>
                       <TableCell align="right"><T>Discount 2</T></TableCell>
                       <TableCell align="right"><T>Discount 3</T></TableCell>
@@ -1040,6 +1080,7 @@ export default function PurchaseInvoicePage() {
                             </Typography>
                           )}
                         </TableCell>
+                        <TableCell align="right">{formatUnitPrice(l.salePrice ?? l.unitPurchasePrice)}</TableCell>
                         <TableCell align="right">
                           <LineDiscount percent={l.discount1Percent} amount={l.discount1Amount} />
                         </TableCell>
@@ -1268,6 +1309,7 @@ export default function PurchaseInvoicePage() {
                     <TableCell><T>Batch / expiry</T></TableCell>
                     <TableCell align="right"><T>Unit price</T></TableCell>
                     <TableCell align="right"><T>Unit cost</T></TableCell>
+                    <TableCell align="right"><T>Sale Price</T></TableCell>
                     <TableCell align="right"><T>Discount 1</T></TableCell>
                     <TableCell align="right"><T>Discount 2</T></TableCell>
                     <TableCell align="right"><T>Discount 3</T></TableCell>
@@ -1294,6 +1336,7 @@ export default function PurchaseInvoicePage() {
                           </Typography>
                         )}
                       </TableCell>
+                      <TableCell align="right">{formatUnitPrice(l.salePrice ?? l.unitPurchasePrice)}</TableCell>
                       <TableCell align="right">
                         <LineDiscount percent={l.discount1Percent} amount={l.discount1Amount} />
                       </TableCell>

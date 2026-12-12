@@ -76,15 +76,15 @@ export function allocateBogoFreeUnits(
 // pack ladder (utils/packUnits.ts). Callers that don't pass a level get the box/own-unit price,
 // which is exactly what every pre-pack caller already expects.
 export function resolveSalePrice(item: Item, batch: Batch, packLevel?: PackLevel): number {
-  // Unpriced rows (basePrice 0, common in ERP imports) fall back to the batch's purchase-invoice
-  // price so the till never silently sells at SAR 0.00. Gross purchase price (before vendor
-  // discount), so the margin is at most the discount - a proper retail price still belongs in
-  // the Item Master. Packed items are excluded: their stored price is the BOX price while
-  // batch purchasePrice is per base unit, so mixing them would underprice by the pack factor.
-  const base = batch.salePriceOverride
-    ?? (item.basePrice > 0 ? item.basePrice : (!item.pack ? batch.purchasePrice : 0));
-  if (!item.pack) return base;
-  return priceForLevel(base, item.pack, packLevel ?? 'box');
+  // The till always prices from the BATCH: its sale-price override (entered on the purchase
+  // invoice line, defaulting to that invoice's purchase price), otherwise the batch's own
+  // purchase-invoice price. The Item Master price is maintained from purchases (receiving
+  // writes it) but is no longer consulted at sale time - the batch in hand decides. For packed
+  // items the purchase price is per base unit, so it is scaled to the box price first.
+  const boxBase = batch.salePriceOverride
+    ?? batch.purchasePrice * (item.pack ? tabletsPerBox(item.pack) : 1);
+  if (!item.pack) return boxBase;
+  return priceForLevel(boxBase, item.pack, packLevel ?? 'box');
 }
 
 // What the batch can sell in a given pack level, as whole units. Used by the cart to clamp a box

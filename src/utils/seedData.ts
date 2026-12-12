@@ -235,7 +235,7 @@ export const seedDosages: DosageInstruction[] = [
 export const seedBatches: Batch[] = [
   { id: 'bat-1a', itemId: 'itm-1', batchNo: 'PC24A17', expiryDate: isoDaysFromNow(400), receivedDate: isoDaysFromNow(-90), qtyOnHand: 120, purchasePrice: 3.5, purchaseDiscountPercent: 0.2, costPrice: 2.8 },
   { id: 'bat-1b', itemId: 'itm-1', batchNo: 'PC23F02', expiryDate: isoDaysFromNow(35), receivedDate: isoDaysFromNow(-300), qtyOnHand: 18, purchasePrice: 2.6, purchaseDiscountPercent: 0, costPrice: 2.6 },
-  { id: 'bat-2a', itemId: 'itm-2', batchNo: 'AX24C09', expiryDate: isoDaysFromNow(210), receivedDate: isoDaysFromNow(-60), qtyOnHand: 40, purchasePrice: 7.5, purchaseDiscountPercent: 0, costPrice: 7.5 },
+  { id: 'bat-2a', itemId: 'itm-2', batchNo: 'AX24C09', expiryDate: isoDaysFromNow(210), receivedDate: isoDaysFromNow(-60), qtyOnHand: 40, purchasePrice: 7.5, purchaseDiscountPercent: 0, costPrice: 7.5, salePriceOverride: 12 },
   { id: 'bat-3a', itemId: 'itm-3', batchNo: 'LN24G51', expiryDate: isoDaysFromNow(150), receivedDate: isoDaysFromNow(-45), qtyOnHand: 22, purchasePrice: 77.78, purchaseDiscountPercent: 0.1, costPrice: 70.0 },
   { id: 'bat-3b', itemId: 'itm-3', batchNo: 'LN23K12', expiryDate: isoDaysFromNow(20), receivedDate: isoDaysFromNow(-260), qtyOnHand: 6, purchasePrice: 68.0, purchaseDiscountPercent: 0, costPrice: 68.0 },
   { id: 'bat-4a', itemId: 'itm-4', batchNo: 'VD24D22', expiryDate: isoDaysFromNow(500), receivedDate: isoDaysFromNow(-30), qtyOnHand: 60, purchasePrice: 14.0, purchaseDiscountPercent: 0, costPrice: 14.0 },

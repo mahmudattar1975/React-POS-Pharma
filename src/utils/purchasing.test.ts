@@ -63,6 +63,20 @@ describe('pricePurchaseLine', () => {
     expect(l.totalInclVat).toBe(35);
   });
 
+  it('carries the entered sale price onto the line; absent stays absent', () => {
+    const withSale = pricePurchaseLine({
+      item: item(), qty: 10, batchNo: 'SP01', expiryDate: '2027-10-26',
+      unitPurchasePrice: 3.5, salePrice: 5.25, purchaseDiscountPercent: 0,
+    });
+    expect(withSale.salePrice).toBe(5.25);
+    expect(withSale.unitPurchasePrice).toBe(3.5);
+    const without = pricePurchaseLine({
+      item: item(), qty: 10, batchNo: 'SP02', expiryDate: '2027-10-26',
+      unitPurchasePrice: 3.5, purchaseDiscountPercent: 0,
+    });
+    expect(without.salePrice).toBeUndefined();
+  });
+
   it('applies the line discount before VAT, mirroring a real vendor invoice', () => {
     // The seed-data demonstration case: paracetamol at 3.50 unit price, 20% vendor line discount.
     const l = pricePurchaseLine({

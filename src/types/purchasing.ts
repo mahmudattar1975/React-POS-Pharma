@@ -82,6 +82,11 @@ export interface PurchaseLine {
   // and the existing one-at-a-time Stock Receiving page (VAT-exclusive; input VAT is computed on
   // the net line).
   unitPurchasePrice: number;
+  // Selling price entered for this line (same unit as unitPurchasePrice, VAT-exclusive).
+  // Defaults to the purchase price on first purchase; afterwards prefilled from the last
+  // purchase record. Becomes the batch's sale-price override at receiving. Absent on
+  // invoices posted before this field existed.
+  salePrice?: number;
   // Up to three cascading vendor discount tiers as fractions (0.2 = 20%), the legacy
   // call_discount() cascade: tier N applies to the balance AFTER the previous tiers.
   // tier1Amount = gross*d1; tier2 = (gross-tier1)*d2; tier3 = (gross-tier1-tier2)*d3.

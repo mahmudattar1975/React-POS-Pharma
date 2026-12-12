@@ -34,9 +34,11 @@ function batch(overrides: Partial<Batch> = {}): Batch {
     expiryDate: '2027-10-26',
     receivedDate: '2026-10-26',
     qtyOnHand: 100,
-    purchasePrice: 8,
+    // Batch-first pricing: the default batch carries the sale basis (10) most cart tests intend.
+    purchasePrice: 10,
     purchaseDiscountPercent: 0,
     costPrice: 8,
+    salePriceOverride: 10,
     ...overrides,
   };
 }
@@ -75,8 +77,8 @@ describe('activeOfferFor branch scope (Phase 3 decision)', () => {
 });
 
 describe('resolveSalePrice', () => {
-  it('falls through to the item-level price when the batch has no override (local seed data)', () => {
-    expect(resolveSalePrice(item({ basePrice: 10 }), batch())).toBe(10);
+  it('reads the batch purchase price when the batch has no sale override (item price is not consulted at the till)', () => {
+    expect(resolveSalePrice(item({ basePrice: 99 }), batch({ salePriceOverride: undefined, purchasePrice: 7 }))).toBe(7);
   });
 
   it('prefers the batch-level price when set (real XPH pricing is per batch)', () => {
@@ -90,17 +92,18 @@ describe('resolveSalePrice', () => {
   });
 
   it('falls back to the batch purchase-invoice price when the item is unpriced', () => {
-    // ERP imports carry basePrice 0; the batch's gross invoice price (8) is the last honest
+    // ERP imports carry basePrice 0; the batch's gross invoice price (10) is the last honest
     // number available instead of silently selling at 0.
-    expect(resolveSalePrice(item({ basePrice: 0 }), batch())).toBe(8);
+    expect(resolveSalePrice(item({ basePrice: 0 }), batch({ salePriceOverride: undefined }))).toBe(10);
     // An explicit override still beats the fallback.
     expect(resolveSalePrice(item({ basePrice: 0 }), batch({ salePriceOverride: 12.5 }))).toBe(12.5);
   });
 
-  it('never falls back to purchase price for packed items (stored price is the box price)', () => {
+  it('scales the per-unit purchase price to a box price for packed items', () => {
+    // Pack of 100 tablets/box (10x5x20): purchase 10/tablet -> box 1000, tablet still 10.
     const packed = item({ basePrice: 0, pack: { cartonSize: 10, boxSize: 5, stripSize: 20 } });
-    expect(resolveSalePrice(packed, batch())).toBe(0);
-    expect(resolveSalePrice(packed, batch(), 'tablet')).toBe(0);
+    expect(resolveSalePrice(packed, batch({ salePriceOverride: undefined }))).toBe(1000);
+    expect(resolveSalePrice(packed, batch({ salePriceOverride: undefined }), 'tablet')).toBe(10);
   });
 });
 
@@ -373,7 +376,7 @@ describe('computeCartTotals', () => {
     const lines = [
       priceCartLine(item({ id: 'a', vatRate: 0.15 }), batch({ id: 'ba', itemId: 'a' }), 2, [], 'normal'),
       priceCartLine(item({ id: 'b', vatRate: 0.15 }), batch({ id: 'bb', itemId: 'b' }), 1, [], 'normal'),
-      priceCartLine(item({ id: 'c', basePrice: 20 }), batch({ id: 'bc', itemId: 'c' }), 1, [], 'normal'),
+      priceCartLine(item({ id: 'c', basePrice: 20 }), batch({ id: 'bc', itemId: 'c', salePriceOverride: 20 }), 1, [], 'normal'),
     ];
     const t = computeCartTotals(lines);
     expect(t.subtotalExclVat).toBe(50); // 2*10 + 1*10 + 1*20
@@ -390,7 +393,7 @@ describe('computeCartTotals', () => {
     // One offer line + one plain line: discounts only accumulate where they were applied.
     const lines = [
       priceCartLine(item(), batch(), 3, [offer()], 'vip'), // discount 5.7, net 24.3
-      priceCartLine(item({ id: 'd', basePrice: 15 }), batch({ id: 'bd', itemId: 'd' }), 1, [], 'normal'), // net 15
+      priceCartLine(item({ id: 'd', basePrice: 15 }), batch({ id: 'bd', itemId: 'd', salePriceOverride: 15 }), 1, [], 'normal'), // net 15
     ];
     const t = computeCartTotals(lines);
     expect(t.totalDiscount).toBe(5.7);
@@ -453,16 +456,16 @@ describe('buy-X-get-Y offers are measured on the box for packed items', () => {
 
   it('pays one free box once three boxes worth of tablets are in the cart', () => {
     // 60 tablets = 3 boxes -> one free box (20 tablets x 0.225 = 4.50).
-    const l = priceCartLine(paracetamol, batch(), 60, [bogo], 'normal', undefined, undefined, 'tablet');
+    const l = priceCartLine(paracetamol, batch({ salePriceOverride: 4.5 }), 60, [bogo], 'normal', undefined, undefined, 'tablet');
     expect(l.offerLabel).toBe('Buy 2 Get 1 Free');
     expect(l.discountAmount).toBe(4.5);
     expect(l.netExclVat).toBe(9); // 13.50 gross - 4.50
   });
 
   it('values the free gift at the box price whatever level the line is sold in', () => {
-    const boxLine = priceCartLine(paracetamol, batch(), 3, [bogo], 'normal', undefined, undefined, 'box');
+    const boxLine = priceCartLine(paracetamol, batch({ salePriceOverride: 4.5 }), 3, [bogo], 'normal', undefined, undefined, 'box');
     expect(boxLine.discountAmount).toBe(4.5);
-    const stripLine = priceCartLine(paracetamol, batch(), 6, [bogo], 'normal', undefined, undefined, 'strip');
+    const stripLine = priceCartLine(paracetamol, batch({ salePriceOverride: 4.5 }), 6, [bogo], 'normal', undefined, undefined, 'strip');
     // 6 strips = 60 tablets = 3 boxes, even though 6 strips is not "3" of anything at strip level.
     expect(stripLine.discountAmount).toBe(4.5);
   });

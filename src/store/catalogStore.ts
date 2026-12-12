@@ -170,6 +170,9 @@ interface CatalogState {
     // Packed items: the quantity and price above are expressed in this level (carton/box/strip/
     // tablet) and converted to tablets here - the one unit stock is kept in.
     packLevel?: PackLevel;
+    // Selling price at the received pack level (VAT-exclusive), entered on the purchase line.
+    // Stored on the batch as its box-level sale override and written to the item master price.
+    salePrice?: number;
   }) => void;
   // Reverses the stock a posted purchase invoice added: every receiving event tagged with that
   // invoice number is removed and its batch quantity reduced by the same amount. Refuses (throws)
@@ -278,7 +281,7 @@ export const useCatalogStore = create<CatalogState>()(
           batches: s.batches.map((b) => (b.id === batchId ? { ...b, qtyOnHand: b.qtyOnHand + qty } : b)),
         })),
 
-      receiveStock: ({ itemId, batchNo, expiryDate, qty, purchasePrice, purchaseDiscountPercent, source, transferNo, purchaseInvoiceNo, bonusQty, packLevel }) => {
+      receiveStock: ({ itemId, batchNo, expiryDate, qty, purchasePrice, purchaseDiscountPercent, source, transferNo, purchaseInvoiceNo, bonusQty, packLevel, salePrice }) => {
         const item = get().items.find((i) => i.id === itemId);
         // A packed item is stocked in tablets. Converting once here means every caller (vendor
         // invoice, manual receiving, head-office import) can keep entering the unit the delivery
@@ -292,6 +295,11 @@ export const useCatalogStore = create<CatalogState>()(
         // utils/purchasing.ts batchReceiveDiscount) so the batch cost lands on the legacy
         // NET_PUR_PRICE convention (net across paid+bonus units, live XPH: 8100.081/500 = 16.200).
         const costPrice = computeCostPrice(basePurchasePrice, purchaseDiscountPercent);
+        // Batch sale override is stored at BOX level (the level resolveSalePrice derives from):
+        // convert the entered level price up by the pack factor. Unpacked items: perUnit is 1.
+        const boxSalePrice = salePrice !== undefined
+          ? (item?.pack ? salePrice * (tabletsPerBox(item.pack) / perUnit) : salePrice)
+          : undefined;
         const receivedDate = new Date().toISOString().slice(0, 10);
         // Same lot number in another branch is a different shelf balance; never top that up.
         const existing = get().batches.find(
@@ -341,6 +349,9 @@ export const useCatalogStore = create<CatalogState>()(
                       purchasePrice: round3(weighted(b.purchasePrice, basePurchasePrice)),
                       purchaseDiscountPercent: weighted(b.purchaseDiscountPercent, purchaseDiscountPercent),
                       costPrice: round3(weighted(b.costPrice, costPrice)),
+                      ...(boxSalePrice !== undefined
+                        ? { salePriceOverride: round3(weighted(b.salePriceOverride ?? boxSalePrice, boxSalePrice)) }
+                        : {}),
                     }
                   : b,
               ),
@@ -358,6 +369,7 @@ export const useCatalogStore = create<CatalogState>()(
             purchasePrice: basePurchasePrice,
             purchaseDiscountPercent,
             costPrice,
+            salePriceOverride: boxSalePrice,
           };
           return { batches: [...s.batches, newBatch], receivingLog };
         });
@@ -369,9 +381,22 @@ export const useCatalogStore = create<CatalogState>()(
         const cardAverage = averageBatchCost(
           get().batches.filter((b) => b.itemId === itemId && belongsToBranch(b, currentBranchId())),
         );
-        if (cardAverage !== undefined) {
+        // Sale price follows purchasing: an entered line sale price always wins; a first-time
+        // unpriced item (basePrice 0) adopts this delivery's box-equivalent purchase price.
+        // An existing manual price is never overwritten by a purchase that entered none.
+        const firstTimeBasePrice = item && item.basePrice === 0
+          ? basePurchasePrice * (item.pack ? tabletsPerBox(item.pack) : 1)
+          : undefined;
+        const nextBasePrice = boxSalePrice ?? firstTimeBasePrice;
+        if (cardAverage !== undefined || nextBasePrice !== undefined) {
           set((s) => ({
-            items: s.items.map((i) => (i.id === itemId ? { ...i, costPrice: cardAverage } : i)),
+            items: s.items.map((i) => (i.id === itemId
+              ? {
+                ...i,
+                ...(cardAverage !== undefined ? { costPrice: cardAverage } : {}),
+                ...(nextBasePrice !== undefined ? { basePrice: nextBasePrice } : {}),
+              }
+              : i)),
           }));
         }
 
@@ -398,6 +423,7 @@ export const useCatalogStore = create<CatalogState>()(
           purchasePrice: basePurchasePrice,
           purchaseDiscountPercent,
           costPrice,
+          salePriceOverride: boxSalePrice,
           bonusQty: baseBonusQty > 0 ? baseBonusQty : undefined,
         };
         backupReceiving(backupPayload).catch((err) => {

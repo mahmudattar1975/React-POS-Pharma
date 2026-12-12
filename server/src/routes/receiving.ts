@@ -79,7 +79,7 @@ receivingRouter.post('/', async (req, res) => {
       // DB's own batches table may already differ from the browser's view of which batch is "new".
       const existingBatch = await tx.batch.findFirst({
         where: { companyId: tenant.companyId, branchId: tenant.branchId, itemId, batchNo: input.batchNo },
-        select: { id: true, qtyOnHand: true, costPrice: true, purchasePrice: true, purchaseDiscountPercent: true },
+        select: { id: true, qtyOnHand: true, costPrice: true, purchasePrice: true, purchaseDiscountPercent: true, salePriceOverride: true },
       });
       if (existingBatch) {
         // Topping up the same lot at a new purchase price reprices the batch by quantity-weighted
@@ -98,6 +98,13 @@ receivingRouter.post('/', async (req, res) => {
             costPrice: weighted(existingBatch.costPrice, input.costPrice),
             purchasePrice: weighted(existingBatch.purchasePrice, input.purchasePrice),
             purchaseDiscountPercent: weighted(existingBatch.purchaseDiscountPercent, input.purchaseDiscountPercent),
+            ...(input.salePriceOverride !== undefined
+              ? {
+                salePriceOverride: existingBatch.salePriceOverride === null || existingBatch.salePriceOverride === undefined
+                  ? input.salePriceOverride
+                  : weighted(existingBatch.salePriceOverride, input.salePriceOverride),
+              }
+              : {}),
           },
         });
       } else {
@@ -128,6 +135,7 @@ receivingRouter.post('/', async (req, res) => {
             purchasePrice: input.purchasePrice,
             purchaseDiscountPercent: input.purchaseDiscountPercent,
             costPrice: input.costPrice,
+            salePriceOverride: input.salePriceOverride ?? null,
           },
         });
       }

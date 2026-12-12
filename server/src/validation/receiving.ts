@@ -23,6 +23,8 @@ export interface ValidatedReceiving {
   purchasePrice: number;
   purchaseDiscountPercent: number;
   costPrice: number;
+  // Batch sale-price override at box level (entered on the purchase line; absent = keep/existing).
+  salePriceOverride?: number;
 }
 
 function optionalText(value: unknown, name: string, max = 100): string | undefined {
@@ -56,6 +58,9 @@ export function validateReceiving(body: unknown): ValidatedReceiving {
     purchasePrice: money(b.purchasePrice, 'purchasePrice'),
     purchaseDiscountPercent: rate(b.purchaseDiscountPercent, 'purchaseDiscountPercent'),
     costPrice: money(b.costPrice, 'costPrice'),
+    salePriceOverride: b.salePriceOverride === undefined || b.salePriceOverride === null || b.salePriceOverride === ''
+      ? undefined
+      : money(b.salePriceOverride, 'salePriceOverride'),
   };
 }
 

@@ -170,6 +170,7 @@ function postInvoiceStock(invoice: PurchaseInvoice): void {
       purchaseInvoiceNo: invoice.invoiceNo,
       bonusQty: line.bonusQty || undefined,
       packLevel: line.packLevel,
+      salePrice: line.salePrice,
     });
   }
 }

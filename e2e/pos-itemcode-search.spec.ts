@@ -52,7 +52,7 @@ test('zero-price item warns at scan instead of silently selling at SAR 0.00', as
     const key = 'pharmacy-catalog:rest:cc-co-001';
     const parsed = JSON.parse(localStorage.getItem(key) ?? '{}') as { state?: { batches?: Array<{ batchNo: string; purchasePrice: number; costPrice: number }> } };
     for (const b of parsed.state?.batches ?? []) {
-      if (b.batchNo === 'AX24C09') { b.purchasePrice = 0; b.costPrice = 0; }
+      if (b.batchNo === 'AX24C09') { b.purchasePrice = 0; b.costPrice = 0; delete (b as Record<string, unknown>).salePriceOverride; }
     }
     localStorage.setItem(key, JSON.stringify(parsed));
   });
@@ -79,6 +79,16 @@ test('unpriced item falls back to batch purchase price instead of 0.00', async (
   });
 
   await page.goto('/');
+  // Remove the seed batch's sale override so the purchase-price fallback is what prices it.
+  await page.evaluate(() => {
+    const key = 'pharmacy-catalog:rest:cc-co-001';
+    const parsed = JSON.parse(localStorage.getItem(key) ?? '{}') as { state?: { batches?: Array<Record<string, unknown>> } };
+    for (const b of parsed.state?.batches ?? []) {
+      if (b.batchNo === 'AX24C09') delete b.salePriceOverride;
+    }
+    localStorage.setItem(key, JSON.stringify(parsed));
+  });
+  await page.reload();
   const scan = page.getByLabel(/Scan barcode/);
   await expect(scan).toBeVisible();
   await scan.fill('6281007320021');

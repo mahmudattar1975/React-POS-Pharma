@@ -35,7 +35,7 @@ import * as zatcaApi from '../../api/zatcaApi';
 import { isExpired, isNearExpiry } from '../../utils/fefo';
 import { itemCodes } from '../../utils/itemMaster';
 import { activeOfferFor } from '../../utils/pricing';
-import { formatUnitPrice, PACK_LEVEL_LABEL_PLURAL, SELLABLE_PACK_LEVELS } from '../../utils/packUnits';
+import { formatUnitPrice, PACK_LEVEL_LABEL_PLURAL, SELLABLE_PACK_LEVELS, tabletsPerUnit } from '../../utils/packUnits';
 import { pointsEarnedFor, sarToPoints } from '../../utils/loyalty';
 import { round2 } from '../../utils/vat';
 import { currentBranchId } from '../../utils/branchScope';
@@ -1031,6 +1031,22 @@ export default function POSPage() {
       });
 
     lines.forEach((l) => decrementBatch(l.batchId, l.baseQty ?? l.qty));
+    // Item card cost follows the batch actually sold: write each sold line's batch unit cost
+    // back to the item master cost price (latest sale wins over the receiving-time average).
+    {
+      const costByItem = new Map<string, number>();
+      for (const line of saleLines) {
+        if (line.unitCostPrice !== undefined) costByItem.set(line.itemId, line.unitCostPrice);
+      }
+      if (costByItem.size > 0) {
+        useCatalogStore.setState((s) => ({
+          items: s.items.map((i) => {
+            const c = costByItem.get(i.id);
+            return c !== undefined ? { ...i, costPrice: c } : i;
+          }),
+        }));
+      }
+    }
     if (pointsRedeemed > 0) redeemPoints(customer.id, pointsRedeemed);
     if (pointsEarned > 0) earnPoints(customer.id, pointsEarned);
     recordSale(invoice);
@@ -1451,7 +1467,8 @@ export default function POSPage() {
               <TableCell sx={{ minWidth: 160 }}><T>Directions</T></TableCell>
               <TableCell><T>Batch / Expiry</T></TableCell>
               <TableCell align="right"><T>Qty</T></TableCell>
-              <TableCell align="right"><T>Unit Price</T></TableCell>
+              <TableCell align="right"><T>Sale Price</T></TableCell>
+              <TableCell align="right"><T>Cost Price</T></TableCell>
               <TableCell align="right"><T>Discount</T></TableCell>
               <TableCell align="right"><T>VAT</T></TableCell>
               <TableCell align="right"><T>Total</T></TableCell>
@@ -1461,7 +1478,7 @@ export default function POSPage() {
           <TableBody>
             {lines.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9}>
+                <TableCell colSpan={10}>
                   <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
                     <T>Cart is empty — scan an item to begin a sale.</T>
                   </Typography>
@@ -1650,6 +1667,14 @@ export default function POSPage() {
                   )}
                 </TableCell>
                 <TableCell align="right">{formatUnitPrice(l.unitPrice)}</TableCell>
+                <TableCell align="right">
+                  {(() => {
+                    // Cost per SELLING unit: batch cost is stored per base unit (tablet).
+                    const pack = itemById(l.itemId)?.pack;
+                    const per = pack && l.packLevel ? tabletsPerUnit(pack, l.packLevel) : 1;
+                    return formatUnitPrice((l.unitCostPrice ?? 0) * per);
+                  })()}
+                </TableCell>
                 <TableCell align="right">
                   {/* A promotional offer and a cashier-entered manual discount stacking on the
                       same line lets the till under-charge well past what either discount alone

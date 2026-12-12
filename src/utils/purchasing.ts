@@ -98,6 +98,8 @@ export interface PricePurchaseLineInput {
   batchNo: string;
   expiryDate: string | null;
   unitPurchasePrice: number;
+  // Selling price at this line's unit (VAT-exclusive); absent = derive at receiving.
+  salePrice?: number;
   // tier-1 shorthand - keeps the single-discount callers (tests, old snippets) working exactly
   // as before. Ignored when discountTiers is provided.
   purchaseDiscountPercent?: number;
@@ -204,6 +206,7 @@ export function pricePurchaseLine(input: PricePurchaseLineInput): PurchaseLine {
     totalQty,
     bonusValue: round2(bonusQty * unitPurchasePrice),
     unitPurchasePrice,
+    ...(input.salePrice !== undefined ? { salePrice: input.salePrice } : {}),
     discount1Percent: tierPercents[0],
     discount2Percent: tierPercents[1],
     discount3Percent: tierPercents[2],
