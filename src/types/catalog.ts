@@ -97,7 +97,7 @@ export interface Item {
   gtin?: string; // the pack's GTIN when it differs from the internal barcode
   registrationNo?: string; // SFDA / drug registration number ("رقم التسجيل")
   customsNo?: string; // customs tariff number ("الرقم الجمركي")
-  scientificName?: string; // active ingredient ("المادة العلمية")
+  scientificName?: string; // legacy free-text active ingredient; superseded by scientificMaterials below
   manufacturerNo?: string; // Manufacturer.CompanyNo ("MN001") or a preserved legacy numeric key
   vendorNo?: string; // preferred vendor number - matches Vendor.vendorNo in types/purchasing.ts
   // Dosage instructions (DOS/SIG) that suit this product, from the shared library in

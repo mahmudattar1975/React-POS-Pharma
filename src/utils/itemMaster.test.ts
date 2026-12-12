@@ -136,6 +136,9 @@ describe('item form conversion', () => {
       wasfatyPrice: undefined,
     };
     delete expected.id;
+    // Scientific Name free-text field was removed from the form (superseded by the
+    // Scientific Materials section), so the round trip drops the legacy value.
+    delete expected.scientificName;
     expect(formToItemInput(itemToForm(source))).toEqual(expected);
   });
 

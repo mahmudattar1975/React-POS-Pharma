@@ -49,6 +49,8 @@ export function sharedCatalogRowsToItems(rows: SharedCatalogItem[]): Item[] {
     registrationNo: row.registrationNo ?? undefined,
     vendorNo: row.vendorNo ?? undefined,
     manufacturerNo: row.manufacturerNo ?? undefined,
+    // Scientific-material links (with denormalized names) ride the catalogue for POS search.
+    scientificMaterials: row.scientificMaterials ?? undefined,
     // isActive is intentionally absent: upsertImportedItems keeps this terminal's own flag and
     // only defaults genuinely new rows to active.
   }));

@@ -11,11 +11,16 @@ export interface ScientificMaterial {
 }
 
 // Links as carried on the frontend Item (sent through the item import writer on save).
+// The optional name/code fields are denormalized by the catalogue sync so POS search can
+// match by material name/code offline; the import writer ignores them.
 export interface ItemScientificMaterialLink {
   materialId: number;
   strengthValue?: number | null;
   strengthUnit?: string | null;
   sequence: number;
+  materialCode?: string;
+  nameEn?: string;
+  nameAr?: string;
 }
 
 // Link row as returned by GET /api/items/:id/scientific-materials (material names resolved).

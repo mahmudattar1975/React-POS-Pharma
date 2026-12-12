@@ -711,6 +711,8 @@ export const useCatalogStore = create<CatalogState>()(
             ...(row.isTemperatureSensitive !== undefined ? { isTemperatureSensitive: row.isTemperatureSensitive } : {}),
             ...(row.requiresSerialNumber !== undefined ? { requiresSerialNumber: row.requiresSerialNumber } : {}),
             ...(row.isNarcotic !== undefined ? { isNarcotic: row.isNarcotic } : {}),
+            // SQL links win when present; an older payload without them keeps local links.
+            ...(row.scientificMaterials !== undefined ? { scientificMaterials: row.scientificMaterials } : {}),
           } as Partial<Item>;
           // A boot sync has no branch-local active flag: keep this terminal's current choice
           // instead of silently re-enabling an item it had discontinued.

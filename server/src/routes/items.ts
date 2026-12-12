@@ -108,7 +108,17 @@ const catalogueSelect = {
 
 type CatalogueRow = Prisma.ItemGetPayload<{ select: typeof catalogueSelect }>;
 
-function toSharedCatalogItem(row: CatalogueRow, aliases: string[]) {
+export interface ScientificLinkWire {
+  materialId: number;
+  materialCode: string;
+  nameEn: string;
+  nameAr: string;
+  strengthValue: number | null;
+  strengthUnit: string | null;
+  sequence: number;
+}
+
+function toSharedCatalogItem(row: CatalogueRow, aliases: string[], scientificMaterials?: ScientificLinkWire[]) {
   // Money columns arrive as Decimal from Prisma model reads and as plain numbers from the raw
   // catalogue query below (CAST AS FLOAT) — accept both so one mapper serves both paths.
   const asNumber = (value: unknown): number =>
@@ -146,6 +156,9 @@ function toSharedCatalogItem(row: CatalogueRow, aliases: string[]) {
     registrationNo: row.sfdaRegistrationNo,
     vendorNo: row.vendorNo,
     manufacturerNo: row.manufacturerNo,
+    // Scientific-material links ride the catalogue so POS search can match by material
+    // name/code offline. Omitted (not empty) for items without links to keep the payload lean.
+    ...(scientificMaterials && scientificMaterials.length > 0 ? { scientificMaterials } : {}),
     // isActive is branch-local pharmacy data (the SQL mirror has no column for it), so it is
     // intentionally omitted: the browser keeps its own flag and defaults new rows to active.
   };
@@ -168,6 +181,47 @@ async function aliasesForItemIds(ids: number[]): Promise<Map<number, string[]>> 
     }
   }
   return result;
+}
+
+// Scientific-material links for a set of item row numbers, grouped by item (chunked like
+// aliases). Material names ride along denormalized so terminals can search by them offline.
+async function scientificLinksForItemIds(ids: number[]): Promise<Map<number, ScientificLinkWire[]>> {
+  const result = new Map<number, ScientificLinkWire[]>();
+  const unique = [...new Set(ids)];
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    const rows = await prisma.itemScientificMaterial.findMany({
+      where: { itemId: { in: chunk.map((id) => itemIdToDecimal(id)) } },
+      orderBy: [{ sequence: 'asc' }, { material: { nameEn: 'asc' } }],
+      select: {
+        itemId: true, materialId: true, strengthValue: true, strengthUnit: true, sequence: true,
+        material: { select: { materialCode: true, nameEn: true, nameAr: true } },
+      },
+    });
+    for (const row of rows) {
+      const key = itemIdToNumber(row.itemId);
+      result.set(key, [...(result.get(key) ?? []), {
+        materialId: row.materialId,
+        materialCode: row.material.materialCode,
+        nameEn: row.material.nameEn,
+        nameAr: row.material.nameAr,
+        strengthValue: row.strengthValue?.toNumber() ?? null,
+        strengthUnit: row.strengthUnit,
+        sequence: row.sequence,
+      }]);
+    }
+  }
+  return result;
+}
+
+// Link/material writes do not touch dbo.items, so the CatalogueVersion trigger never fires for
+// them - bump the version explicitly or terminals would answer 304 and keep stale links/search.
+export async function bumpCatalogueVersion(): Promise<void> {
+  try {
+    await prisma.$executeRaw`UPDATE [dbo].[CatalogueVersion] SET [Version] = [Version] + 1 WHERE [Id] = 1`;
+  } catch {
+    // Fallback fingerprint (table checksums) still changes with the writes themselves.
+  }
 }
 
 // Escape LIKE wildcards in user search text; the backslash escape char is declared in SQL.
@@ -372,9 +426,10 @@ itemsRouter.get('/', async (req, res) => {
     // Alternate codes are part of the shared catalogue too: a branch that never imported the file
     // must still recognise a scanned alias on boot.
     const aliases = await allAliases();
+    const linksByItem = await scientificLinksForItemIds(rows.map((row) => Number(row.id)));
     const body = JSON.stringify({
       items: rows.map((row) =>
-        toSharedCatalogItem(row as unknown as CatalogueRow, aliases.get(Number(row.id)) ?? []),
+        toSharedCatalogItem(row as unknown as CatalogueRow, aliases.get(Number(row.id)) ?? [], linksByItem.get(Number(row.id))),
       ),
     });
     if (version) {
@@ -550,8 +605,9 @@ itemsRouter.get('/search', async (req, res) => {
     if (q && isCodeLike && result.total === 0) result = await runSearch(true);
 
     const aliases = await aliasesForItemIds(result.rows.map((row) => itemIdToNumber(row.id)));
+    const linksByItem = await scientificLinksForItemIds(result.rows.map((row) => itemIdToNumber(row.id)));
     const body = JSON.stringify({
-      items: result.rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [])),
+      items: result.rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [], linksByItem.get(itemIdToNumber(row.id)))),
       total: result.total,
       page,
       pageSize,
@@ -603,7 +659,8 @@ itemsRouter.get('/by-barcode/:code', async (req, res) => {
     }
     const rows = [...byNumericId.values()];
     const aliases = await aliasesForItemIds(rows.map((row) => itemIdToNumber(row.id)));
-    res.json({ items: rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [])) });
+    const linksByItem = await scientificLinksForItemIds(rows.map((row) => itemIdToNumber(row.id)));
+    res.json({ items: rows.map((row) => toSharedCatalogItem(row, aliases.get(itemIdToNumber(row.id)) ?? [], linksByItem.get(itemIdToNumber(row.id)))) });
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }
@@ -1101,6 +1158,9 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
       });
       return;
     }
+
+    // Link-only changes never touch dbo.items, so the version trigger does not fire for them.
+    if (inputs.some((item) => item.scientificMaterials !== undefined)) await bumpCatalogueVersion();
 
     res.json({
       created: appCreated,

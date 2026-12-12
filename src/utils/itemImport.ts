@@ -194,6 +194,10 @@ export interface ItemScientificMaterialPayloadRow {
   strengthValue?: number;
   strengthUnit?: string;
   sequence: number;
+  // Catalogue-sync denormalized fields (server ignores them on import).
+  materialCode?: string;
+  nameEn?: string;
+  nameAr?: string;
 }
 
 export interface ItemImportPayloadRow {

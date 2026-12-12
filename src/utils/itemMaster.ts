@@ -56,7 +56,6 @@ export interface ItemMasterFormValues {
   customsNo: string;
   manufacturerNo: string;
   vendorNo: string;
-  scientificName: string;
   requiresBatchTracking: boolean;
   // Whether the item has an expiry date at all. Most pharmacy stock does; supplies/equipment do
   // not, and receiving one must not invent a 1900-01-01 date that FEFO would treat as expired.
@@ -114,7 +113,6 @@ export const EMPTY_ITEM_FORM: ItemMasterFormValues = {
   customsNo: '',
   manufacturerNo: '',
   vendorNo: '',
-  scientificName: '',
   requiresBatchTracking: true,
   hasExpiry: true,
   isActive: true,
@@ -194,7 +192,6 @@ export function itemToForm(item: Item, categories: ItemCategory[] = seedItemCate
     customsNo: item.customsNo ?? '',
     manufacturerNo: item.manufacturerNo ?? '',
     vendorNo: item.vendorNo ?? '',
-    scientificName: item.scientificName ?? '',
     requiresBatchTracking: item.requiresBatchTracking,
     hasExpiry: item.hasExpiry !== false,
     isActive: item.isActive !== false,
@@ -492,8 +489,6 @@ export function validateItemForm(
   if ((values.registrationNo.trim().length > 40)) errors.registrationNo = 'Registration number is too long (max 40).';
   if ((values.customsNo.trim().length > 40)) errors.customsNo = 'Customs number is too long (max 40).';
   if ((values.manufacturerNo.trim().length > 40)) errors.manufacturerNo = 'Manufacturer number is too long (max 40).';
-  if ((values.scientificName.trim().length > 120)) errors.scientificName = 'Scientific name is too long (max 120).';
-
   // Wasfaty mapping. A code must be exactly 13 digits and can belong to only one item; the check
   // runs as you type (same philosophy as the barcode guard) so the owner sees the clash before
   // saving. A price, when present, must be a non-negative number.
@@ -578,7 +573,6 @@ export function formToItemInput(
     gtin: undefined,
     registrationNo: optionalText(values.registrationNo),
     customsNo: optionalText(values.customsNo),
-    scientificName: optionalText(values.scientificName),
     manufacturerNo: optionalText(values.manufacturerNo),
     vendorNo: optionalText(values.vendorNo),
     location: optionalText(values.location),

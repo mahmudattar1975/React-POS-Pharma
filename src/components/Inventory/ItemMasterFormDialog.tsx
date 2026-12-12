@@ -551,15 +551,6 @@ export default function ItemMasterFormDialog({
                 size="small"
                 fullWidth
               />
-              <TextField
-                label={tr('Scientific Name')}
-                value={values.scientificName}
-                onChange={(e) => patch('scientificName', e.target.value)}
-                error={!!errorFor('scientificName')}
-                helperText={errorFor('scientificName') ?? 'Active ingredient'}
-                size="small"
-                fullWidth
-              />
             </Box>
           </Section>
 

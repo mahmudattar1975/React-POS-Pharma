@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requirePermission } from '../auth/middleware.js';
 import { prisma } from '../db/prisma.js';
 import { masterErrorResponse, nextMasterCode, parseMasterId, parseMasterWrite, MasterInputError } from './masterHelpers.js';
+import { bumpCatalogueVersion } from './items.js';
 
 // Scientific Materials master (dbo.ScientificMaterials) + item alternatives lookup.
 // Follows the brands master contract: server-generated SCI-#### codes (read-only on edit),
@@ -94,6 +95,7 @@ scientificMaterialsRouter.post('/', requirePermission('masters.scientificMateria
       },
       select: FIELDS,
     });
+    await bumpCatalogueVersion();
     res.status(201).json({ material: row });
   } catch (err) {
     masterErrorResponse(res, err);
@@ -119,6 +121,7 @@ scientificMaterialsRouter.patch('/:id', requirePermission('masters.scientificMat
       },
       select: FIELDS,
     });
+    await bumpCatalogueVersion();
     res.json({ material: row });
   } catch (err) {
     masterErrorResponse(res, err);

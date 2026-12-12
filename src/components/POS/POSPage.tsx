@@ -41,6 +41,7 @@ import { round2 } from '../../utils/vat';
 import { currentBranchId } from '../../utils/branchScope';
 import { customerDisplayLines, customerDisplayThankYouFrame } from '../../utils/customerDisplay';
 import { useCustomerDisplayStore } from '../../store/customerDisplayStore';
+import { useScientificMaterialStore } from '../../store/scientificMaterialStore';
 import { checkPrice, type PriceCheckResult } from '../../utils/priceCheck';
 import { matchesScannerTerminator, normalizeScannerValue, scannerTerminatorKey } from '../../utils/scannerConfig';
 import { formatMoney, formatQty } from '../../utils/format';
@@ -131,18 +132,45 @@ export default function POSPage() {
   // the cashier find an item by typing its name or one of its printed codes, not just the main
   // barcode, without turning the scan field into a full lookup UI. Capped short since it's a
   // dropdown under a single input.
+  // Scientific-material search at the till: catalogue sync carries each item's links
+  // (denormalized names/code), with the offline master copy as name fallback. Lets the
+  // cashier find e.g. Augmentin by typing its Amoxicillin ingredient.
+  const knownMaterials = useScientificMaterialStore((s) => s.materials);
+  const knownMaterialById = useMemo(
+    () => new Map(knownMaterials.map((m) => [m.materialId, m])),
+    [knownMaterials],
+  );
+  const materialCaption = (itemId: string): string | undefined => {
+    const item = items.find((i) => i.id === itemId);
+    if (!item?.scientificMaterials?.length) return undefined;
+    const parts = item.scientificMaterials.map((link) => {
+      const known = knownMaterialById.get(link.materialId);
+      const name = link.nameEn ?? known?.nameEn ?? link.materialCode ?? `#${link.materialId}`;
+      const strength = link.strengthValue != null ? ` ${link.strengthValue}${link.strengthUnit ?? ''}` : '';
+      return `${name}${strength}`;
+    });
+    return parts.join(' · ');
+  };
   const suggestions = useMemo(() => {
     const q = scanValue.trim().toLowerCase();
     if (!q) return [];
+    const matchesMaterial = (i: Item) =>
+      (i.scientificMaterials ?? []).some((link) => {
+        const known = knownMaterialById.get(link.materialId);
+        return (link.nameEn ?? known?.nameEn ?? '').toLowerCase().includes(q)
+          || (link.nameAr ?? known?.nameAr ?? '').includes(q)
+          || (link.materialCode ?? known?.materialCode ?? '').toLowerCase().includes(q);
+      });
     return items
       .filter(
         (i) =>
           i.nameEn.toLowerCase().includes(q) ||
           i.nameAr.includes(q) ||
-          itemCodes(i).some((code) => code.toLowerCase().includes(q))
+          itemCodes(i).some((code) => code.toLowerCase().includes(q)) ||
+          matchesMaterial(i)
       )
       .slice(0, 8);
-  }, [items, scanValue]);
+  }, [items, scanValue, knownMaterialById]);
   const dropdownOpen = isSearchFocused && suggestions.length > 0;
 
   const [picker, setPicker] = useState<{ open: boolean; item: Item | null; batches: Batch[]; expiredBatches: Batch[] }>({
@@ -1217,7 +1245,7 @@ export default function POSPage() {
                   >
                     <ListItemText
                       primary={item.nameEn}
-                      secondary={`${item.nameAr} · ${itemCodes(item).join(' / ')}`}
+                      secondary={`${item.nameAr} · ${itemCodes(item).join(' / ')}${materialCaption(item.id) ? ` · ${materialCaption(item.id)}` : ''}`}
                     />
                   </ListItemButton>
                 ))}
@@ -1446,6 +1474,11 @@ export default function POSPage() {
                       sx={{ display: 'block', textAlign: 'left' }}
                     >
                       {l.itemNameAr}
+                    </Typography>
+                  )}
+                  {materialCaption(l.itemId) && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {materialCaption(l.itemId)}
                     </Typography>
                   )}
                   {(l.offerLabel || l.wasfaty) && (
