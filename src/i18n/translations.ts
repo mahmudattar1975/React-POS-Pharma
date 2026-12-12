@@ -1890,6 +1890,7 @@ export const arTranslations: Record<string, string> = {
   "Items containing": "الأصناف التي تحتوي على",
   "View items": "عرض الأصناف",
   "No items use this material yet.": "لا توجد أصناف تستخدم هذه المادة حتى الآن.",
+  "Assigned automatically": "يُمنح تلقائياً",
   "Search by invoice number, customer phone, name, or “Walk-in Customer”.": "ابحث حسب رقم الفاتورة أو هاتف العميل أو الاسم أو \"العميل المباشر\".",
   "Search code / English / Arabic / route / frequency": "رمز البحث / انجليزي / عربي / المسار / التردد",
   "Search company no / Arabic name / English name / details": "ابحث عن رقم الشركة / الاسم العربي / الاسم الانجليزي / التفاصيل",

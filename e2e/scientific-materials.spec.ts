@@ -138,4 +138,16 @@ test.describe('Scientific Materials', () => {
     await expect(page.getByRole('dialog').getByText(/Amoxicillin Syrup/)).toBeVisible();
     await expect(page.getByRole('dialog').getByText(/500 mg/)).toBeVisible();
   });
+
+  test('add dialog focuses English name and shows the next code read-only', async ({ page }) => {
+    await page.goto('/items');
+    await page.getByRole('tab', { name: 'Item masters' }).click();
+    await page.getByRole('tab', { name: /Scientific Materials/ }).click();
+    await page.getByRole('button', { name: 'Add Scientific Material' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('English name')).toBeFocused();
+    // Offline seed fallback holds SCI-0001..0155, so the previewed next code is SCI-0156.
+    await expect(dialog.getByLabel('Code', { exact: true })).toHaveValue('SCI-0156');
+    await expect(dialog.getByLabel('Code', { exact: true })).toBeDisabled();
+  });
 });

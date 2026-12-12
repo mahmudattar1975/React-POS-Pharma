@@ -174,7 +174,17 @@ export default function ItemMasterFormDialog({
       materialAbort.current = controller;
       searchScientificMaterials(query, controller.signal)
         .then((rows) => setMaterialOptions(rows.filter((m) => !materialRows.some((r) => r.materialId === m.materialId))))
-        .catch(() => { if (!controller.signal.aborted) setMaterialOptions([]); });
+        .catch(() => {
+          // Server unreachable (the Manufacturers dropdowns behave the same offline way):
+          // fall back to the local master copy so linking still works at the till.
+          if (controller.signal.aborted) return;
+          const q = query.trim().toLowerCase();
+          setMaterialOptions(useScientificMaterialStore.getState().materials
+            .filter((m) => m.isActive !== false
+              && (!q || m.nameEn.toLowerCase().includes(q) || m.nameAr.includes(q) || m.materialCode.toLowerCase().includes(q))
+              && !materialRows.some((r) => r.materialId === m.materialId))
+            .slice(0, 20));
+        });
     }, 300);
   }
 
@@ -592,6 +602,16 @@ export default function ItemMasterFormDialog({
                 {materialError && <Alert severity="error">{materialError}</Alert>}
                 <Autocomplete
                   size="small"
+                  onOpen={() => {
+                    if (materialOptions.length === 0) {
+                      const q = materialQuery.trim().toLowerCase();
+                      setMaterialOptions(useScientificMaterialStore.getState().materials
+                        .filter((m) => m.isActive !== false
+                          && (!q || m.nameEn.toLowerCase().includes(q) || m.nameAr.includes(q) || m.materialCode.toLowerCase().includes(q))
+                          && !materialRows.some((r) => r.materialId === m.materialId))
+                        .slice(0, 20));
+                    }
+                  }}
                   options={materialOptions}
                   value={null}
                   inputValue={materialQuery}

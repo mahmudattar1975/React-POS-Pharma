@@ -3,7 +3,7 @@
 // absent because existing items refer to these rows by id or label. Every write goes through the SQL
 // master API first and only updates the offline copy after SQL accepts it, so a till cannot invent a
 // code that another branch will never see.
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   FormHelperText, IconButton, InputLabel, MenuItem, Paper, Select, Stack, Switch, Tab, Table,
@@ -105,6 +105,16 @@ export default function ItemMastersPage() {
       });
     return () => { cancelled = true; };
   }, [kind]);
+
+  const englishNameRef = useRef<HTMLInputElement>(null);
+  const creatingMaterial = kind === 'materials' && dialog.open && !dialog.row;
+  useEffect(() => {
+    if (!creatingMaterial) return;
+    // Focus after the dialog transition settles (mount-time autoFocus would already have
+    // been consumed while the dialog was closed/hidden).
+    const t = setTimeout(() => englishNameRef.current?.focus(), 350);
+    return () => clearTimeout(t);
+  }, [creatingMaterial]);
 
   const active = KINDS.find((entry) => entry.key === kind)!;
   const allRows = useMemo<MasterRow[]>(() => {
@@ -208,7 +218,8 @@ export default function ItemMastersPage() {
     setSaving(true);
     setError(null);
     const payload: MasterWritePayload = {
-      code: draft.code.trim(),
+      // Scientific-material codes are always server-assigned; the dialog only previews the next one.
+      code: kind === 'materials' && !dialog.row ? '' : draft.code.trim(),
       nameEn: draft.nameEn.trim(),
       nameAr: draft.nameAr.trim(),
       isActive: draft.isActive,
@@ -253,6 +264,17 @@ export default function ItemMastersPage() {
         : key === 'brands' ? brands.length
           : key === 'materials' ? materials.length
             : locations.length;
+
+  // Preview of the next server-assigned SCI code (display only - the server assigns on save,
+  // so a race with another terminal can still shift it by one).
+  const nextMaterialCode = useMemo(() => {
+    let max = 0;
+    for (const m of materials) {
+      const match = /^SCI-(\d+)$/.exec(m.materialCode.trim());
+      if (match) max = Math.max(max, Number(match[1]));
+    }
+    return `SCI-${String(max + 1).padStart(4, '0')}`;
+  }, [materials]);
 
   async function openMaterialItems(row: MasterRow) {
     setItemsFor(row);
@@ -395,17 +417,20 @@ export default function ItemMastersPage() {
           <Stack spacing={2} sx={{ mt: 0.5 }}>
             <TextField
               label={tr('Code')}
-              value={draft.code}
+              value={kind === 'materials' && !dialog.row ? nextMaterialCode : draft.code}
               onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))}
               size="small"
-              disabled={!!dialog.row}
-              helperText={dialog.row
-                ? tr('Code is stable — it cannot be changed after the row is created.')
-                : tr('Leave blank to assign the next code automatically.')}
+              disabled={kind === 'materials' ? true : !!dialog.row}
+              helperText={kind === 'materials' && !dialog.row
+                ? tr('Assigned automatically')
+                : dialog.row
+                  ? tr('Code is stable — it cannot be changed after the row is created.')
+                  : tr('Leave blank to assign the next code automatically.')}
               fullWidth
             />
             <TextField
               label={tr('English name')}
+              inputRef={englishNameRef}
               value={draft.nameEn}
               onChange={(e) => setDraft((d) => ({ ...d, nameEn: e.target.value }))}
               size="small"
