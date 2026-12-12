@@ -6,7 +6,7 @@
 // Unlike the legacy screen, the balance and movement totals are never stored on the item - they are
 // derived from Batch rows and the receiving/sales logs on every render, so the master page can't
 // drift away from what is physically on the shelf.
-import { useDeferredValue, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText,
   DialogTitle, IconButton, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableContainer,
@@ -182,6 +182,14 @@ export default function ItemMasterPage() {
     return totals;
   }, [items, movementByItem]);
 
+  // Sort keys precomputed once per catalogue change: running itemNumberOf (regex) and
+  // localeCompare inside the comparator cost ~100k calls per keystroke at real scale.
+  const itemNoById = useMemo(() => {
+    const m = new Map<string, number | undefined>();
+    for (const item of items) m.set(item.id, itemNumberOf(item));
+    return m;
+  }, [items]);
+
   const rows = useMemo(() => {
     const q = deferredFilter.trim().toLowerCase();
     const matched: Array<{
@@ -193,15 +201,15 @@ export default function ItemMasterPage() {
       if (deferredStatusFilter === 'active' && item.isActive === false) continue;
       if (deferredStatusFilter === 'inactive' && item.isActive !== false) continue;
       if (q && !(searchTextByItem.get(item.id) ?? '').includes(q)) continue;
-      matched.push({ item, itemNo: itemNumberOf(item), totals: totalsByItem.get(item.id)! });
+      matched.push({ item, itemNo: itemNoById.get(item.id), totals: totalsByItem.get(item.id)! });
     }
     matched.sort(
       (a, b) =>
         (a.itemNo ?? Number.MAX_SAFE_INTEGER) - (b.itemNo ?? Number.MAX_SAFE_INTEGER) ||
-        a.item.nameEn.localeCompare(b.item.nameEn)
+        (a.item.nameEn < b.item.nameEn ? -1 : a.item.nameEn > b.item.nameEn ? 1 : 0)
     );
     return matched;
-  }, [items, deferredFilter, deferredStatusFilter, searchTextByItem, totalsByItem]);
+  }, [items, deferredFilter, deferredStatusFilter, searchTextByItem, totalsByItem, itemNoById]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / rowsPerPage));
   const safePage = Math.min(page, pageCount - 1);
@@ -234,10 +242,15 @@ export default function ItemMasterPage() {
     setDialog({ open: true, item: null });
   }
 
-  function openEdit(item: Item) {
+  const openEdit = useCallback((item: Item) => {
     setSaveError(null);
     setDialog({ open: true, item });
-  }
+  }, []);
+
+  const requestDelete = useCallback((item: Item) => {
+    setDeleteError(null);
+    setDeleteTarget(item);
+  }, []);
 
   // Pull the shared SQL catalogue into this terminal on demand. The boot sync runs only once per app
   // start, so a row added/imported straight into dotnet_pos.dbo.items would otherwise stay invisible
@@ -449,10 +462,109 @@ export default function ItemMasterPage() {
                 </TableCell>
               </TableRow>
             )}
-            {visibleRows.map(({ item, itemNo, totals }) => {
+            <ItemRows
+              rows={visibleRows}
+              manufacturerNamesByKey={manufacturerNamesByKey}
+              vendorNamesByNo={vendorNamesByNo}
+              onOpenEdit={openEdit}
+              onRequestDelete={requestDelete}
+            />
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TablePagination
+        component="div"
+        count={rows.length}
+        page={safePage}
+        onPageChange={(_, next) => setPage(next)}
+        rowsPerPage={rowsPerPage}
+        onRowsPerPageChange={(event) => {
+          setRowsPerPage(Number(event.target.value));
+          setPage(0);
+        }}
+        rowsPerPageOptions={[25, 50, 100, 250]}
+        labelRowsPerPage={tr('Rows per page')}
+        labelDisplayedRows={({ from, to, count }) => `${from}–${to} / ${count}`}
+      />
+
+      {importOpen && (
+        <ItemImportDialog
+          open
+          items={items}
+          onClose={() => setImportOpen(false)}
+          onImported={upsertImportedItems}
+        />
+      )}
+
+      {dialog.open && (
+        <ItemMasterFormDialog
+          // Remount per row so the form initialises from that item (no setState-in-effect reset).
+          key={dialog.item?.id ?? tr("new-item")}
+          open
+          item={dialog.item}
+          items={items}
+          itemCategories={itemCategories}
+          units={units}
+          locations={locations}
+          brands={brands}
+          vendors={vendors}
+          manufacturers={manufacturers}
+          batches={batches}
+          receivingLog={receivingLog}
+          saleLines={saleLines}
+          onSave={save}
+          onClose={() => setDialog({ open: false, item: null })}
+          error={saveError}
+          saving={savingItem}
+        />
+      )}
+
+      <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle><T>Delete item?</T></DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            {deleteError && <Alert severity="error" onClose={() => setDeleteError(null)}>{deleteError}</Alert>}
+            <DialogContentText>
+              <T>This permanently removes</T> <strong>{deleteTarget?.nameEn}</strong>{' '}
+              (#{deleteTarget ? (itemNumberOf(deleteTarget) ?? '—') : '—'}<T>) and its zero-quantity
+              batches from the local catalogue. Receiving history and issued invoices keep their own
+              snapshots and are not changed.</T>
+            </DialogContentText>
+            <DialogContentText>
+              <T>Items with stock on hand cannot be deleted - mark them discontinued instead so they
+              stop being reordered without breaking existing stock.</T>
+            </DialogContentText>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setDeleteTarget(null)}><T>Cancel</T></Button>
+          <Button color="error" variant="contained" onClick={confirmDelete}><T>Delete Item</T></Button>
+        </DialogActions>
+      </Dialog>
+      </>
+      )}
+    </Box>
+  );
+}
+
+// Memoized rows: keystroke renders (urgent pass, deferred filter not yet updated) reuse the
+// previous table instead of re-diffing 50 MUI rows per character typed at catalogue scale.
+const ItemRows = memo(function ItemRows({
+  rows, manufacturerNamesByKey, vendorNamesByNo, onOpenEdit, onRequestDelete,
+}: {
+  rows: Array<{ item: Item; itemNo: number | undefined; totals: ReturnType<typeof itemMovementTotals> }>;
+  manufacturerNamesByKey: Map<string, string>;
+  vendorNamesByNo: Map<string, string>;
+  onOpenEdit: (item: Item) => void;
+  onRequestDelete: (item: Item) => void;
+}) {
+  const tr = useT();
+  return (
+    <>
+            {rows.map(({ item, itemNo, totals }) => {
               const low = totals.onHandQty <= item.reorderLevel;
               return (
-                <TableRow key={item.id} hover sx={{ cursor: 'pointer' }} onClick={() => openEdit(item)}>
+                <TableRow key={item.id} hover sx={{ cursor: 'pointer' }} onClick={() => onOpenEdit(item)}>
                   <TableCell sx={{ minWidth: 240 }}>
                     <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                       <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.nameEn}</Typography>
@@ -541,18 +653,14 @@ export default function ItemMasterPage() {
                     <IconButton
                       size="small"
                       title={tr('Edit item')}
-                      onClick={(e) => { e.stopPropagation(); openEdit(item); }}
+                      onClick={(e) => { e.stopPropagation(); onOpenEdit(item); }}
                     >
                       <EditOutlinedIcon fontSize="small" />
                     </IconButton>
                     <IconButton
                       size="small"
                       title={tr('Delete item')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeleteError(null);
-                        setDeleteTarget(item);
-                      }}
+                      onClick={(e) => { e.stopPropagation(); onRequestDelete(item); }}
                     >
                       <DeleteOutlineIcon fontSize="small" />
                     </IconButton>
@@ -567,80 +675,6 @@ export default function ItemMasterPage() {
                 </TableRow>
               );
             })}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      <TablePagination
-        component="div"
-        count={rows.length}
-        page={safePage}
-        onPageChange={(_, next) => setPage(next)}
-        rowsPerPage={rowsPerPage}
-        onRowsPerPageChange={(event) => {
-          setRowsPerPage(Number(event.target.value));
-          setPage(0);
-        }}
-        rowsPerPageOptions={[25, 50, 100, 250]}
-        labelRowsPerPage={tr('Rows per page')}
-        labelDisplayedRows={({ from, to, count }) => `${from}–${to} / ${count}`}
-      />
-
-      {importOpen && (
-        <ItemImportDialog
-          open
-          items={items}
-          onClose={() => setImportOpen(false)}
-          onImported={upsertImportedItems}
-        />
-      )}
-
-      {dialog.open && (
-        <ItemMasterFormDialog
-          // Remount per row so the form initialises from that item (no setState-in-effect reset).
-          key={dialog.item?.id ?? tr("new-item")}
-          open
-          item={dialog.item}
-          items={items}
-          itemCategories={itemCategories}
-          units={units}
-          locations={locations}
-          brands={brands}
-          vendors={vendors}
-          manufacturers={manufacturers}
-          batches={batches}
-          receivingLog={receivingLog}
-          saleLines={saleLines}
-          onSave={save}
-          onClose={() => setDialog({ open: false, item: null })}
-          error={saveError}
-          saving={savingItem}
-        />
-      )}
-
-      <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
-        <DialogTitle><T>Delete item?</T></DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
-            {deleteError && <Alert severity="error" onClose={() => setDeleteError(null)}>{deleteError}</Alert>}
-            <DialogContentText>
-              <T>This permanently removes</T> <strong>{deleteTarget?.nameEn}</strong>{' '}
-              (#{deleteTarget ? (itemNumberOf(deleteTarget) ?? '—') : '—'}<T>) and its zero-quantity
-              batches from the local catalogue. Receiving history and issued invoices keep their own
-              snapshots and are not changed.</T>
-            </DialogContentText>
-            <DialogContentText>
-              <T>Items with stock on hand cannot be deleted - mark them discontinued instead so they
-              stop being reordered without breaking existing stock.</T>
-            </DialogContentText>
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setDeleteTarget(null)}><T>Cancel</T></Button>
-          <Button color="error" variant="contained" onClick={confirmDelete}><T>Delete Item</T></Button>
-        </DialogActions>
-      </Dialog>
-      </>
-      )}
-    </Box>
+    </>
   );
-}
+});

@@ -20,10 +20,13 @@ export default function InventoryPage() {
   const [filter, setFilter] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Index items by id once: batches.map + items.find per keystroke was O(batches x items),
+  // which freezes this page at real catalogue size. Lookup is O(1) per batch now.
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return batches
-      .map((b) => ({ batch: b, item: items.find((i) => i.id === b.itemId)! }))
+      .map((b) => ({ batch: b, item: itemById.get(b.itemId)! }))
       .filter((r) => r.item && (!q || r.item.nameEn.toLowerCase().includes(q) || r.item.nameAr.includes(q) || itemCodes(r.item).some((code) => code.toLowerCase().includes(q)) || (r.item.itemCode ?? '').toLowerCase().includes(q) || (r.item.itemNo !== undefined && String(r.item.itemNo).includes(q))))
       .sort((a, b) => {
         if (a.batch.expiryDate === null && b.batch.expiryDate === null) return 0;
@@ -31,7 +34,7 @@ export default function InventoryPage() {
         if (b.batch.expiryDate === null) return -1;
         return a.batch.expiryDate.localeCompare(b.batch.expiryDate);
       });
-  }, [batches, items, filter]);
+  }, [batches, itemById, filter]);
 
   const nearExpiryCount = rows.filter((r) => isNearExpiry(r.batch.expiryDate) && r.batch.qtyOnHand > 0).length;
 

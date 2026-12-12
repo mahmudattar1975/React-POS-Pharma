@@ -151,28 +151,31 @@ export default function POSPage() {
     });
     return parts.join(' · ');
   };
+  // One precomputed search string per item (names, codes, item code/no, material names):
+  // per-keystroke filtering is then a single includes() per item instead of rebuilding
+  // code arrays and resolving material names for all 30k+ items on every key.
+  const searchHaystackById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const i of items) {
+      const materialText = (i.scientificMaterials ?? []).map((link) => {
+        const known = knownMaterialById.get(link.materialId);
+        return `${link.nameEn ?? known?.nameEn ?? ''} ${link.nameAr ?? known?.nameAr ?? ''} ${link.materialCode ?? known?.materialCode ?? ''}`;
+      }).join(' ');
+      m.set(i.id, [
+        i.nameEn.toLowerCase(), i.nameAr,
+        ...itemCodes(i).map((code) => code.toLowerCase()),
+        (i.itemCode ?? '').toLowerCase(),
+        i.itemNo !== undefined ? String(i.itemNo) : '',
+        materialText.toLowerCase(),
+      ].join(' '));
+    }
+    return m;
+  }, [items, knownMaterialById]);
   const suggestions = useMemo(() => {
     const q = scanValue.trim().toLowerCase();
     if (!q) return [];
-    const matchesMaterial = (i: Item) =>
-      (i.scientificMaterials ?? []).some((link) => {
-        const known = knownMaterialById.get(link.materialId);
-        return (link.nameEn ?? known?.nameEn ?? '').toLowerCase().includes(q)
-          || (link.nameAr ?? known?.nameAr ?? '').includes(q)
-          || (link.materialCode ?? known?.materialCode ?? '').toLowerCase().includes(q);
-      });
-    return items
-      .filter(
-        (i) =>
-          i.nameEn.toLowerCase().includes(q) ||
-          i.nameAr.includes(q) ||
-          itemCodes(i).some((code) => code.toLowerCase().includes(q)) ||
-          (i.itemCode ?? '').toLowerCase().includes(q) ||
-          (i.itemNo !== undefined && String(i.itemNo).includes(q)) ||
-          matchesMaterial(i)
-      )
-      .slice(0, 8);
-  }, [items, scanValue, knownMaterialById]);
+    return items.filter((i) => (searchHaystackById.get(i.id) ?? '').includes(q)).slice(0, 8);
+  }, [items, scanValue, searchHaystackById]);
   const dropdownOpen = isSearchFocused && suggestions.length > 0;
 
   const [picker, setPicker] = useState<{ open: boolean; item: Item | null; batches: Batch[]; expiredBatches: Batch[] }>({
