@@ -14,6 +14,8 @@ import { resolveImportUnits } from '../items/units.js';
 import { formatItemCode, nextItemCodes } from '../items/codes.js';
 import { browserItemId, itemIdToDecimal, itemIdToNumber, nextItemId } from '../items/ids.js';
 import { currentActor } from '../auditContext.js';
+import { tenantOf } from '../tenant.js';
+import { recordMasterDataChanges } from '../sync/changelog.js';
 
 // Excel → item master. The browser owns file parsing and the review screen, but this endpoint is the
 // only writer: it validates again, then upserts by barcode into dbo.items, the single POS catalogue.
@@ -1170,6 +1172,32 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
 
     // Link-only changes never touch dbo.items, so the version trigger does not fire for them.
     if (inputs.some((item) => item.scientificMaterials !== undefined)) await bumpCatalogueVersion();
+
+    // POS Sync Phase 5: append master-data changes for branch pull-appliers. Best-effort by
+    // design — the full catalogue sync above remains the safety net if this log write is lost.
+    try {
+      const changedRows = prepared.length
+        ? await prisma.item.findMany({
+            where: { id: { in: prepared.map((row) => itemIdToDecimal(row.id)) } },
+            select: catalogueSelect,
+          })
+        : [];
+      const changedAliases = changedRows.length
+        ? await aliasesForItemIds(changedRows.map((row) => itemIdToNumber(row.id)))
+        : new Map<number, string[]>();
+      await recordMasterDataChanges(prisma, {
+        companyId: tenantOf(req).companyId,
+        changedBy: currentActor().username,
+        changes: changedRows.map((row) => ({
+          entityType: 'Item',
+          entityId: browserItemId(row),
+          operation: 'upsert' as const,
+          payload: toSharedCatalogItem(row, changedAliases.get(itemIdToNumber(row.id)) ?? []),
+        })),
+      });
+    } catch (err) {
+      console.error('[sync] master-data changelog write failed:', err instanceof Error ? err.message : String(err));
+    }
 
     res.json({
       created: appCreated,

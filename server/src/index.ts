@@ -43,7 +43,7 @@ import {
   handleGetLoginHeroMeta,
   handlePutLoginHero,
 } from './routes/loginHero.js';
-import { syncRouter } from './routes/sync.js';
+import { syncRouter, syncStatusRouter } from './routes/sync.js';
 
 async function main(): Promise<void> {
   // SEC-09: never accept traffic in production without a valid envelope key, even if no state file
@@ -117,6 +117,9 @@ async function main(): Promise<void> {
   app.use('/api/stock', stockRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/replenishment', replenishmentRouter);
+  // POS Sync Phase 5: user-facing status + HQ branch monitoring. Mounted after the JWT tenant
+  // gate; the machine router above does not match these paths and falls through to here.
+  app.use('/api/sync', syncStatusRouter);
   app.use('/api/stock-transfers', stockTransfersRouter);
   app.use('/api/delivery', deliveryRouter);
   app.use('/api/items', itemsRouter);

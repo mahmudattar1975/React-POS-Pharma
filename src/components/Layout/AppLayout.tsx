@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Avatar, Chip, Button, IconButton, Tooltip, useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
+import SyncStatusIndicator from '../Sync/SyncStatusIndicator';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
@@ -198,6 +199,7 @@ export default function AppLayout() {
               sx={{ mb: 1, width: '100%' }}
             />
           )}
+          <SyncStatusIndicator />
           <Box sx={{ display: 'flex', gap: 0.5 }}>
             {shift && (
               <Button size="small" variant="outlined" fullWidth onClick={() => setCloseDrawerOpen(true)}>

@@ -11,6 +11,8 @@ import { prisma } from '../db/prisma.js';
 import { RequestError, badRequest } from '../validation/common.js';
 import { resolveItemId, itemIdToDecimal } from '../items/ids.js';
 import { hashPayload } from '../sync/outbox.js';
+import { requireAdmin } from '../auth/middleware.js';
+import { tenantOf } from '../tenant.js';
 
 export const syncRouter = Router();
 
@@ -319,7 +321,7 @@ syncRouter.post('/push', requireSyncClient, async (req: Request, res: Response) 
         }
       }
     });
-  } catch (err) {
+  } catch {
     res.status(502).json({ error: 'central sync transaction failed' });
     return;
   }
@@ -353,5 +355,129 @@ syncRouter.get('/pull', requireSyncClient, async (req: Request, res: Response) =
     });
   } catch {
     res.status(502).json({ error: 'central pull failed' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// User-facing status (mounted AFTER the JWT tenant gate — see index.ts). The machine router
+// above never sees these paths; this router never accepts machine credentials.
+// ---------------------------------------------------------------------------
+
+export interface SyncStatus {
+  enabled: boolean;
+  centralConfigured: boolean;
+  branchId: string;
+  pending: number;
+  failed: number;
+  dead: number;
+  acked: number;
+  lastSyncAt: string | null;
+  lastResult: string | null;
+  lastError: string | null;
+}
+
+interface SyncStatusDb {
+  syncOutbox: { groupBy(args: unknown): Promise<Array<{ status: string; _count: { _all: number } }>> };
+  syncLog: { findFirst(args: unknown): Promise<{ createdAt: Date; result: string | null } | null> };
+  syncError: { findFirst(args: unknown): Promise<{ error: string } | null> };
+}
+
+export async function buildSyncStatus(
+  db: SyncStatusDb,
+  args: { branchId: string; enabled: boolean; centralConfigured: boolean },
+): Promise<SyncStatus> {
+  const groups = await db.syncOutbox.groupBy({
+    by: ['status'],
+    where: { branchId: args.branchId },
+    _count: { _all: true },
+  });
+  const byStatus = new Map(groups.map((g) => [g.status, g._count._all]));
+  const [lastLog, lastError] = await Promise.all([
+    db.syncLog.findFirst({
+      where: { branchId: args.branchId },
+      orderBy: { id: 'desc' },
+      select: { createdAt: true, result: true },
+    }),
+    db.syncError.findFirst({
+      where: { branchId: args.branchId, resolvedAt: null },
+      orderBy: { id: 'desc' },
+      select: { error: true },
+    }),
+  ]);
+  return {
+    enabled: args.enabled,
+    centralConfigured: args.centralConfigured,
+    branchId: args.branchId,
+    pending: byStatus.get('pending') ?? 0,
+    failed: byStatus.get('failed') ?? 0,
+    dead: byStatus.get('dead') ?? 0,
+    acked: byStatus.get('acked') ?? 0,
+    lastSyncAt: lastLog ? lastLog.createdAt.toISOString() : null,
+    lastResult: lastLog?.result ?? null,
+    lastError: lastError?.error?.slice(0, 300) ?? null,
+  };
+}
+
+export interface SyncBranchRow {
+  branchId: string;
+  code: string;
+  nameEn: string;
+  nameAr: string;
+  messagesReceived: number;
+  lastAckAt: string | null;
+}
+
+interface SyncBranchesDb {
+  branch: { findMany(args: unknown): Promise<Array<{ id: string; code: string; nameEn: string; nameAr: string }>> };
+  syncInbox: { groupBy(args: unknown): Promise<Array<{ branchId: string; _count: { _all: number } }>> };
+  syncReceipt: { groupBy(args: unknown): Promise<Array<{ branchId: string; _max: { ackAt: Date | null } }>> };
+}
+
+export async function buildSyncBranches(db: SyncBranchesDb, companyId: string): Promise<SyncBranchRow[]> {
+  const [branches, inboxCounts, lastAcks] = await Promise.all([
+    db.branch.findMany({
+      where: { companyId, isActive: true },
+      select: { id: true, code: true, nameEn: true, nameAr: true },
+      orderBy: { code: 'asc' },
+    }),
+    db.syncInbox.groupBy({ by: ['branchId'], where: { companyId }, _count: { _all: true } }),
+    db.syncReceipt.groupBy({ by: ['branchId'], _max: { ackAt: true } }),
+  ]);
+  const countByBranch = new Map(inboxCounts.map((g) => [g.branchId, g._count._all]));
+  const ackByBranch = new Map(lastAcks.map((g) => [g.branchId, g._max.ackAt]));
+  return branches.map((b) => ({
+    branchId: b.id,
+    code: b.code,
+    nameEn: b.nameEn,
+    nameAr: b.nameAr,
+    messagesReceived: countByBranch.get(b.id) ?? 0,
+    lastAckAt: ackByBranch.get(b.id)?.toISOString() ?? null,
+  }));
+}
+
+export const syncStatusRouter = Router();
+
+syncStatusRouter.get('/status', async (req, res) => {
+  try {
+    const tenant = tenantOf(req);
+    const status = await buildSyncStatus(prisma as never, {
+      branchId: tenant.branchId,
+      enabled: process.env.SYNC_ENABLED === 'true',
+      centralConfigured: Boolean(
+        process.env.SYNC_CENTRAL_URL && process.env.SYNC_CLIENT_ID && process.env.SYNC_CLIENT_SECRET,
+      ),
+    });
+    res.json(status);
+  } catch {
+    res.status(502).json({ error: 'sync status unavailable' });
+  }
+});
+
+syncStatusRouter.get('/branches', requireAdmin, async (req, res) => {
+  try {
+    const tenant = tenantOf(req);
+    res.json({ branches: await buildSyncBranches(prisma as never, tenant.companyId) });
+  } catch {
+    res.status(502).json({ error: 'branch sync monitoring unavailable' });
   }
 });

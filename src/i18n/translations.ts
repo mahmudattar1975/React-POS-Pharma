@@ -2685,4 +2685,15 @@ export const arTranslations: Record<string, string> = {
   "History": "السجل",
   "Backspace": "مسح",
   "Clear history": "مسح السجل",
+  // POS Sync Phase 5.
+  "Sync": "المزامنة",
+  "Sync offline": "المزامنة غير متصلة",
+  "Sync up to date": "المزامنة محدثة",
+  "pending": "معلّقة",
+  "Last sync": "آخر مزامنة",
+  "Local server unreachable — sales continue offline; sync will resume automatically.": "تعذر الوصول إلى الخادم المحلي — تستمر المبيعات دون اتصال وستُستأنف المزامنة تلقائياً.",
+  "Branch Sync Monitoring": "مراقبة مزامنة الفروع",
+  "Messages received": "رسائل مستلمة",
+  "Last acknowledgement": "آخر إقرار",
+  "No branch sync data yet.": "لا توجد بيانات مزامنة فروع بعد.",
 };

@@ -9,6 +9,7 @@
 // behaves exactly as it did before Phase 3.
 import type { PrismaClient } from '@prisma/client';
 import { terminalBranch } from '../branch.js';
+import { ensureItemId, itemIdToDecimal, resolveItemId } from '../items/ids.js';
 
 export const MAX_SYNC_ATTEMPTS = 10;
 const DEFAULT_BATCH_SIZE = 200;
@@ -36,6 +37,22 @@ export interface PushResponse {
 
 export interface SyncTransport {
   push(messages: PushMessage[]): Promise<PushResponse>;
+  /** Master-data delta pull (Phase 5). Optional so push-only fakes/transports keep working. */
+  pull?(cursor: number, limit: number): Promise<PullResponse>;
+}
+
+export interface PullChange {
+  seq: number;
+  entityType: string;
+  entityId: string;
+  operation: string;
+  payloadJson: string;
+  changedAt: string;
+}
+
+export interface PullResponse {
+  changes: PullChange[];
+  cursor: number;
 }
 
 export interface SyncTickSummary {
@@ -43,6 +60,7 @@ export interface SyncTickSummary {
   acked: number;
   failed: number;
   dead: number;
+  pulled: number;
 }
 
 interface OutboxRow {
@@ -102,6 +120,123 @@ async function markFailed(
   return 'failed';
 }
 
+interface PullDb {
+  syncPullCursor: {
+    findFirst(args: unknown): Promise<{ cursorSeq: bigint | number } | null>;
+    upsert(args: unknown): Promise<unknown>;
+  };
+  item: {
+    findFirst(args: unknown): Promise<{ id: unknown } | null>;
+    update(args: unknown): Promise<unknown>;
+    create(args: unknown): Promise<{ id: unknown }>;
+    findMany(args: unknown): Promise<Array<{ itemCode: string | null }>>;
+    aggregate(args: unknown): Promise<{ _max: { id: unknown } }>;
+  };
+  $executeRaw(template: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+  $transaction<T>(fn: (tx: PullDb) => Promise<T>): Promise<T>;
+}
+
+function itemPayloadData(payload: Record<string, unknown>) {
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return {
+    barcode: String(payload.barcode ?? ''),
+    itemNo: payload.itemNo === null || payload.itemNo === undefined ? null : itemIdToDecimal(Number(payload.itemNo)),
+    itemCode: (payload.itemCode as string | null) ?? null,
+    gtin: (payload.gtin as string | null) ?? null,
+    nameAr: String(payload.nameAr ?? ''),
+    nameEn: String(payload.nameEn ?? ''),
+    unit: String(payload.unit ?? ''),
+    unitId: num(payload.unitId),
+    category: String(payload.category ?? ''),
+    categoryId: num(payload.categoryId),
+    brandId: num(payload.brandId),
+    basePrice: Number(payload.basePrice ?? 0),
+    costPrice: payload.costPrice === null || payload.costPrice === undefined ? null : Number(payload.costPrice),
+    vatRate: Number(payload.vatRate ?? 0),
+    controlledStatus: (payload.controlledStatus as string | null) ?? null,
+    requiresBatchTracking: Boolean(payload.requiresBatchTracking),
+    // Producer payload mirrors toSharedCatalogItem: hasExpiry carries requiresExpiryDate's value.
+    requiresExpiryDate: payload.hasExpiry === undefined ? true : Boolean(payload.hasExpiry),
+    requiresSerialNumber: Boolean(payload.requiresSerialNumber),
+    requiresPrescription: Boolean(payload.requiresPrescription),
+    isControlledDrug: Boolean(payload.isControlledDrug),
+    isNarcotic: Boolean(payload.isNarcotic),
+    isTaxable: payload.isTaxable === undefined ? true : Boolean(payload.isTaxable),
+    isTemperatureSensitive: Boolean(payload.isTemperatureSensitive),
+    reorderLevel: Number(payload.reorderLevel ?? 0),
+    sfdaRegistrationNo: (payload.registrationNo as string | null) ?? null,
+    vendorNo: (payload.vendorNo as string | null) ?? null,
+    manufacturerNo: (payload.manufacturerNo as string | null) ?? null,
+  };
+}
+
+async function applyItemChange(tx: PullDb, change: PullChange): Promise<void> {
+  const payload = JSON.parse(change.payloadJson) as Record<string, unknown>;
+  const browserId = String(payload.id ?? change.entityId);
+  const existingId = await resolveItemId(tx as never, browserId);
+  const numericId =
+    existingId ??
+    (payload.barcode ? await resolveItemId(tx as never, String(payload.barcode)) : undefined);
+
+  if (change.operation === 'delete') {
+    if (numericId !== undefined) {
+      await tx.item.update({ where: { id: itemIdToDecimal(numericId) }, data: { isActive: false } });
+    }
+    return;
+  }
+
+  const data = itemPayloadData(payload);
+  let itemRowId: number;
+  if (numericId !== undefined) {
+    await tx.item.update({ where: { id: itemIdToDecimal(numericId) }, data });
+    itemRowId = numericId;
+  } else {
+    itemRowId = await ensureItemId(tx as never, browserId, () => ({
+      ...data,
+      // ensureItemId's factory supplies the row number + legacy id itself; keep the payload's.
+      legacyId: browserId,
+    }));
+    await tx.item.update({ where: { id: itemIdToDecimal(itemRowId) }, data });
+  }
+
+  // Alias barcodes ride along in the payload (barcodes[] minus the primary code).
+  const aliases = (Array.isArray(payload.barcodes) ? payload.barcodes : [])
+    .map((b) => String(b).trim())
+    .filter((b) => b && b !== data.barcode);
+  await tx.$executeRaw`DELETE FROM [dbo].[ItemBarcodes] WHERE [ItemId] = ${itemIdToDecimal(itemRowId)}`;
+  for (const code of [...new Set(aliases)]) {
+    await tx.$executeRaw`INSERT INTO [dbo].[ItemBarcodes] ([ItemId], [Barcode], [CreatedBy]) VALUES (${itemIdToDecimal(itemRowId)}, ${code}, ${'system'})`;
+  }
+}
+
+/**
+ * Pull one master-data batch and apply it atomically with the cursor advance. Unknown entity
+ * types are skipped (cursor still advances — they are for future consumers, not this build).
+ * Returns the number of changes consumed.
+ */
+async function pullAndApply(db: SyncWorkerDb & PullDb, branchId: string, transport: SyncTransport): Promise<number> {
+  if (!transport.pull) return 0;
+  const cursorRow = await db.syncPullCursor.findFirst({
+    where: { branchId, consumer: 'MasterData' },
+    select: { cursorSeq: true },
+  });
+  const cursor = Number(cursorRow?.cursorSeq ?? 0);
+  const pulled = await transport.pull(cursor, 200);
+  if (!pulled.changes.length) return 0;
+
+  await db.$transaction(async (tx) => {
+    for (const change of pulled.changes) {
+      if (change.entityType === 'Item') await applyItemChange(tx, change);
+    }
+    await tx.syncPullCursor.upsert({
+      where: { branchId_consumer: { branchId, consumer: 'MasterData' } },
+      create: { branchId, consumer: 'MasterData', cursorSeq: BigInt(pulled.cursor) },
+      update: { cursorSeq: BigInt(pulled.cursor) },
+    });
+  });
+  return pulled.changes.length;
+}
+
 /**
  * One claim → push → settle cycle for a single branch. Transport is injected so the same code
  * path runs against the real central HTTP endpoint in production and fakes in tests.
@@ -118,7 +253,7 @@ export async function runSyncTick(
 ): Promise<SyncTickSummary> {
   const now = opts.now ?? new Date();
   const maxAttempts = opts.maxAttempts ?? MAX_SYNC_ATTEMPTS;
-  const summary: SyncTickSummary = { claimed: 0, acked: 0, failed: 0, dead: 0 };
+  const summary: SyncTickSummary = { claimed: 0, acked: 0, failed: 0, dead: 0, pulled: 0 };
 
   const rows = await db.syncOutbox.findMany({
     where: {
@@ -130,68 +265,83 @@ export async function runSyncTick(
     take: opts.batchSize ?? DEFAULT_BATCH_SIZE,
   });
   summary.claimed = rows.length;
-  if (rows.length === 0) return summary;
 
   let response: PushResponse | null = null;
   let transportError: string | null = null;
-  try {
-    response = await opts.transport.push(
-      rows.map((r) => ({
-        messageId: r.messageId,
-        sequenceNo: r.sequenceNo,
-        entityType: r.entityType,
-        entityId: r.entityId,
-        payloadJson: r.payloadJson,
-        payloadHash: r.payloadHash,
-      })),
-    );
-  } catch (err) {
-    transportError = err instanceof Error ? err.message : String(err);
-  }
-
-  if (transportError !== null || response === null) {
-    for (const row of rows) {
-      const outcome = await markFailed(db, row, opts.branchId, transportError ?? 'transport failed', now, maxAttempts);
-      if (outcome === 'dead') summary.dead++;
-      else summary.failed++;
+  if (rows.length > 0) {
+    try {
+      response = await opts.transport.push(
+        rows.map((r) => ({
+          messageId: r.messageId,
+          sequenceNo: r.sequenceNo,
+          entityType: r.entityType,
+          entityId: r.entityId,
+          payloadJson: r.payloadJson,
+          payloadHash: r.payloadHash,
+        })),
+      );
+    } catch (err) {
+      transportError = err instanceof Error ? err.message : String(err);
     }
-  } else {
-    const ackedIds = new Set(response.acks.map((a) => a.messageId));
-    const rejectedById = new Map(response.rejected.map((r) => [r.messageId, r.error]));
-    for (const row of rows) {
-      if (ackedIds.has(row.messageId)) {
-        await db.syncOutbox.update({
-          where: { messageId: row.messageId },
-          data: { status: 'acked', lastError: null },
-        });
-        summary.acked++;
-      } else {
-        const outcome = await markFailed(
-          db,
-          row,
-          opts.branchId,
-          rejectedById.get(row.messageId) ?? 'central did not acknowledge this message',
-          now,
-          maxAttempts,
-        );
+
+    if (transportError !== null || response === null) {
+      for (const row of rows) {
+        const outcome = await markFailed(db, row, opts.branchId, transportError ?? 'transport failed', now, maxAttempts);
         if (outcome === 'dead') summary.dead++;
         else summary.failed++;
+      }
+    } else {
+      const ackedIds = new Set(response.acks.map((a) => a.messageId));
+      const rejectedById = new Map(response.rejected.map((r) => [r.messageId, r.error]));
+      for (const row of rows) {
+        if (ackedIds.has(row.messageId)) {
+          await db.syncOutbox.update({
+            where: { messageId: row.messageId },
+            data: { status: 'acked', lastError: null },
+          });
+          summary.acked++;
+        } else {
+          const outcome = await markFailed(
+            db,
+            row,
+            opts.branchId,
+            rejectedById.get(row.messageId) ?? 'central did not acknowledge this message',
+            now,
+            maxAttempts,
+          );
+          if (outcome === 'dead') summary.dead++;
+          else summary.failed++;
+        }
       }
     }
   }
 
+  // Pull step (Phase 5): apply master-data deltas, then advance the cursor — all in one local
+  // transaction per batch, so a crash mid-batch replays the same range idempotently next tick.
+  let pullError: string | null = null;
+  if (opts.transport.pull) {
+    try {
+      summary.pulled = await pullAndApply(db as never, opts.branchId, opts.transport);
+    } catch (err) {
+      pullError = err instanceof Error ? err.message : String(err);
+      console.error('[sync] pull failed:', pullError);
+    }
+  }
+
   // Audit trail: one log row per worked tick; logging failures must never break settling above.
-  try {
-    await db.syncLog.create({
-      data: {
-        branchId: opts.branchId,
-        direction: 'push',
-        messageCount: summary.claimed,
-        result: `acked=${summary.acked} failed=${summary.failed} dead=${summary.dead}${transportError ? ` transport=${transportError.slice(0, 200)}` : ''}`.slice(0, 500),
-      },
-    });
-  } catch {
-    // best-effort audit only
+  if (summary.claimed > 0 || summary.pulled > 0) {
+    try {
+      await db.syncLog.create({
+        data: {
+          branchId: opts.branchId,
+          direction: 'push',
+          messageCount: summary.claimed,
+          result: `acked=${summary.acked} failed=${summary.failed} dead=${summary.dead} pulled=${summary.pulled}${transportError ? ` transport=${transportError.slice(0, 160)}` : ''}${pullError ? ` pull=${pullError.slice(0, 160)}` : ''}`.slice(0, 500),
+        },
+      });
+    } catch {
+      // best-effort audit only
+    }
   }
   return summary;
 }
@@ -229,6 +379,33 @@ export function createHttpSyncTransport(args: {
       return {
         acks: Array.isArray(body.acks) ? body.acks : [],
         rejected: Array.isArray(body.rejected) ? body.rejected : [],
+      };
+    },
+
+    async pull(cursor, limit) {
+      const res = await doFetch(
+        `${args.centralUrl.replace(/\/$/, '')}/api/sync/pull?cursor=${cursor}&limit=${limit}`,
+        {
+          headers: {
+            'X-Sync-Client-Id': args.clientId,
+            'X-Sync-Secret': args.clientSecret,
+          },
+        },
+      );
+      const text = await res.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { raw: text };
+      }
+      if (!res.ok) {
+        throw new Error(`central pull failed (${res.status}): ${JSON.stringify(parsed).slice(0, 300)}`);
+      }
+      const body = parsed as Partial<PullResponse>;
+      return {
+        changes: Array.isArray(body.changes) ? body.changes : [],
+        cursor: typeof body.cursor === 'number' ? body.cursor : cursor,
       };
     },
   };

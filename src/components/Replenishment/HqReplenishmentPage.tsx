@@ -26,6 +26,7 @@ import type {
 import { useAuthStore } from '../../store/authStore';
 import { masterTabsSx, masterTabSx } from '../common/tabStyles';
 import { formatMoney, formatQty } from '../../utils/format';
+import { getSyncBranches, type SyncBranchRow } from '../../api/syncApi';
 
 const STATUS_COLOR: Record<string, 'warning' | 'success' | 'error' | 'info' | 'default'> = {
   submitted: 'warning',
@@ -1615,6 +1616,58 @@ function PoliciesTab({
 
 // ------------------------------------------------------------------ Reports
 
+function SyncBranchesSection({ branchLabel }: { branchLabel: (id: string) => string }) {
+  const tr = useT();
+  const [rows, setRows] = useState<SyncBranchRow[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getSyncBranches()
+      .then((res) => { if (!cancelled) setRows(res.branches); })
+      .catch(() => { if (!cancelled) setRows([]); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (rows === null) return null;
+
+  return (
+    <Box>
+      <Typography variant="h6" gutterBottom>
+        <T>Branch Sync Monitoring</T>
+      </Typography>
+      <TableContainer component={Paper} variant="outlined">
+        <Table size="small" aria-label={tr('Branch Sync Monitoring')}>
+          <TableHead>
+            <TableRow>
+              <TableCell><T>Branch</T></TableCell>
+              <TableCell align="right"><T>Messages received</T></TableCell>
+              <TableCell><T>Last acknowledgement</T></TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={row.branchId}>
+                <TableCell>{branchLabel(row.branchId)}</TableCell>
+                <TableCell align="right">{formatQty(row.messagesReceived)}</TableCell>
+                <TableCell>{row.lastAckAt ? new Date(row.lastAckAt).toLocaleString() : '—'}</TableCell>
+              </TableRow>
+            ))}
+            {rows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={3} align="center" sx={{ py: 3 }}>
+                  <Typography color="text.secondary">
+                    <T>No branch sync data yet.</T>
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
+  );
+}
+
 function ReportsTab({
   branchLabel,
   onError,
@@ -1682,6 +1735,8 @@ function ReportsTab({
           <T>Refresh</T>
         </Button>
       </Stack>
+
+      <SyncBranchesSection branchLabel={branchLabel} />
 
       <Box>
         <Typography variant="h6" gutterBottom>

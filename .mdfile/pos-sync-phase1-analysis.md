@@ -310,3 +310,17 @@ Owner approved proceeding with the recommended defaults: same Express codebase l
 - **Loopback note:** in the single-database dev topology the central apply correctly acks `duplicate` (the sale already exists locally); in the target split deployment the same code inserts the consolidated copy. Both paths are unit-tested.
 
 **Verified live:** provisioned a branch machine client → sale created → worker pushed to the real `/api/sync/push` on the same server → outbox `acked`, inbox + receipt (`duplicate`) written; pull with machine auth `200`, wrong secret `401`. Test client/rows cleaned afterwards. Unit: 5 central tests (apply, duplicate-by-message, hash/unknown-item rejects, 401, pull cursor).
+
+---
+
+## 12. Phase 5 Implementation Record (React/UI Integration)
+
+**Status:** Implemented and live-verified 2026-12-13.
+
+**Built:**
+- **Changelog producer (HQ):** `server/src/sync/changelog.ts` (`recordMasterDataChanges`, one `createMany` batch) wired into the item-import success path (`server/src/routes/items.ts`) — every imported/updated item appends an `Item/upsert` row with the shared-catalogue payload (incl. alias barcodes) and the importing user. Best-effort by design: a lost log write never fails the import; the full-catalogue sync remains the safety net.
+- **Pull applier (branch):** `pullAndApply` inside `runSyncTick` (`server/src/sync/worker.ts`) runs after the push step even with zero outbox rows. Each batch applies in ONE local transaction atomically with the `SyncPullCursor` advance (crash mid-batch replays the same range idempotently): Item upserts resolve by legacyId/barcode, create via `ensureItemId` when unknown, `delete` soft-deactivates (`isActive=false`), alias barcodes replace the `ItemBarcodes` set; unknown entity types are skipped while the cursor still advances. `HttpTransport.pull` implemented against `GET /api/sync/pull`.
+- **Status API (user JWT, after tenant gate):** `GET /api/sync/status` (outbox counts by state, last `SyncLog`, last unresolved `SyncErrors` entry) and admin-only `GET /api/sync/branches` (HQ monitoring: per-branch inbox counts + last receipt time). Mounted via `syncStatusRouter` after `requireTenant`; the machine router falls through unmatched paths.
+- **UI:** `SyncStatusIndicator` chip in the sidebar footer (`AppLayout`) polling every 30s — hidden when sync is disabled on the deployment, flips to "Sync offline" when the local server is unreachable (sales never blocked), warns on dead/error state, tooltip shows last sync time + last error. HQ "Branch Sync Monitoring" table at the top of the Reports tab in `HqReplenishmentPage`. Arabic translations added.
+
+**Verified live (loopback):** seeded one `MasterDataChangeLog` Item row → worker pulled it (`pulled=1` in `SyncLog`), cursor advanced to seq 1, item created locally with its alias barcode; `GET /api/sync/status` and `/branches` returned 200 with the branch JWT, and `/status` without auth returned 401. Test rows/client cleaned afterwards; server restarted with sync disabled (default inert). Unit: 7 new Phase 5 tests (pull upsert+alias+cursor, unknown-entity skip, failure replay, delete-deactivate, changelog writer, status/branches builders) — 18 sync tests total, all green; `build:all` passes.
