@@ -7,6 +7,7 @@ import { RequestError, badRequest, conflict } from '../validation/common.js';
 import { validateReturnInput, validateSaleInput } from '../validation/sales.js';
 import { ensureItemId } from '../items/ids.js';
 import { buildReturnSyncPayload, buildSaleSyncPayload, enqueueSyncMessage } from '../sync/outbox.js';
+import { recordInventoryMovement } from '../inventory/ledger.js';
 
 // Persists what src/store/salesStore.ts already holds in the browser's local storage - this is a
 // best-effort backup/sync target, not the primary record. The frontend always saves locally first
@@ -97,6 +98,20 @@ salesRouter.post('/', async (req, res) => {
         if (updated.count !== 1) {
           throw conflict(`Insufficient stock on batch ${line.batchNo} for item ${line.itemId}.`);
         }
+        // POS Sync Phase 6: ledger movement in the same transaction as the decrement.
+        const after = await tx.batch.findFirst({ where: { id: batch.id }, select: { qtyOnHand: true } });
+        await recordInventoryMovement(tx, {
+          companyId: tenant.companyId,
+          branchId: tenant.branchId,
+          itemRowId: numericItemIds.get(line.itemId)!,
+          batchId: batch.id,
+          batchNo: line.batchNo,
+          movementType: 'sale',
+          qty: -line.qty,
+          balanceAfter: after?.qtyOnHand ?? null,
+          referenceType: 'Sale',
+          referenceId: input.id,
+        });
       }
 
       await tx.sale.create({
@@ -264,7 +279,24 @@ salesRouter.post('/returns', async (req, res) => {
           select: { id: true },
         });
         if (!batch) continue;
-        await tx.batch.update({ where: { id: batch.id }, data: { qtyOnHand: { increment: line.qty } } });
+        const updated = await tx.batch.update({
+          where: { id: batch.id },
+          data: { qtyOnHand: { increment: line.qty } },
+          select: { qtyOnHand: true },
+        });
+        // POS Sync Phase 6: ledger movement in the same transaction as the restock.
+        await recordInventoryMovement(tx, {
+          companyId: tenant.companyId,
+          branchId: tenant.branchId,
+          itemRowId: Number(source.itemId),
+          batchId: batch.id,
+          batchNo: source.batchNo,
+          movementType: 'return',
+          qty: line.qty,
+          balanceAfter: updated.qtyOnHand,
+          referenceType: 'Return',
+          referenceId: input.id,
+        });
       }
 
       const updatedLineIds = [...returnQtyByLine.keys()];

@@ -1426,6 +1426,36 @@ model SyncPullCursor {
   @@map("SyncPullCursor")
 }
 
+// POS Sync Phase 6: append-only inventory movement ledger. Local sale/return movements carry the
+// post-move batch balance (balanceAfter); central mirror movements from branch sync carry null
+// because HQ does not hold the branch's physical stock. Reconciliation compares the latest ledger
+// balance per batch against batches.qtyOnHand.
+model InventoryMovement {
+  seq             Int      @id @default(autoincrement())
+  companyId       String   @db.NVarChar(100)
+  branchId        String   @db.NVarChar(100)
+  itemId          Decimal  @db.Decimal(8, 0)
+  batchId         String?  @db.NVarChar(100)
+  batchNo         String   @db.NVarChar(50)
+  movementType    String   @db.NVarChar(30)
+  qty             Int
+  balanceAfter    Int?
+  referenceType   String   @db.NVarChar(30)
+  referenceId     String   @db.NVarChar(100)
+  sourceMessageId String?  @db.NVarChar(100)
+  occurredAt      DateTime @default(now())
+
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
+
+  @@index([companyId, branchId, itemId, batchNo], map: "IX_InvMov_Batch")
+  @@index([branchId, referenceType, referenceId], map: "IX_InvMov_Reference")
+  @@index([companyId, branchId, occurredAt], map: "IX_InvMov_BranchTime")
+  @@map("InventoryMovements")
+}
+
 model SyncLog {
   id           BigInt   @id @default(autoincrement())
   branchId     String   @db.NVarChar(100)

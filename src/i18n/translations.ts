@@ -2696,4 +2696,11 @@ export const arTranslations: Record<string, string> = {
   "Messages received": "رسائل مستلمة",
   "Last acknowledgement": "آخر إقرار",
   "No branch sync data yet.": "لا توجد بيانات مزامنة فروع بعد.",
+  // POS Sync Phase 6.
+  "Stock reconciliation": "مطابقة المخزون",
+  "mismatches": "فروقات",
+  "Checked batches": "دفعات مفحوصة",
+  "Movements": "حركات",
+  "Ledger balance": "رصيد الدفتر",
+  "Delta": "الفرق",
 };

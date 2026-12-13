@@ -26,7 +26,7 @@ import type {
 import { useAuthStore } from '../../store/authStore';
 import { masterTabsSx, masterTabSx } from '../common/tabStyles';
 import { formatMoney, formatQty } from '../../utils/format';
-import { getSyncBranches, type SyncBranchRow } from '../../api/syncApi';
+import { getSyncBranches, getSyncReconciliation, type SyncBranchRow, type SyncReconciliation } from '../../api/syncApi';
 
 const STATUS_COLOR: Record<string, 'warning' | 'success' | 'error' | 'info' | 'default'> = {
   submitted: 'warning',
@@ -1668,6 +1668,96 @@ function SyncBranchesSection({ branchLabel }: { branchLabel: (id: string) => str
   );
 }
 
+function StockReconciliationSection({ branchLabel }: { branchLabel: (id: string) => string }) {
+  const tr = useT();
+  const [branches, setBranches] = useState<SyncBranchRow[]>([]);
+  const [branchId, setBranchId] = useState('');
+  const [report, setReport] = useState<SyncReconciliation | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getSyncBranches()
+      .then((res) => {
+        if (cancelled) return;
+        setBranches(res.branches);
+        if (res.branches[0]) setBranchId(res.branches[0].branchId);
+      })
+      .catch(() => { if (!cancelled) setBranches([]); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!branchId) return;
+    let cancelled = false;
+    void getSyncReconciliation(branchId)
+      .then((res) => { if (!cancelled) setReport(res); })
+      .catch(() => { if (!cancelled) setReport(null); });
+    return () => { cancelled = true; };
+  }, [branchId]);
+
+  if (branches.length === 0) return null;
+
+  return (
+    <Box>
+      <Typography variant="h6" gutterBottom>
+        <T>Stock reconciliation</T>
+      </Typography>
+      <Stack spacing={1.5}>
+        <TextField
+          select
+          size="small"
+          label={<T>Branch</T>}
+          value={branchId}
+          onChange={(e) => setBranchId(e.target.value)}
+          sx={{ maxWidth: 320 }}
+        >
+          {branches.map((b) => (
+            <MenuItem key={b.branchId} value={b.branchId}>{branchLabel(b.branchId)}</MenuItem>
+          ))}
+        </TextField>
+        {report && (
+          <>
+            <Typography variant="body2">
+              {report.balanced ? (
+                <Chip size="small" color="success" label={tr('Balanced')} />
+              ) : (
+                <Chip size="small" color="error" label={`${report.mismatches.length} ${tr('mismatches')}`} />
+              )}{' '}
+              <Typography component="span" variant="caption" color="text.secondary">
+                {tr('Checked batches')}: {report.checked} · {tr('Movements')}: {report.movementCount}
+              </Typography>
+            </Typography>
+            {report.mismatches.length > 0 && (
+              <TableContainer component={Paper} variant="outlined">
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell><T>Batch</T></TableCell>
+                      <TableCell align="right"><T>Ledger balance</T></TableCell>
+                      <TableCell align="right"><T>On hand</T></TableCell>
+                      <TableCell align="right"><T>Delta</T></TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {report.mismatches.map((m) => (
+                      <TableRow key={m.batchId}>
+                        <TableCell>{m.batchNo}</TableCell>
+                        <TableCell align="right">{m.ledgerBalance}</TableCell>
+                        <TableCell align="right">{m.qtyOnHand}</TableCell>
+                        <TableCell align="right">{m.delta}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </>
+        )}
+      </Stack>
+    </Box>
+  );
+}
+
 function ReportsTab({
   branchLabel,
   onError,
@@ -1737,6 +1827,7 @@ function ReportsTab({
       </Stack>
 
       <SyncBranchesSection branchLabel={branchLabel} />
+      <StockReconciliationSection branchLabel={branchLabel} />
 
       <Box>
         <Typography variant="h6" gutterBottom>

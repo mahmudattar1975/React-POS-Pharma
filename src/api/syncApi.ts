@@ -39,6 +39,32 @@ export async function getSyncStatus(signal?: AbortSignal): Promise<SyncStatus> {
   return parse(res, 'Could not load sync status');
 }
 
+export interface SyncReconciliation {
+  branchId: string;
+  companyId: string;
+  checked: number;
+  movementCount: number;
+  lastMovementAt: string | null;
+  mismatches: Array<{
+    batchId: string;
+    batchNo: string;
+    itemId: number;
+    ledgerBalance: number;
+    qtyOnHand: number;
+    delta: number;
+  }>;
+  balanced: boolean;
+}
+
+export async function getSyncReconciliation(branchId: string, signal?: AbortSignal): Promise<SyncReconciliation> {
+  const res = await fetch(`${BASE_URL}/api/sync/reconcile?branchId=${encodeURIComponent(branchId)}`, {
+    headers: { ...authHeaders() },
+    signal,
+    cache: 'no-store',
+  });
+  return parse(res, 'Could not load stock reconciliation');
+}
+
 export async function getSyncBranches(signal?: AbortSignal): Promise<{ branches: SyncBranchRow[] }> {
   const res = await fetch(`${BASE_URL}/api/sync/branches`, {
     headers: { ...authHeaders() },

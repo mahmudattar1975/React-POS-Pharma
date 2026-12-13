@@ -324,3 +324,17 @@ Owner approved proceeding with the recommended defaults: same Express codebase l
 - **UI:** `SyncStatusIndicator` chip in the sidebar footer (`AppLayout`) polling every 30s — hidden when sync is disabled on the deployment, flips to "Sync offline" when the local server is unreachable (sales never blocked), warns on dead/error state, tooltip shows last sync time + last error. HQ "Branch Sync Monitoring" table at the top of the Reports tab in `HqReplenishmentPage`. Arabic translations added.
 
 **Verified live (loopback):** seeded one `MasterDataChangeLog` Item row → worker pulled it (`pulled=1` in `SyncLog`), cursor advanced to seq 1, item created locally with its alias barcode; `GET /api/sync/status` and `/branches` returned 200 with the branch JWT, and `/status` without auth returned 401. Test rows/client cleaned afterwards; server restarted with sync disabled (default inert). Unit: 7 new Phase 5 tests (pull upsert+alias+cursor, unknown-entity skip, failure replay, delete-deactivate, changelog writer, status/branches builders) — 18 sync tests total, all green; `build:all` passes.
+
+---
+
+## 13. Phase 6 Implementation Record (Inventory Ledger + Reconciliation)
+
+**Status:** Implemented and live-verified (sale path) 2026-12-13.
+
+**Built:**
+- `InventoryMovements` append-only ledger (migration `20261209300000_inventory_movements`): signed qty, batch/item/branch keys, reference (Sale/Return + document id), optional `sourceMessageId` provenance, `balanceAfter` for locally-booked movements.
+- Writer `server/src/inventory/ledger.ts` (`recordInventoryMovement`) called inside the SAME transaction as the stock mutation: sale decrement in `POST /api/sales` (balance re-read after the conditional update), return restock in `POST /api/sales/returns`, and central mirror rows (`sync_sale`/`sync_return`, `balanceAfter=null`) in the Phase 4 push applier — crash between stock write and ledger write is therefore impossible.
+- Reconciliation (`buildReconciliation` + admin `GET /api/sync/reconcile?branchId=`): per batch, latest local ledger balance vs live `batches.qtyOnHand`; reports checked count, total movements, last movement time, and signed mismatches (missing batches report qtyOnHand 0). Mirror rows never enter the balance check. Forward-only: batches untouched by the ledger are out of scope (receiving/transfers keep their own ledgers).
+- UI: "Stock reconciliation" section under Branch Sync Monitoring in HQ Reports — branch picker, Balanced/mismatch chip, mismatch table (batch, ledger balance, on hand, delta); Arabic translations added.
+
+**Verified live:** real sale via API against a stocked batch wrote movement `qty=-2, balanceAfter=163` (165−2) in the same TX, and `/reconcile` returned `balanced=true`. The live return leg could not complete due to a PRE-EXISTING schema drift unrelated to this phase (`sale_lines.incentiveType` exists in `schema.prisma:118` but the column is absent in the DB, so any return 502s at `tx.saleLine.update` and rolls back atomically); return movements are covered by the in-memory mirror-integrity suite. Test sale/movement deleted and batch qty restored afterwards. Unit: 4 new ledger tests + updated central/mirror fakes — 22 sync tests + mirror-integrity (12) green. Note: 51 pre-existing failures in incentives/branches/stockTransfers/replenishment suites come from the parallel session's permission-mock breakage (`Cannot read properties of undefined` in the permission check), not from sync changes.

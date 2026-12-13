@@ -16,6 +16,7 @@ const state = {
   items: [] as Row[],
   events: [] as Row[],
   outbox: [] as Row[],
+  movements: [] as Row[],
 };
 
 function matches(row: Row, where: Row): boolean {
@@ -157,6 +158,13 @@ const prismaMock = {
       return data;
     },
   },
+  // POS Sync Phase 6: sale/return stock moves append inventory ledger rows in the same TX.
+  inventoryMovement: {
+    create: async ({ data }: { data: Row }) => {
+      state.movements.push({ ...data });
+      return data;
+    },
+  },
 };
 
 let server: Server;
@@ -193,6 +201,7 @@ beforeEach(() => {
   state.items.length = 0;
   state.events.length = 0;
   state.outbox.length = 0;
+  state.movements.length = 0;
 });
 
 function seedSale(branchId = 't1', qty = 5, returnedQty = 0) {

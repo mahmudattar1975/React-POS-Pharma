@@ -16,7 +16,8 @@ const { db } = vi.hoisted(() => ({
     syncInbox: { findFirst: vi.fn(), create: vi.fn() },
     syncReceipt: { create: vi.fn() },
     sale: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
-    saleLine: { updateMany: vi.fn() },
+    saleLine: { updateMany: vi.fn(), findFirst: vi.fn() },
+    inventoryMovement: { create: vi.fn() },
     returnRecord: { findFirst: vi.fn(), create: vi.fn() },
     item: { findFirst: vi.fn() },
     masterDataChangeLog: { findMany: vi.fn() },
@@ -91,6 +92,8 @@ beforeEach(() => {
   db.sale.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...data }));
   db.sale.update.mockResolvedValue({});
   db.saleLine.updateMany.mockResolvedValue({ count: 1 });
+  db.saleLine.findFirst.mockResolvedValue({ itemId: 42, batchNo: 'B1' });
+  db.inventoryMovement.create.mockResolvedValue({});
   db.returnRecord.findFirst.mockResolvedValue(null);
   db.returnRecord.create.mockResolvedValue({});
   db.item.findFirst.mockImplementation(async ({ where }: { where: { OR?: Array<Record<string, unknown>> } }) => {

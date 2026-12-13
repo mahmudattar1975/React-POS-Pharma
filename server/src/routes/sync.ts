@@ -13,6 +13,7 @@ import { resolveItemId, itemIdToDecimal } from '../items/ids.js';
 import { hashPayload } from '../sync/outbox.js';
 import { requireAdmin } from '../auth/middleware.js';
 import { tenantOf } from '../tenant.js';
+import { buildReconciliation, recordInventoryMovement } from '../inventory/ledger.js';
 
 export const syncRouter = Router();
 
@@ -183,6 +184,23 @@ async function applySale(tx: Tx, client: SyncClientContext, messageId: string, p
       },
     },
   });
+  // POS Sync Phase 6: mirror ledger rows for the consolidated branch stock-out (audit trail;
+  // balanceAfter stays null — HQ does not hold this branch's physical stock).
+  for (const { line, itemRowId } of resolvedLines) {
+    await recordInventoryMovement(tx, {
+      companyId: client.companyId,
+      branchId: client.branchId,
+      itemRowId,
+      batchId: String(line.batchId ?? '') || null,
+      batchNo: String(line.batchNo ?? ''),
+      movementType: 'sync_sale',
+      qty: -num(line.qty),
+      balanceAfter: null,
+      referenceType: 'Sale',
+      referenceId: saleId,
+      sourceMessageId: messageId,
+    });
+  }
   return 'applied';
 }
 
@@ -239,6 +257,27 @@ async function applyReturn(tx: Tx, client: SyncClientContext, messageId: string,
   const updatedStatus = String(payload.updatedInvoiceStatus ?? '');
   if (updatedStatus === 'returned' || updatedStatus === 'partially_returned') {
     await tx.sale.update({ where: { id: originalInvoiceId }, data: { status: updatedStatus } });
+  }
+  // POS Sync Phase 6: mirror ledger rows for the consolidated restock.
+  for (const line of lines) {
+    const saleLine = await tx.saleLine.findFirst({
+      where: { id: String(line.saleLineId ?? '') },
+      select: { itemId: true, batchNo: true },
+    });
+    if (!saleLine) continue;
+    await recordInventoryMovement(tx, {
+      companyId: client.companyId,
+      branchId: client.branchId,
+      itemRowId: Number(saleLine.itemId),
+      batchId: null,
+      batchNo: saleLine.batchNo,
+      movementType: 'sync_return',
+      qty: Number(line.qty ?? 0),
+      balanceAfter: null,
+      referenceType: 'Return',
+      referenceId: returnId,
+      sourceMessageId: messageId,
+    });
   }
   return 'applied';
 }
@@ -470,6 +509,16 @@ syncStatusRouter.get('/status', async (req, res) => {
     res.json(status);
   } catch {
     res.status(502).json({ error: 'sync status unavailable' });
+  }
+});
+
+syncStatusRouter.get('/reconcile', requireAdmin, async (req, res) => {
+  try {
+    const tenant = tenantOf(req);
+    const branchId = String(req.query.branchId ?? tenant.branchId);
+    res.json(await buildReconciliation(prisma as never, { companyId: tenant.companyId, branchId }));
+  } catch {
+    res.status(502).json({ error: 'inventory reconciliation unavailable' });
   }
 });
 
