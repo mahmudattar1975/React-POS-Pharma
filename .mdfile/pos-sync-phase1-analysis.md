@@ -367,3 +367,17 @@ Owner approved proceeding with the recommended defaults: same Express codebase l
 **Verified live:** sale `201` → return `201` (previously `502`), ledger movements `sale −2 →163`, `return +1 →164`, batch `qtyOnHand=164`, `returnedQty=1`, `/api/sync/reconcile` `balanced=true`. Test documents/movements deleted and batch restored to 165 afterwards. 39 sync+mirror tests still green.
 
 **Snapshot wiring completed 2026-12-14:** `validation/sales.ts` now validates and carries `incentiveType` (`percent|amount`), `incentiveRate`, `incentiveAmount` per line (preserved as sent, never recomputed server-side); `routes/sales.ts` persists them on the sale line; `sync/outbox.ts` includes them in the Sale payload; the central applier in `routes/sync.ts` stores them on the consolidated line. Verified live: sale with `percent/5/0.5` populated `dbo.sale_lines` (`percent|5.0000|.500`) and the outbox payload; mirror-integrity and central suites assert the snapshot on both paths (39 tests green). Test data cleaned, batch restored.
+
+---
+
+## 16. Split Deployment Live Verification (Branch RIY ↔ HQ, Separate Databases)
+
+**Status:** Verified end-to-end 2026-12-14. HQ ran on a fresh `dotnet_pos_hq` database (port 4302), branch RIY (`cc-br-001`) on `dotnet_pos` (port 4301, `SYNC_ENABLED=true`, machine client provisioned in HQ).
+
+**Push (branch → HQ):** sale created via branch API → outbox → worker → HQ `POST /api/sync/push` → HQ `sales` inserted with `originBranchId=cc-br-001`, `sourceMessageId` + `syncedAt` set, `SyncInbox` + receipt `result='applied'` (true insert path, not loopback `duplicate`), HQ mirror movement `sync_sale qty=-1 balanceAfter=NULL`, incentive snapshot preserved on the consolidated line. Branch outbox settled `acked`.
+
+**Pull (HQ → branch):** `MasterDataChangeLog` Item row seeded in HQ → branch worker pulled it (`pulled=1`), item + alias barcode created in branch DB, `SyncPullCursor` advanced to seq 1.
+
+**Second drift found & fixed:** a fresh database built from migrations alone misses the audit columns (`CreatedBy/UpdatedBy/CreatedById/UpdatedById`) that exist only as manual edits in the live `dotnet_pos` — central sale insert initially failed `column CreatedBy does not exist` per-message (and the retry/backoff machinery correctly absorbed it). Fix: migration `20261209320000_audit_columns_backfill` adds the four audit columns (schema types) to all 53 mapped tables, fully guarded; applied to both databases. Fresh-HQ recipe: create DB → apply all `migration.sql` via sqlcmd in folder order (legacy migrations contain `GO`, so `prisma migrate deploy` cannot run them) → `prisma migrate resolve --applied` each → seed `branches` + referenced item masters cross-DB → provision sync client → start HQ server.
+
+**Cleanup:** both test servers stopped, HQ database dropped, branch sale/item/cursor/log rows deleted, batch qty restored to 165, default server restarted on :4300 (sync disabled).
