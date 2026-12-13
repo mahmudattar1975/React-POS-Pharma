@@ -168,6 +168,10 @@ salesRouter.post('/', async (req, res) => {
               unitCostPrice: l.unitCostPrice ?? 0,
               totalCost: l.totalCost ?? 0,
               controlledStatus: l.controlledStatus,
+              // Incentive snapshot frozen at checkout (columns added by the Phase 6 drift fix).
+              incentiveType: l.incentiveType ?? null,
+              incentiveRate: l.incentiveRate ?? null,
+              incentiveAmount: l.incentiveAmount ?? null,
               gtin: l.gtin,
             })),
           },

@@ -229,6 +229,8 @@ function salePayload(qty = 2) {
       expiryDate: '2027-01-01', qty, unitPrice: 50, vatRate: 0.15, discountAmount: 0, netExclVat: qty * 50,
       vatAmount: Math.round(qty * 50 * 0.15 * 100) / 100, totalInclVat: Math.round(qty * 50 * 1.15 * 100) / 100,
       returnedQty: 0,
+      // Incentive snapshot (Phase A) must be persisted frozen on the line + carried in the sync payload.
+      incentiveType: 'percent', incentiveRate: 5, incentiveAmount: 2.5,
     }],
     subtotalExclVat: qty * 50, totalDiscount: 0,
     totalVatAmount: Math.round(qty * 50 * 0.15 * 100) / 100,
@@ -272,6 +274,8 @@ describe('sales mirror (SEC-03/04)', () => {
     expect(res.status).toBe(201);
     expect(state.batches[0].qtyOnHand).toBe(8);
     expect(state.sales[0]).toMatchObject({ branchId: 't1', companyId: 'cc-co-001', cashierName: 'Amal Saleh', status: 'completed' });
+    // Incentive snapshot persisted on the sale line and shipped in the outbox payload.
+    expect(state.saleLines[0]).toMatchObject({ incentiveType: 'percent', incentiveRate: 5, incentiveAmount: 2.5 });
 
     const replay = await post('/sales', salePayload());
     expect(replay.status).toBe(200);
@@ -280,6 +284,7 @@ describe('sales mirror (SEC-03/04)', () => {
     // POS Sync Phase 3: exactly one outbox message for the sale (replay does not re-enqueue).
     expect(state.outbox).toHaveLength(1);
     expect(state.outbox[0]).toMatchObject({ entityType: 'Sale', branchId: 't1', companyId: 'cc-co-001' });
+    expect(JSON.parse(state.outbox[0].payloadJson).lines[0]).toMatchObject({ incentiveType: 'percent', incentiveRate: 5, incentiveAmount: 2.5 });
   });
 
   it('rejects negative quantities and insufficient stock without touching the shelf', async () => {

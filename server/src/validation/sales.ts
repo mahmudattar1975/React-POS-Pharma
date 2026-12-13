@@ -51,6 +51,11 @@ export interface ValidatedSaleLine {
   // backwards compatibility with older terminals; when sent it must be a well-formed cost.
   unitCostPrice?: number;
   totalCost?: number;
+  // Incentive snapshot (Phase A): the rule applied at checkout, frozen on the line so later
+  // edits to the incentive list never rewrite an issued invoice. Optional; preserved as sent.
+  incentiveType?: 'percent' | 'amount';
+  incentiveRate?: number;
+  incentiveAmount?: number;
   // The sold pack's GTIN, or null when the line has no scanned unit identity or is not a
   // batch-tracked item. Never derived from the item master.
   gtin: string | null;
@@ -217,6 +222,18 @@ export function validateSaleInput(body: unknown, authenticatedCashier: string): 
           ? undefined
           : money(l.totalCost, `${prefix}.totalCost`),
       controlledStatus: l.controlledStatus ? text(l.controlledStatus, `${prefix}.controlledStatus`) : undefined,
+      incentiveType:
+        l.incentiveType === undefined || l.incentiveType === null
+          ? undefined
+          : (oneOf(l.incentiveType, `${prefix}.incentiveType`, DISCOUNT_TYPES) as 'percent' | 'amount'),
+      incentiveRate:
+        l.incentiveRate === undefined || l.incentiveRate === null
+          ? undefined
+          : money(l.incentiveRate, `${prefix}.incentiveRate`),
+      incentiveAmount:
+        l.incentiveAmount === undefined || l.incentiveAmount === null
+          ? undefined
+          : money(l.incentiveAmount, `${prefix}.incentiveAmount`),
       gtin,
     };
   });

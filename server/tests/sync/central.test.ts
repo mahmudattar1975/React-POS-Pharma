@@ -46,6 +46,7 @@ const SALE_PAYLOAD = {
     batchId: 'b1', batchNo: 'B1', expiryDate: '2028-01-01', qty: 1, unitPrice: 50, vatRate: 0,
     discountAmount: 0, netExclVat: 50, vatAmount: 0, totalInclVat: 50, returnedQty: 0,
     unitCostPrice: 10, totalCost: 10, gtin: null,
+    incentiveType: 'amount', incentiveRate: 3, incentiveAmount: 1.5,
   }],
   payments: [{ method: 'cash', amount: 50, cardNetwork: null, insuranceCompany: null, insuranceApprovalCode: null }],
 };
@@ -131,6 +132,9 @@ describe('POST /api/sync/push', () => {
       sourceMessageId: '11111111-1111-4111-8111-111111111111',
     });
     expect(Number(saleData.lines.create[0].itemId)).toBe(42);
+    // Incentive snapshot from the branch payload is preserved on the consolidated line.
+    expect(saleData.lines.create[0]).toMatchObject({ incentiveType: 'amount', incentiveAmount: 1.5 });
+    expect(Number(saleData.lines.create[0].incentiveRate)).toBe(3);
     expect(db.syncInbox.create).toHaveBeenCalledTimes(1);
     expect(db.syncReceipt.create).toHaveBeenCalledTimes(1);
     expect(db.syncReceipt.create.mock.calls[0][0].data).toMatchObject({ branchId: 'cc-br-002', result: 'applied' });

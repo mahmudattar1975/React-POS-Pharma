@@ -98,6 +98,9 @@ export function buildSaleSyncPayload(
       returnedQty: l.returnedQty,
       unitCostPrice: l.unitCostPrice ?? 0,
       totalCost: l.totalCost ?? 0,
+      incentiveType: l.incentiveType ?? null,
+      incentiveRate: l.incentiveRate ?? null,
+      incentiveAmount: l.incentiveAmount ?? null,
       gtin: l.gtin,
     })),
     payments: input.payments.map((p) => ({
