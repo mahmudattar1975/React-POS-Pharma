@@ -353,3 +353,17 @@ Owner approved proceeding with the recommended defaults: same Express codebase l
 - **Stock match:** a sale/sale/return movement chain (balances 20→17→15→16) reconciles `balanced=true`; tampering `qtyOnHand` by −2 surfaces as a signed mismatch (`ledgerBalance=16, qtyOnHand=14, delta=-2`).
 
 **Totals:** sync suites now 27 tests (6 worker/outbox Phase 3 + 5 central Phase 4 + 7 pull/status Phase 5 + 4 ledger Phase 6 + 5 resilience Phase 7), plus the 12-test mirror-integrity suite covering sale/return idempotency through the HTTP routes. All green; `build:all` passes.
+
+---
+
+## 15. Phase 6 Drift Fix (`sale_lines.incentive*` columns)
+
+**Status:** Fixed and live-verified 2026-12-14.
+
+**Root cause:** `SaleLine.incentiveType/incentiveRate/incentiveAmount` exist in `schema.prisma` (lines 118–120, incentive Phase A snapshot fields mirroring the frontend `SaleLine` type) but no migration ever added them to `dbo.sale_lines`. `prisma migrate status` reported "up to date" because the migration history itself was consistent — the columns were simply never migrated. Every `saleLine.update` (the return path's `returnedQty` write) failed with "column does not exist" and rolled back the whole return. Server sale creation never mapped these fields, which is why sales worked while returns 502'd. No other `sale_lines` columns were missing.
+
+**Fix:** migration `20261209310000_sale_lines_incentive_columns` adds the three nullable columns (`NVARCHAR(100)`, `DECIMAL(12,4)`, `DECIMAL(12,3)`) idempotently (`COL_LENGTH` guards), applied live and marked via `migrate resolve`. No code change needed.
+
+**Verified live:** sale `201` → return `201` (previously `502`), ledger movements `sale −2 →163`, `return +1 →164`, batch `qtyOnHand=164`, `returnedQty=1`, `/api/sync/reconcile` `balanced=true`. Test documents/movements deleted and batch restored to 165 afterwards. 39 sync+mirror tests still green.
+
+**Remaining note:** the server still does not persist the incentive snapshot fields from the sale payload (`routes/sales.ts` line mapping and `validation/sales.ts` do not carry them); the columns now exist to support that wiring when the incentive feature is completed server-side.
