@@ -6,6 +6,7 @@ import { assertBranchAcceptsWrites } from '../branchActive.js';
 import { RequestError, badRequest, conflict } from '../validation/common.js';
 import { validateReturnInput, validateSaleInput } from '../validation/sales.js';
 import { ensureItemId } from '../items/ids.js';
+import { buildReturnSyncPayload, buildSaleSyncPayload, enqueueSyncMessage } from '../sync/outbox.js';
 
 // Persists what src/store/salesStore.ts already holds in the browser's local storage - this is a
 // best-effort backup/sync target, not the primary record. The frontend always saves locally first
@@ -166,6 +167,15 @@ salesRouter.post('/', async (req, res) => {
           },
         },
       });
+      // POS Sync Phase 3: queue the sale for head-office shipment in the SAME transaction —
+      // a committed sale always carries its outbox message (and vice versa).
+      await enqueueSyncMessage(tx, {
+        companyId: tenant.companyId,
+        branchId: tenant.branchId,
+        entityType: 'Sale',
+        entityId: input.id,
+        payload: buildSaleSyncPayload(input, numericItemIds, tenant),
+      });
       return { status: 201, body: { ok: true } } as const;
     });
 
@@ -282,6 +292,14 @@ salesRouter.post('/returns', async (req, res) => {
             })),
           },
         },
+      });
+      // POS Sync Phase 3: queue the return in the same transaction as its booking.
+      await enqueueSyncMessage(tx, {
+        companyId: tenant.companyId,
+        branchId: tenant.branchId,
+        entityType: 'Return',
+        entityId: input.id,
+        payload: buildReturnSyncPayload(input, tenant.branchId, tenant.companyId, status),
       });
       await tx.sale.update({
         where: { id: original.id },

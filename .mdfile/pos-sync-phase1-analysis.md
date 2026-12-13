@@ -280,3 +280,19 @@ Owner approved proceeding with the recommended defaults: same Express codebase l
 **Deviation from §3 (deliberate):** `MasterDataChangeLog` has **no** unique constraint on `(CompanyId, EntityType, EntityId)` — a change log must keep every change; latest-state lookups use the `IX_Mdcl_Entity` index + `Seq` ordering instead.
 
 **Verified live:** tables/columns present; existing `sales` rows untouched (3 before = 3 after); duplicate `(BranchId, EntityType, EntityId)` outbox insert rejected by `UQ_SyncOutbox_Branch_Entity`; identity `SequenceNo` assigns correctly; test transaction rolled back (0 rows); server build green. No worker code yet — tables are inert until Phase 3.
+
+---
+
+## 10. Phase 3 Implementation Record (Local Sync Engine)
+
+**Status:** Implemented and live-verified 2026-12-13. Central receiver is Phase 4; the wire contract below is frozen here so Phase 4 implements exactly it.
+
+**Built:**
+- `server/src/sync/outbox.ts` — `enqueueSyncMessage` (GUID message id, SHA-256 payload hash, frozen JSON snapshot) called **inside the existing sale/return transactions** in `routes/sales.ts`: a committed sale always carries its outbox row, a rolled-back sale never does. Payloads reference items by browser id + barcode + local row id (central resolves by legacyId/barcode, never by foreign row numbers).
+- `server/src/sync/worker.ts` — claim-ordered batches (SequenceNo FIFO) → `POST {SYNC_CENTRAL_URL}/api/sync/push` with machine credentials (`X-Sync-Client-Id`/`X-Sync-Secret`) → per-message ACK settlement; transport/central failures retry with backoff 5s→15s→45s→2m→5m (+20% jitter), `dead` + `SyncErrors` row at 10 attempts; one `SyncLog` row per worked tick. Stateless across restarts (claims re-read from DB each tick).
+- Scheduler in `index.ts` (`startSyncWorker`): runs only when `SYNC_ENABLED=true` with central URL + credentials; interval `SYNC_INTERVAL_SECONDS` (default 30); branch from `SYNC_BRANCH_ID` or the deployment's `branch.json`.
+- Migration `20261209280000_sync_audit_columns`: audit shadow columns on the seven sync tables (the Prisma audit extension stamps every model — without them the first outbox insert failed validation, found live).
+
+**Wire contract (Phase 4 must implement):** `POST /api/sync/push` body `{messages:[{messageId, sequenceNo, entityType, entityId, payloadJson, payloadHash}]}` → `{acks:[{messageId,result}], rejected:[{messageId,error}]}`. Acked includes duplicates (idempotent re-ACK).
+
+**Verified live:** sale POST 201 → outbox row in same TX → worker pushed to a stub central (client-id header + sequence order captured) → row `acked`, `SyncLog` written. Unit: 6 worker/outbox tests + extended mirror-integrity (exactly one outbox message per sale, replay does not re-enqueue). Test data cleaned; server restarted with sync disabled (default) so dev state is inert.

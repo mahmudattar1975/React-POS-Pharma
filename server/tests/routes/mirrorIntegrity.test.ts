@@ -15,6 +15,7 @@ const state = {
   batches: [] as Row[],
   items: [] as Row[],
   events: [] as Row[],
+  outbox: [] as Row[],
 };
 
 function matches(row: Row, where: Row): boolean {
@@ -149,6 +150,13 @@ const prismaMock = {
       return data;
     },
   },
+  // POS Sync Phase 3: sale/return creation enqueues an outbox message in the same transaction.
+  syncOutbox: {
+    create: async ({ data }: { data: Row }) => {
+      state.outbox.push({ ...data });
+      return data;
+    },
+  },
 };
 
 let server: Server;
@@ -184,6 +192,7 @@ beforeEach(() => {
   state.batches.length = 0;
   state.items.length = 0;
   state.events.length = 0;
+  state.outbox.length = 0;
 });
 
 function seedSale(branchId = 't1', qty = 5, returnedQty = 0) {
@@ -259,6 +268,9 @@ describe('sales mirror (SEC-03/04)', () => {
     expect(replay.status).toBe(200);
     expect(state.batches[0].qtyOnHand).toBe(8);
     expect(state.sales).toHaveLength(1);
+    // POS Sync Phase 3: exactly one outbox message for the sale (replay does not re-enqueue).
+    expect(state.outbox).toHaveLength(1);
+    expect(state.outbox[0]).toMatchObject({ entityType: 'Sale', branchId: 't1', companyId: 'cc-co-001' });
   });
 
   it('rejects negative quantities and insufficient stock without touching the shelf', async () => {

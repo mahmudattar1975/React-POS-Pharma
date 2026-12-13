@@ -1405,6 +1405,10 @@ model SyncOutbox {
   @@unique([branchId, entityType, entityId], map: "UQ_SyncOutbox_Branch_Entity")
   @@unique([branchId, sequenceNo], map: "UQ_SyncOutbox_Branch_Seq")
   @@index([branchId, status, nextRetryAt, sequenceNo], map: "IX_SyncOutbox_Pending")
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
   @@map("SyncOutbox")
 }
 
@@ -1415,6 +1419,10 @@ model SyncPullCursor {
   updatedAt DateTime @updatedAt
 
   @@id([branchId, consumer])
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
   @@map("SyncPullCursor")
 }
 
@@ -1427,6 +1435,10 @@ model SyncLog {
   createdAt    DateTime @default(now())
 
   @@index([branchId, createdAt], map: "IX_SyncLog_Branch_Time")
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
   @@map("SyncLog")
 }
 
@@ -1440,6 +1452,10 @@ model SyncError {
   resolvedAt  DateTime?
 
   @@index([branchId, resolvedAt], map: "IX_SyncErrors_Branch_Resolved")
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
   @@map("SyncErrors")
 }
 
@@ -1456,6 +1472,10 @@ model SyncInbox {
   @@id([branchId, messageId])
   @@unique([branchId, entityType, entityId], map: "UQ_SyncInbox_Entity")
   @@index([branchId, sequenceNo], map: "IX_SyncInbox_Branch_Seq")
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
   @@map("SyncInbox")
 }
 
@@ -1466,6 +1486,10 @@ model SyncReceipt {
   result    String   @db.NVarChar(100)
 
   @@id([branchId, messageId])
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
   @@map("SyncReceipts")
 }
 
@@ -1480,5 +1504,9 @@ model MasterDataChangeLog {
   changedAt   DateTime @default(now())
 
   @@index([companyId, entityType, entityId], map: "IX_Mdcl_Entity")
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
   @@map("MasterDataChangeLog")
 }

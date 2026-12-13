@@ -30,6 +30,7 @@ import { vendorsRouter } from './routes/vendors.js';
 import { initRsdSettings } from './rsd/settings.js';
 import { startNotifyScheduler } from './replenishment/notifyDispatch.js';
 import { startDailySalesRefresh } from './replenishment/dailySales.js';
+import { startSyncWorker } from './sync/worker.js';
 import { prisma } from './db/prisma.js';
 import { assertSecretStoreConfigured } from './store/secretFile.js';
 import { terminalBranch } from './branch.js';
@@ -55,6 +56,9 @@ async function main(): Promise<void> {
   startNotifyScheduler(prisma);
   // Phase 6: keep item_daily_sales current (last 3 days per branch) for the shortage screen.
   startDailySalesRefresh(prisma);
+  // POS Sync Phase 3: branch outbox worker (no-op unless SYNC_ENABLED=true with central URL
+  // and machine credentials configured in this deployment's env).
+  startSyncWorker(prisma);
   // Fail closed if JWT validation is not configured; never start an open API by accident.
   const authConfig = await loadAuthConfig();
 
