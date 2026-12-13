@@ -338,3 +338,18 @@ Owner approved proceeding with the recommended defaults: same Express codebase l
 - UI: "Stock reconciliation" section under Branch Sync Monitoring in HQ Reports — branch picker, Balanced/mismatch chip, mismatch table (batch, ledger balance, on hand, delta); Arabic translations added.
 
 **Verified live:** real sale via API against a stocked batch wrote movement `qty=-2, balanceAfter=163` (165−2) in the same TX, and `/reconcile` returned `balanced=true`. The live return leg could not complete due to a PRE-EXISTING schema drift unrelated to this phase (`sale_lines.incentiveType` exists in `schema.prisma:118` but the column is absent in the DB, so any return 502s at `tx.saleLine.update` and rolls back atomically); return movements are covered by the in-memory mirror-integrity suite. Test sale/movement deleted and batch qty restored afterwards. Unit: 4 new ledger tests + updated central/mirror fakes — 22 sync tests + mirror-integrity (12) green. Note: 51 pre-existing failures in incentives/branches/stockTransfers/replenishment suites come from the parallel session's permission-mock breakage (`Cannot read properties of undefined` in the permission check), not from sync changes.
+
+---
+
+## 14. Phase 7 Implementation Record (Resilience Test Suite)
+
+**Status:** Implemented 2026-12-13. Final sync phase.
+
+**Built:** `server/tests/sync/phase7.test.ts` (5 tests) against the real worker + ledger with a Phase-4-semantics fake central (dedupe by messageId):
+- **Offline → recovery:** unreachable central marks rows `failed` with attempts/backoff and no loss; the next healthy tick acks both rows and the central applies each entity once.
+- **Restart replay:** central applies, then the response is "lost" (transport throws) → local rows stay `failed`; after a simulated restart the same messageIds are re-pushed, the central acks `duplicate`, and the entity is still applied exactly once.
+- **Concurrent ticks:** two `runSyncTick` calls racing the same claim both settle `acked` while the deduping central applies each entity once.
+- **Dead-lettering:** after `maxAttempts` the row goes `dead` with a `SyncErrors` record and is never claimed again.
+- **Stock match:** a sale/sale/return movement chain (balances 20→17→15→16) reconciles `balanced=true`; tampering `qtyOnHand` by −2 surfaces as a signed mismatch (`ledgerBalance=16, qtyOnHand=14, delta=-2`).
+
+**Totals:** sync suites now 27 tests (6 worker/outbox Phase 3 + 5 central Phase 4 + 7 pull/status Phase 5 + 4 ledger Phase 6 + 5 resilience Phase 7), plus the 12-test mirror-integrity suite covering sale/return idempotency through the HTTP routes. All green; `build:all` passes.
