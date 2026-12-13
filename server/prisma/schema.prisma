@@ -70,6 +70,11 @@ model Sale {
   // Phase 5.2: central branch reports filter by company + branch + date range, so the composite
   // ends in `date` (the old [companyId, branchId] prefix is covered by this index).
   @@index([companyId, branchId, date])
+  // POS Sync (Phase 2): consolidated-copy provenance. NULL on rows that originated locally and
+  // were never synced; set by the central inbox when the row arrives from a branch outbox.
+  originBranchId  String?   @db.NVarChar(100)
+  sourceMessageId String?   @db.UniqueIdentifier
+  syncedAt        DateTime?
   createdBy String? @map("CreatedBy") @db.NVarChar(30)
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
@@ -142,6 +147,11 @@ model Payment {
   insuranceCompany      String? @db.NVarChar(100)
   insuranceApprovalCode String? @db.NVarChar(50)
 
+  // POS Sync (Phase 2): consolidated-copy provenance (see Sale).
+  originBranchId  String?   @db.NVarChar(100)
+  sourceMessageId String?   @db.UniqueIdentifier
+  syncedAt        DateTime?
+
   createdBy String? @map("CreatedBy") @db.NVarChar(30)
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
@@ -168,6 +178,10 @@ model ReturnRecord {
 
   @@index([branchId])
   @@index([companyId, branchId, date])
+  // POS Sync (Phase 2): consolidated-copy provenance (see Sale).
+  originBranchId  String?   @db.NVarChar(100)
+  sourceMessageId String?   @db.UniqueIdentifier
+  syncedAt        DateTime?
   createdBy String? @map("CreatedBy") @db.NVarChar(30)
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
@@ -1364,4 +1378,107 @@ model CashierPermissionOverride {
 
   @@id([cashierId, permissionCode])
   @@map("cashier_permission_overrides")
+}
+
+// ---- POS Sync (Phase 2): offline-first branch <-> head-office synchronization ----
+// Same Express codebase runs at the branch (local DB: outbox side) and at HQ (central DB:
+// inbox side). Tables are additive; existing business tables keep their current behaviour
+// until the Phase 3/4 workers wire them in. Message identity is a server-generated GUID;
+// ordering is per-branch SequenceNo (IDENTITY), never wall-clock.
+
+model SyncOutbox {
+  messageId   String   @id @db.UniqueIdentifier
+  branchId    String   @db.NVarChar(100)
+  companyId   String   @db.NVarChar(100)
+  entityType  String   @db.NVarChar(50)
+  entityId    String   @db.NVarChar(100)
+  sequenceNo  Int      @default(autoincrement())
+  payloadJson String   @db.NVarChar(Max)
+  payloadHash String   @db.NVarChar(64)
+  // pending|sent|acked|failed|dead
+  status      String   @default("pending") @db.NVarChar(20)
+  attempts    Int      @default(0)
+  nextRetryAt DateTime?
+  lastError   String?  @db.NVarChar(1000)
+  createdAt   DateTime @default(now())
+
+  @@unique([branchId, entityType, entityId], map: "UQ_SyncOutbox_Branch_Entity")
+  @@unique([branchId, sequenceNo], map: "UQ_SyncOutbox_Branch_Seq")
+  @@index([branchId, status, nextRetryAt, sequenceNo], map: "IX_SyncOutbox_Pending")
+  @@map("SyncOutbox")
+}
+
+model SyncPullCursor {
+  branchId  String   @db.NVarChar(100)
+  consumer  String   @db.NVarChar(50)
+  cursorSeq BigInt   @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@id([branchId, consumer])
+  @@map("SyncPullCursor")
+}
+
+model SyncLog {
+  id           BigInt   @id @default(autoincrement())
+  branchId     String   @db.NVarChar(100)
+  direction    String   @db.NVarChar(10)
+  messageCount Int
+  result       String?  @db.NVarChar(500)
+  createdAt    DateTime @default(now())
+
+  @@index([branchId, createdAt], map: "IX_SyncLog_Branch_Time")
+  @@map("SyncLog")
+}
+
+model SyncError {
+  id          BigInt    @id @default(autoincrement())
+  messageId   String?   @db.UniqueIdentifier
+  branchId    String    @db.NVarChar(100)
+  error       String    @db.NVarChar(2000)
+  payloadJson String?   @db.NVarChar(Max)
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  @@index([branchId, resolvedAt], map: "IX_SyncErrors_Branch_Resolved")
+  @@map("SyncErrors")
+}
+
+model SyncInbox {
+  branchId    String   @db.NVarChar(100)
+  messageId   String   @db.UniqueIdentifier
+  companyId   String   @db.NVarChar(100)
+  entityType  String   @db.NVarChar(50)
+  entityId    String   @db.NVarChar(100)
+  sequenceNo  Int
+  payloadHash String   @db.NVarChar(64)
+  receivedAt  DateTime @default(now())
+
+  @@id([branchId, messageId])
+  @@unique([branchId, entityType, entityId], map: "UQ_SyncInbox_Entity")
+  @@index([branchId, sequenceNo], map: "IX_SyncInbox_Branch_Seq")
+  @@map("SyncInbox")
+}
+
+model SyncReceipt {
+  branchId  String   @db.NVarChar(100)
+  messageId String   @db.UniqueIdentifier
+  ackAt     DateTime @default(now())
+  result    String   @db.NVarChar(100)
+
+  @@id([branchId, messageId])
+  @@map("SyncReceipts")
+}
+
+model MasterDataChangeLog {
+  seq         Int      @id @default(autoincrement())
+  companyId   String   @db.NVarChar(100)
+  entityType  String   @db.NVarChar(50)
+  entityId    String   @db.NVarChar(100)
+  operation   String   @db.NVarChar(10)
+  payloadJson String   @db.NVarChar(Max)
+  changedBy   String   @db.NVarChar(100)
+  changedAt   DateTime @default(now())
+
+  @@index([companyId, entityType, entityId], map: "IX_Mdcl_Entity")
+  @@map("MasterDataChangeLog")
 }
