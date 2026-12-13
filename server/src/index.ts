@@ -43,6 +43,7 @@ import {
   handleGetLoginHeroMeta,
   handlePutLoginHero,
 } from './routes/loginHero.js';
+import { syncRouter } from './routes/sync.js';
 
 async function main(): Promise<void> {
   // SEC-09: never accept traffic in production without a valid envelope key, even if no state file
@@ -81,6 +82,9 @@ async function main(): Promise<void> {
   // before authentication; writes are mounted admin-only after the tenant gate below.
   app.get('/api/settings/login-hero/meta', handleGetLoginHeroMeta);
   app.get('/api/settings/login-hero', handleGetLoginHero);
+  // POS Sync Phase 4: central sync API authenticates by per-branch machine credentials
+  // (inside the router), so it mounts before the user-JWT gate like the public assets above.
+  app.use('/api/sync', syncRouter);
 
   // Deny by default. Roles and identity come only from the verified JWT, never from the body.
   app.use('/api', requireAuth(authConfig));

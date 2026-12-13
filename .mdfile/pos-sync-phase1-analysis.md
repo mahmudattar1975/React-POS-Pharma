@@ -296,3 +296,17 @@ Owner approved proceeding with the recommended defaults: same Express codebase l
 **Wire contract (Phase 4 must implement):** `POST /api/sync/push` body `{messages:[{messageId, sequenceNo, entityType, entityId, payloadJson, payloadHash}]}` → `{acks:[{messageId,result}], rejected:[{messageId,error}]}`. Acked includes duplicates (idempotent re-ACK).
 
 **Verified live:** sale POST 201 → outbox row in same TX → worker pushed to a stub central (client-id header + sequence order captured) → row `acked`, `SyncLog` written. Unit: 6 worker/outbox tests + extended mirror-integrity (exactly one outbox message per sale, replay does not re-enqueue). Test data cleaned; server restarted with sync disabled (default) so dev state is inert.
+
+---
+
+## 11. Phase 4 Implementation Record (Central Sync Engine)
+
+**Status:** Implemented and live-verified 2026-12-13. Committed separately from Phase 3.
+
+**Built:**
+- `SyncClients` machine credentials (migration `20261209290000_sync_clients`): only SHA-256 secret hashes stored; provisioning via `npm run sync:client:create -- --branch=<id>` prints the secret once. Verification is constant-time (`timingSafeEqual`); the branch identity always comes from the credential record, never the body.
+- `POST /api/sync/push` (mounted before the user-JWT gate, own machine auth): per-message hash verification → transactional dedupe by `(BranchId, MessageId)` and `(BranchId, EntityType, EntityId)` → entity apply (`Sale`/`Return` inserts with `originBranchId`/`sourceMessageId`/`syncedAt` provenance; items resolved by legacyId/barcode, never by foreign row ids; pre-existing rows ack as `duplicate`) → `SyncInbox` + `SyncReceipts` in the same central transaction; per-message rejects don't abort the batch.
+- `GET /api/sync/pull?cursor=&limit=` — `MasterDataChangeLog` delta feed for branch-side application (Phase 5 wires the local applier + changelog producers on HQ item writes).
+- **Loopback note:** in the single-database dev topology the central apply correctly acks `duplicate` (the sale already exists locally); in the target split deployment the same code inserts the consolidated copy. Both paths are unit-tested.
+
+**Verified live:** provisioned a branch machine client → sale created → worker pushed to the real `/api/sync/push` on the same server → outbox `acked`, inbox + receipt (`duplicate`) written; pull with machine auth `200`, wrong secret `401`. Test client/rows cleaned afterwards. Unit: 5 central tests (apply, duplicate-by-message, hash/unknown-item rejects, 401, pull cursor).

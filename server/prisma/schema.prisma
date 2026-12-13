@@ -1510,3 +1510,22 @@ model MasterDataChangeLog {
   updatedById Int?    @map("UpdatedById")
   @@map("MasterDataChangeLog")
 }
+
+// POS Sync Phase 4: per-branch machine credentials for the central sync API. The secret itself
+// is never stored — only its SHA-256 hash (provisioned via sync/provisionClientCli.ts).
+model SyncClient {
+  clientId   String    @id @db.NVarChar(100)
+  secretHash String    @db.NVarChar(64)
+  branchId   String    @db.NVarChar(100)
+  companyId  String    @db.NVarChar(100)
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  createdBy   String? @map("CreatedBy") @db.NVarChar(30)
+  updatedBy   String? @map("UpdatedBy") @db.NVarChar(30)
+  createdById Int?    @map("CreatedById")
+  updatedById Int?    @map("UpdatedById")
+
+  @@index([branchId, isActive], map: "IX_SyncClients_Branch")
+  @@map("SyncClients")
+}
