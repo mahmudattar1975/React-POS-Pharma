@@ -153,4 +153,54 @@ test.describe('shift close reconciliation', () => {
     await dialog.getByRole('button', { name: 'Close Drawer' }).click();
     await expect(dialog.getByRole('heading', { name: 'Shift Closed' })).toBeVisible();
   });
+
+  test('print area is the Session Closing Summary sheet', async ({ page }) => {
+    const closeBody = {
+      id: 98,
+      openedAt: '2026-12-15T08:00:00.000Z',
+      closedAt: '2026-12-15T20:00:00.000Z',
+      openingFloat: 0,
+      paidIn: 0,
+      paidOut: 0,
+      closingAmount: 104.93,
+      cashSales: 104.93,
+      totalSales: 405.01,
+      totalReturns: 0,
+      drawerReturned: 0,
+      commissionEarned: 0,
+      expectedCash: 104.93,
+      cashVariance: 0,
+      totalDiscounts: 0,
+      netSales: 405.01,
+      paymentsByMethod: [
+        { method: 1, amount: 104.93, txnCount: 3 },
+        { method: 2, amount: 300.08, txnCount: 2 },
+      ],
+    };
+    await page.route('http://localhost:5000/Shift/ClosePreview', async (route) => {
+      await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: closeBody });
+    });
+    await page.route('http://localhost:5000/Shift/Close', async (route) => {
+      await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: closeBody });
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Close Drawer' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Cash Counted (SAR)').fill('104.93');
+    await dialog.getByRole('button', { name: 'Close Drawer' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Shift Closed' })).toBeVisible();
+
+    await page.emulateMedia({ media: 'print' });
+    const sheet = page.locator('#shift-close-print-area');
+    await expect(sheet.getByText('Session Closing Summary')).toBeVisible();
+    await expect(sheet.getByText('POS/00098').first()).toBeVisible();
+    await expect(sheet.getByText('Total: Cash')).toBeVisible();
+    await expect(sheet.getByText('104.93').first()).toBeVisible();
+    await expect(sheet.getByText('Total: Bank')).toBeVisible();
+    await expect(sheet.getByText('300.08').first()).toBeVisible();
+    await expect(sheet.getByText('Cash Real Closing Balance')).toBeVisible();
+    await expect(sheet.getByText('Cashier Signature:')).toBeVisible();
+    await page.screenshot({ path: 'C:/Users/User/AppData/Local/Temp/opencode/shift-close-print.png' });
+  });
 });

@@ -3,6 +3,7 @@ import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Alert, Stack
 import * as posApi from '../../api/posApi';
 import type { Shift, ShiftClosingReport } from '../../types/auth';
 import { formatMoney } from '../../utils/format';
+import ShiftClosePrintSummary from './ShiftClosePrintSummary';
 
 import { T, useT } from '../../i18n';
 
@@ -158,31 +159,23 @@ export default function ShiftHistoryDialog({ onClose }: { onClose: () => void })
             }
           `}</style>
           <div id="shift-history-print-area">
-            <Typography variant="h6"><T>Shift Closing Report</T></Typography>
-            <Typography variant="body2">
-              {tr('Shift')} #{shift.id}
-              {shift.terminalCode ? ` · ${tr('Terminal')}: ${shift.terminalCode}` : ''}
-              {` · ${new Date(shift.openedAt).toLocaleString()} → ${shift.closedAt ? new Date(shift.closedAt).toLocaleString() : ''}`}
-            </Typography>
-            <Stack spacing={0.5} sx={{ mt: 1 }}>
-              <Row label={tr('Opening Cash')} value={`${formatMoney(shift.openingFloat)} SAR`} />
-              <Row label={tr('Total Sales')} value={`${formatMoney(shift.totalSales ?? 0)} SAR`} />
-              <Row label={tr('Total Returns')} value={`${formatMoney(shift.totalReturns ?? 0)} SAR`} />
-              {(report.payments ?? []).map((p) => (
-                <Row key={p.method} label={`${tr(PAYMENT_METHOD_LABELS[p.method] ?? 'Other')} (${p.txnCount})`} value={`${formatMoney(p.amount)} SAR`} />
-              ))}
-              <Row label={tr('Paid in')} value={`${formatMoney(shift.paidIn ?? 0)} SAR`} />
-              <Row label={tr('Paid out')} value={`${formatMoney(shift.paidOut ?? 0)} SAR`} />
-              <Row label={tr('Expected Cash')} value={`${formatMoney(shift.expectedCash ?? 0)} SAR`} />
-              <Row label={tr('Counted Cash')} value={`${formatMoney(shift.closingAmount ?? 0)} SAR`} />
-              {variance !== null && (
-                <Row label={tr('Cash Variance')} value={`${variance >= 0 ? '+' : ''}${formatMoney(variance)} SAR`} bold />
-              )}
-              {variance !== null && variance !== 0 && (
-                <Row label={variance < 0 ? tr('Cash shortage') : tr('Cash overage')} value={shift.varianceReason ?? ''} />
-              )}
-              <Row label={tr('Commission Earned')} value={`${formatMoney(shift.commissionEarned ?? 0)} SAR`} />
-            </Stack>
+            <ShiftClosePrintSummary
+              data={{
+                id: shift.id,
+                openedAt: shift.openedAt,
+                closedAt: shift.closedAt ?? shift.openedAt,
+                cashierName: report.cashierSummary?.find(
+                  (c) => c.cashierId === (shift.closedByCashierId ?? shift.cashierId),
+                )?.cashierName ?? report.cashierSummary?.[0]?.cashierName ?? null,
+                openingFloat: shift.openingFloat,
+                paidIn: shift.paidIn,
+                paidOut: shift.paidOut,
+                paymentsByMethod: report.paymentsByMethod ?? report.payments,
+                totalSales: shift.totalSales ?? 0,
+                expectedCash: shift.expectedCash ?? 0,
+                closingAmount: shift.closingAmount,
+              }}
+            />
           </div>
         </>
       )}

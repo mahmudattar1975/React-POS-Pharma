@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Dialog, DialogTitle, DialogContent, DialogActions, TextField, Button, Alert, Stack, Typography, Divider } from '@mui/material';
 import { useShiftStore } from '../../store/shiftStore';
-import type { ShiftCloseResult } from '../../types/auth';
+import { useAuthStore } from '../../store/authStore';
+import ShiftClosePrintSummary from './ShiftClosePrintSummary';
+import type { ShiftCardNetworkTotal, ShiftCloseResult, ShiftPaymentAdjustmentRow } from '../../types/auth';
 import { formatMoney } from '../../utils/format';
 import { DENOMINATIONS, denominationLinesFromQuantities, denominationTotal as computeDenominationTotal } from '../../utils/denominations';
 
@@ -36,6 +38,7 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
   const cashierSummary = useShiftStore((s) => s.cashierSummary);
   const previewClose = useShiftStore((s) => s.previewClose);
   const lastClose = useShiftStore((s) => s.lastClose);
+  const cashierName = useAuthStore((s) => s.session?.fullName || s.session?.username || null);
   const clearLastClose = useShiftStore((s) => s.clearLastClose);
 
   // Live server preview (dotnet-pos recomputes expected cash from posted transactions; the
@@ -155,6 +158,8 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
                 value={`${formatMoney(p.amount)} SAR`}
               />
             ))}
+            <CardNetworkRows items={lastClose.paymentsByCardNetwork} tr={tr} />
+            <AdjustmentRows items={lastClose.adjustments} tr={tr} />
             <Divider />
             <Row label={tr('Paid in')} value={`${formatMoney(lastClose.paidIn ?? 0)} SAR`} />
             <Row label={tr('Paid out')} value={`${formatMoney(lastClose.paidOut ?? 0)} SAR`} />
@@ -200,40 +205,23 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
           }
         `}</style>
         <div id="shift-close-print-area">
-          <Typography variant="h6"><T>Shift Closing Report</T></Typography>
-          <Typography variant="body2">
-            {tr('Shift')} #{lastClose.id}
-            {lastClose.terminalCode ? ` · ${tr('Terminal')}: ${lastClose.terminalCode}` : ''}
-            {` · ${new Date(lastClose.openedAt).toLocaleString()} → ${new Date(lastClose.closedAt).toLocaleString()}`}
-          </Typography>
-          <Stack spacing={0.5} sx={{ mt: 1 }}>
-            <Row label={tr('Opening Cash')} value={`${formatMoney(lastClose.openingFloat)} SAR`} />
-            <Row label={tr('Total Sales')} value={`${formatMoney(lastClose.totalSales)} SAR`} />
-            <Row label={tr('Net Sales')} value={`${formatMoney(lastClose.netSales ?? lastClose.totalSales)} SAR`} />
-            <Row label={tr('Total Discounts')} value={`${formatMoney(lastClose.totalDiscounts ?? 0)} SAR`} />
-            <Row label={tr('VAT')} value={`${formatMoney(lastClose.totalVat ?? 0)} SAR`} />
-            <Row label={tr('Total Returns')} value={`${formatMoney(lastClose.totalReturns)} SAR`} />
-            <Row label={tr('Drawer returned')} value={`${formatMoney(lastClose.drawerReturned ?? 0)} SAR`} />
-            {(lastClose.paymentsByMethod ?? []).map((p) => (
-              <Row
-                key={p.method}
-                label={`${tr(PAYMENT_METHOD_LABELS[p.method] ?? 'Other')} (${p.txnCount})`}
-                value={`${formatMoney(p.amount)} SAR`}
-              />
-            ))}
-            <Row label={tr('Paid in')} value={`${formatMoney(lastClose.paidIn ?? 0)} SAR`} />
-            <Row label={tr('Paid out')} value={`${formatMoney(lastClose.paidOut ?? 0)} SAR`} />
-            <Row label={tr('Expected Cash')} value={`${formatMoney(lastClose.expectedCash)} SAR`} />
-            <Row label={tr('Counted Cash')} value={`${formatMoney(lastClose.closingAmount ?? 0)} SAR`} />
-            <Row label={tr('Cash Variance')} value={`${variance >= 0 ? '+' : ''}${formatMoney(variance)} SAR`} bold />
-            {variance !== 0 && (
-              <Row
-                label={variance < 0 ? tr('Cash shortage') : tr('Cash overage')}
-                value={lastClose.varianceReason ?? ''}
-              />
-            )}
-            <Row label={tr('Commission Earned')} value={`${formatMoney(lastClose.commissionEarned)} SAR`} />
-          </Stack>
+          <ShiftClosePrintSummary
+            data={{
+              id: lastClose.id,
+              openedAt: lastClose.openedAt,
+              closedAt: lastClose.closedAt,
+              cashierName,
+              openingFloat: lastClose.openingFloat,
+              paidIn: lastClose.paidIn,
+              paidOut: lastClose.paidOut,
+              paymentsByMethod: lastClose.paymentsByMethod,
+              totalDiscounts: lastClose.totalDiscounts,
+              netSales: lastClose.netSales,
+              totalSales: lastClose.totalSales,
+              expectedCash: lastClose.expectedCash,
+              closingAmount: lastClose.closingAmount,
+            }}
+          />
         </div>
       </Dialog>
     );
@@ -352,6 +340,8 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
                 value={`${formatMoney(p.amount)} SAR`}
               />
             ))}
+            <CardNetworkRows items={preview.paymentsByCardNetwork} tr={tr} />
+            <AdjustmentRows items={preview.adjustments} tr={tr} />
             <Row label={tr('Expected Cash')} value={`${formatMoney(preview.expectedCash)} SAR`} />
             <Row
               label={tr('Cash Variance')}
@@ -398,6 +388,53 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
         </Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+const CARD_NETWORK_LABELS: Record<string, string> = {
+  mada: 'Mada', visa: 'Visa', mastercard: 'MasterCard', amex: 'American Express', other: 'Other',
+};
+
+function networkLabel(network: string | null, tr: (s: string) => string): string {
+  return network ? tr(CARD_NETWORK_LABELS[network] ?? network) : tr('Unspecified');
+}
+
+// Card settlement split persisted at close: sits under the aggregate Card row so the printed
+// report reconciles to what the bank actually settles per network.
+function CardNetworkRows({ items, tr }: { items?: ShiftCardNetworkTotal[]; tr: (s: string) => string }) {
+  if (!items?.length) return null;
+  return (
+    <>
+      {items.map((n) => (
+        <Row
+          key={n.network ?? 'unspecified'}
+          label={`    ${tr('Card')} · ${networkLabel(n.network, tr)} (${n.txnCount})`}
+          value={`${formatMoney(n.amount)} SAR`}
+        />
+      ))}
+    </>
+  );
+}
+
+function adjustmentMethodText(method: number, network: string | null, tr: (s: string) => string): string {
+  const base = tr(PAYMENT_METHOD_LABELS[method] ?? 'Other');
+  return method === 2 && network ? `${base} (${networkLabel(network, tr)})` : base;
+}
+
+// Corrections applied to this shift's payments. The closing snapshot is never restated, so
+// these lines are the reconciliation between the snapshot classification and the live legs.
+function AdjustmentRows({ items, tr }: { items?: ShiftPaymentAdjustmentRow[]; tr: (s: string) => string }) {
+  if (!items?.length) return null;
+  return (
+    <>
+      {items.map((a) => (
+        <Row
+          key={a.id}
+          label={`${tr('Adjusted')} #${a.paymentId}: ${adjustmentMethodText(a.oldMethod, a.oldCardNetwork, tr)} → ${adjustmentMethodText(a.newMethod, a.newCardNetwork, tr)}`}
+          value={`${formatMoney(a.amount)} SAR`}
+        />
+      ))}
+    </>
   );
 }
 
