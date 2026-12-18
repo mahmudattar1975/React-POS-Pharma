@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Alert, Autocomplete, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   Divider, FormControl, FormControlLabel, IconButton, InputLabel, List, ListItemButton,
@@ -16,8 +16,9 @@ import type { Item, PackLevel } from '../../types/catalog';
 import type { PurchaseInvoice, PurchaseLine } from '../../types/purchasing';
 import { PARTY_TYPE_FLAG, type PartyTypeFlag } from '../../types/party';
 import { buildPartyTable } from '../../utils/party';
-import { computePurchaseTotals, dilutedUnitCost, discountInputToFraction, formatDiscountInput, formatDiscountPercent, lastPurchaseUnitPrice, previewPurchaseLine, pricePurchaseLine } from '../../utils/purchasing';
+import { computePurchaseTotals, dilutedUnitCost, discountInputToFraction, formatDiscountInput, formatDiscountPercent, lastBatchPurchasePrice, lastPurchaseUnitPrice, previewPurchaseLine, pricePurchaseLine } from '../../utils/purchasing';
 import { itemCodes, itemTracksExpiry } from '../../utils/itemMaster';
+import { gs1LookupCodes, looksLikeGs1, parseGs1 } from '../../utils/gs1';
 import { PACK_LEVEL_LABEL_PLURAL, purchasePackLevels } from '../../utils/packUnits';
 import { cleanVatNumberInput, isVatNumberComplete, isVatNumberEmptyOrComplete } from '../../utils/vat';
 import { ISO_DATE_BOUNDS, isValidIsoDate } from '../../utils/date';
@@ -25,6 +26,7 @@ import { alertWithSound } from '../../utils/alertSound';
 import { formatMoney, formatQty, formatUnitPrice } from '../../utils/format';
 import { useCatalogStore } from '../../store/catalogStore';
 import { usePurchasingStore } from '../../store/purchasingStore';
+import { hasDraftContent, usePurchaseInvoiceDraftStore, type PurchaseInvoiceDraft } from '../../store/purchaseInvoiceDraftStore';
 import { useBranchPurchases } from '../../store/branchSelectors';
 import { useCostCenterStore } from '../../store/costCenterStore';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -67,54 +69,66 @@ export default function PurchaseInvoicePage() {
   const centers = useCostCenterStore((s) => s.centers);
   const defaultCostCenterId = useSettingsStore((s) => s.settings.costCenterId);
   const postingCenters = useMemo(() => centers.filter((c) => c.isActive && c.IsPostingAllowed), [centers]);
+  const saveDraft = usePurchaseInvoiceDraftStore((s) => s.saveDraft);
+  const clearDraft = usePurchaseInvoiceDraftStore((s) => s.clearDraft);
+  // The unposted draft from the last visit to this page, read once. Leaving for another page
+  // (Item Master, Vendors, the POS...) unmounts this component, so without it every field below
+  // restarted blank on return; the persist effect further down keeps it current as fields change.
+  const [initialDraft] = useState(() => usePurchaseInvoiceDraftStore.getState().draft);
 
   // ---- header fields
   // The party can be either side of the legacy FCODCSVN master: a supplier (type_flag 1, the normal
   // purchase) or a real customer account (type_flag 2, e.g. a buy-back / customer return). The
   // POS walk-in placeholder is deliberately never offered - it is a till default, not an account.
-  const [partyType, setPartyType] = useState<PartyTypeFlag>(PARTY_TYPE_FLAG.vendor);
-  const [partyId, setPartyId] = useState('');
-  const [costCenterId, setCostCenterId] = useState<string | undefined>(defaultCostCenterId);
-  const [newPartyOpen, setNewPartyOpen] = useState(false);
-  const [newPartyNameEn, setNewPartyNameEn] = useState('');
-  const [newPartyNameAr, setNewPartyNameAr] = useState('');
-  const [newPartyPhone, setNewPartyPhone] = useState('');
-  const [newPartyVat, setNewPartyVat] = useState('');
-  const [newPartyGln, setNewPartyGln] = useState('');
-  const [vendorInvoiceNo, setVendorInvoiceNo] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [notes, setNotes] = useState('');
+  const [partyType, setPartyType] = useState<PartyTypeFlag>(initialDraft?.partyType ?? PARTY_TYPE_FLAG.vendor);
+  const [partyId, setPartyId] = useState(initialDraft?.partyId ?? '');
+  const [costCenterId, setCostCenterId] = useState<string | undefined>(
+    initialDraft ? initialDraft.costCenterId : defaultCostCenterId,
+  );
+  const [newPartyOpen, setNewPartyOpen] = useState(initialDraft?.newPartyOpen ?? false);
+  const [newPartyNameEn, setNewPartyNameEn] = useState(initialDraft?.newPartyNameEn ?? '');
+  const [newPartyNameAr, setNewPartyNameAr] = useState(initialDraft?.newPartyNameAr ?? '');
+  const [newPartyPhone, setNewPartyPhone] = useState(initialDraft?.newPartyPhone ?? '');
+  const [newPartyVat, setNewPartyVat] = useState(initialDraft?.newPartyVat ?? '');
+  const [newPartyGln, setNewPartyGln] = useState(initialDraft?.newPartyGln ?? '');
+  const [vendorInvoiceNo, setVendorInvoiceNo] = useState(initialDraft?.vendorInvoiceNo ?? '');
+  const [date, setDate] = useState(initialDraft?.date ?? new Date().toISOString().slice(0, 10));
+  const [notes, setNotes] = useState(initialDraft?.notes ?? '');
 
   // ---- line entry
-  const [selectedItem, setSelectedItem] = useState<Item | null>(null);
+  const [selectedItem, setSelectedItem] = useState<Item | null>(
+    () => (initialDraft?.selectedItemId ? (items.find((i) => i.id === initialDraft.selectedItemId) ?? null) : null),
+  );
   // POS-style item search: one field takes a scanned barcode OR a typed name/SKU and shows a short
   // suggestion list underneath, so purchase entry finds items exactly the way the till does.
-  const [itemQuery, setItemQuery] = useState('');
+  const [itemQuery, setItemQuery] = useState(initialDraft?.itemQuery ?? '');
   const [isItemSearchFocused, setIsItemSearchFocused] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const itemSearchRef = useRef<HTMLInputElement>(null);
-  const [qty, setQty] = useState('');
-  const [bonusQty, setBonusQty] = useState('');
-  const [batchNo, setBatchNo] = useState('');
-  const [expiryDate, setExpiryDate] = useState('');
-  const [unitPurchasePrice, setUnitPurchasePrice] = useState('');
+  const qtyRef = useRef<HTMLInputElement>(null);
+  const vendorInvoiceNoRef = useRef<HTMLInputElement>(null);
+  const [qty, setQty] = useState(initialDraft?.qty ?? '');
+  const [bonusQty, setBonusQty] = useState(initialDraft?.bonusQty ?? '');
+  const [batchNo, setBatchNo] = useState(initialDraft?.batchNo ?? '');
+  const [expiryDate, setExpiryDate] = useState(initialDraft?.expiryDate ?? '');
+  const [unitPurchasePrice, setUnitPurchasePrice] = useState(initialDraft?.unitPurchasePrice ?? '');
   // Selling price for this line (at the received pack level). Auto-mirrors the purchase price
   // until the cashier types a different value; for a repeat item it starts from the last
   // purchase record's sale price (see selectItem).
-  const [salePrice, setSalePrice] = useState('');
-  const [salePriceAuto, setSalePriceAuto] = useState(true);
+  const [salePrice, setSalePrice] = useState(initialDraft?.salePrice ?? '');
+  const [salePriceAuto, setSalePriceAuto] = useState(initialDraft?.salePriceAuto ?? true);
   // Packed items: which unit this delivery line is written in. Price/qty/bonus are all in it.
-  const [receiveUnit, setReceiveUnit] = useState<PackLevel>('box');
+  const [receiveUnit, setReceiveUnit] = useState<PackLevel>(initialDraft?.receiveUnit ?? 'box');
   // Up to three cascading vendor discount tiers, entered as fractions like the legacy screen's
   // em_11-1..3 fields (0.1667 = 16.67%). All three inputs stay visible on screen (the vendor may
   // quote 1, 2 or 3 successive discounts on the same invoice); leaving one empty simply means
   // that tier is 0, so the cascade stops there.
-  const [discountPercent1, setDiscountPercent1] = useState('');
-  const [discountPercent2, setDiscountPercent2] = useState('');
-  const [discountPercent3, setDiscountPercent3] = useState('');
-  const [lines, setLines] = useState<PurchaseLine[]>([]);
+  const [discountPercent1, setDiscountPercent1] = useState(initialDraft?.discountPercent1 ?? '');
+  const [discountPercent2, setDiscountPercent2] = useState(initialDraft?.discountPercent2 ?? '');
+  const [discountPercent3, setDiscountPercent3] = useState(initialDraft?.discountPercent3 ?? '');
+  const [lines, setLines] = useState<PurchaseLine[]>(initialDraft?.lines ?? []);
   // When set, the line-entry panel is editing this line instead of adding a new one.
-  const [editingLineId, setEditingLineId] = useState<string | null>(null);
+  const [editingLineId, setEditingLineId] = useState<string | null>(initialDraft?.editingLineId ?? null);
   const [posted, setPosted] = useState<PurchaseInvoice | null>(null);
   // The posted invoice currently loaded into the form for correction. Null = create mode.
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
@@ -130,6 +144,53 @@ export default function PurchaseInvoicePage() {
   // the party number, name, VAT, GLN or phone number. The owner can type "PUR-000001" and jump
   // straight to the edit action on that row.
   const [historyFilter, setHistoryFilter] = useState('');
+
+  // Keep the unposted draft current so leaving this page (and coming back) restores the form
+  // exactly as left. While a POSTED invoice is loaded for correction this is skipped: the form
+  // then holds that document's values, not the draft's, and resurrecting edit mode after a
+  // navigation would be wrong - the saved draft is the create-mode form from before the edit,
+  // and the posted invoice itself is untouched until an edit is saved (stock reversal happens
+  // only at save time), so losing the in-progress edit on navigation cannot move stock.
+  useEffect(() => {
+    if (editing) return;
+    const draft: PurchaseInvoiceDraft = {
+      partyType,
+      partyId,
+      costCenterId,
+      vendorInvoiceNo,
+      date,
+      notes,
+      lines,
+      selectedItemId: selectedItem?.id ?? null,
+      itemQuery,
+      qty,
+      bonusQty,
+      batchNo,
+      expiryDate,
+      unitPurchasePrice,
+      salePrice,
+      salePriceAuto,
+      receiveUnit,
+      discountPercent1,
+      discountPercent2,
+      discountPercent3,
+      editingLineId,
+      newPartyOpen,
+      newPartyNameEn,
+      newPartyNameAr,
+      newPartyPhone,
+      newPartyVat,
+      newPartyGln,
+    };
+    if (hasDraftContent(draft)) saveDraft(draft);
+    else clearDraft();
+  }, [
+    editing, partyType, partyId, costCenterId, vendorInvoiceNo, date, notes, lines,
+    selectedItem, itemQuery, qty, bonusQty, batchNo, expiryDate, unitPurchasePrice,
+    salePrice, salePriceAuto, receiveUnit, discountPercent1, discountPercent2,
+    discountPercent3, editingLineId, newPartyOpen, newPartyNameEn, newPartyNameAr,
+    newPartyPhone, newPartyVat, newPartyGln, saveDraft, clearDraft,
+  ]);
   const printingParty = printing
     ? vendors.find(
         (v) =>
@@ -207,15 +268,20 @@ export default function PurchaseInvoicePage() {
       : null;
   // Same substring match as the POS (name AR/EN or ANY scannable code). Capped short because the
   // list hangs under one field; Enter takes the highlighted row, or the first one.
+  // Multi-term AND + GS1: every space-separated term must match, or the whole
+  // input is a GS1 DataMatrix scan resolved by GTIN (see utils/gs1).
   const itemSuggestions = useMemo(() => {
-    const q = itemQuery.trim().toLowerCase();
-    if (!q) return [];
+    const termsLower = itemQuery.trim().split(/\s+/).filter((t) => t.length > 0).map((t) => t.toLowerCase());
+    if (!termsLower.length) return [];
+    const gs1Codes = gs1LookupCodes(itemQuery);
     return items
       .filter(
         (i) =>
-          i.nameEn.toLowerCase().includes(q) ||
-          i.nameAr.includes(q) ||
-          itemCodes(i).some((code) => code.toLowerCase().includes(q)),
+          (gs1Codes !== null && itemCodes(i).some((code) => gs1Codes.includes(code))) ||
+          termsLower.every((term) =>
+            i.nameEn.toLowerCase().includes(term) ||
+            i.nameAr.includes(term) ||
+            itemCodes(i).some((code) => code.toLowerCase().includes(term))),
       )
       .slice(0, 8);
   }, [items, itemQuery]);
@@ -274,25 +340,28 @@ export default function PurchaseInvoicePage() {
     setSelectedItem(item);
     setItemQuery('');
     setHighlightedIndex(-1);
+    // Default from the newest posted purchase in this app; for an item whose history only
+    // exists as stock (opening/ERP batches, never bought here) fall back to the newest
+    // batch's purchase price so the field is not left blank to retype.
     const lastPrice = lastPurchaseUnitPrice(
       item,
       invoices,
       item.pack ? receiveUnit : undefined,
       editing?.id,
+    ) ?? lastBatchPurchasePrice(
+      item,
+      useCatalogStore.getState().batches,
+      item.pack ? receiveUnit : undefined,
     );
     setUnitPurchasePrice(lastPrice !== null ? String(lastPrice) : '');
-    // Batch/expiry default like the price does: same-item draft line first (second line of a
-    // split delivery), else the item's most recent stock batch. Only fills empty fields, so a
-    // cashier-typed lot is never overwritten - and scanning a repeat item enables Add Line
-    // without re-typing identity fields (the usual reason it looked stuck on line 2).
-    const lastDraftLine = [...lines].reverse().find((l) => l.itemId === item.id);
-    const lastStockBatch = useCatalogStore.getState().batches
-      .filter((b) => b.itemId === item.id)
-      .sort((a, b) => b.receivedDate.localeCompare(a.receivedDate))[0];
-    const prefillBatchNo = lastDraftLine?.batchNo ?? lastStockBatch?.batchNo ?? '';
-    const prefillExpiry = lastDraftLine?.expiryDate ?? lastStockBatch?.expiryDate ?? '';
-    if (prefillBatchNo && !batchNo) setBatchNo(prefillBatchNo);
-    if (prefillExpiry && itemTracksExpiry(item) && !expiryDate) setExpiryDate(prefillExpiry);
+    // Batch/Lot and Expiry are deliberately NOT prefilled from history: both are printed on the
+    // paper being received today, and silently carrying a previous delivery's values over would
+    // stock this delivery under the wrong batch/expiry. Selecting an item starts blank — unless
+    // the selection came from scanning the pack's own GS1 DataMatrix, whose AI(10)/AI(17) are
+    // this delivery's batch/expiry by definition.
+    const scannedGs1 = looksLikeGs1(itemQuery) ? parseGs1(itemQuery) : undefined;
+    setBatchNo(scannedGs1?.batchNo ?? '');
+    setExpiryDate(scannedGs1?.expiryDate ?? '');
     // Sale price carries over from the last purchase record (its batch sale price, else the
     // master price); a first-time item starts blank and mirrors the purchase price as typed.
     const lastBatch = useCatalogStore.getState().batches
@@ -306,8 +375,9 @@ export default function PurchaseInvoicePage() {
       setSalePrice('');
       setSalePriceAuto(true);
     }
-    if (!itemTracksExpiry(item)) setExpiryDate('');
-    itemSearchRef.current?.focus();
+    // The cashier scanned/typed this item to enter its quantity next - land in Qty, not back in
+    // the search box they just used. (Removing the item chip still returns focus to search.)
+    qtyRef.current?.focus();
   }
 
   function submitItemSearch() {
@@ -365,6 +435,8 @@ export default function PurchaseInvoicePage() {
       setLines((ls) => [...ls, line]);
     }
     resetLineEntry();
+    // The next line starts as a scan/search, so put the cursor straight back in the item search.
+    itemSearchRef.current?.focus();
   }
 
   // Load a line back into the entry panel, with its tier rates restored as the whole percentages
@@ -453,6 +525,10 @@ export default function PurchaseInvoicePage() {
       resetLineEntry();
       setVendorInvoiceNo('');
       setNotes('');
+      // Ready for the next document: the item search cannot take focus yet (it stays disabled
+      // until a vendor invoice no. is typed), so land in that field - typing it unlocks the
+      // search. Deferred a frame so the reset above has rendered before focus moves.
+      requestAnimationFrame(() => vendorInvoiceNoRef.current?.focus());
     } catch (err) {
       // The store validates every line and checks the old stock is still on hand before touching
       // anything, so reaching here means nothing moved and the entered form is preserved for retry.
@@ -686,6 +762,7 @@ export default function PurchaseInvoicePage() {
 
             <Stack direction="row" spacing={1.5}>
               <TextField
+                inputRef={vendorInvoiceNoRef}
                 label={partyType === PARTY_TYPE_FLAG.customer ? 'Customer document no' : "Vendor's invoice no"}
                 value={vendorInvoiceNo}
                 onChange={(e) => setVendorInvoiceNo(e.target.value)}
@@ -840,7 +917,8 @@ export default function PurchaseInvoicePage() {
                       // Re-express the default price in the newly chosen unit (the owner can still
                       // overwrite the field afterwards).
                       if (selectedItem) {
-                        const lastPrice = lastPurchaseUnitPrice(selectedItem, invoices, next, editing?.id);
+                        const lastPrice = lastPurchaseUnitPrice(selectedItem, invoices, next, editing?.id)
+                          ?? lastBatchPurchasePrice(selectedItem, useCatalogStore.getState().batches, next);
                         if (lastPrice !== null) setUnitPurchasePrice(String(lastPrice));
                       }
                     }}
@@ -852,6 +930,7 @@ export default function PurchaseInvoicePage() {
                 </FormControl>
               )}
               <TextField
+                inputRef={qtyRef}
                 label={selectedItem?.pack ? `Qty (paid, ${PACK_LEVEL_LABEL_PLURAL[receiveUnit].toLowerCase()})` : 'Qty (paid)'}
                 type="number"
                 value={qty}

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Alert, Autocomplete, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent,
+  Alert, Autocomplete, Box, Button, Checkbox, Chip, createFilterOptions, Dialog, DialogActions, DialogContent,
   DialogTitle, Divider, FormControlLabel, IconButton, Paper,
   Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
   Typography,
@@ -22,8 +22,13 @@ import {
   pricePurchaseLine,
   purchaseReturnLineKey,
   returnedQuantitiesByLine,
+  splitReturnQty,
 } from '../../utils/purchasing';
+import { itemCodes } from '../../utils/itemMaster';
+import { matchesGs1Scan } from '../../utils/gs1';
 import { useCatalogStore } from '../../store/catalogStore';
+
+const itemNameFilter = createFilterOptions<Item>();
 import { usePurchasingStore } from '../../store/purchasingStore';
 import { useBranchPurchases } from '../../store/branchSelectors';
 import { useCostCenterStore } from '../../store/costCenterStore';
@@ -174,6 +179,14 @@ export default function ReturnPurchaseInvoicePage() {
           : line
       )
     );
+  }
+
+  // The owner counts the physical units going back, not the paid/free split behind them: typing
+  // that total re-splits it in the proportion still returnable (bought 100 paid + 25 bonus,
+  // returning 20 sends back 16 paid + 4 bonus). Paid/Bonus stay editable by hand afterwards.
+  function updateLineTotal(line: PurchaseLine, totalQty: number) {
+    const remaining = remainingFor(line);
+    updateLine(line.id, splitReturnQty(totalQty, remaining.qty, remaining.bonusQty));
   }
 
   function resetLineEntry() {
@@ -443,7 +456,7 @@ export default function ReturnPurchaseInvoicePage() {
           <Stack spacing={2}>
             {!originalInvoice && (
               <>
-                <Autocomplete options={items} value={selectedItem} onChange={(_, v) => setSelectedItem(v)} getOptionLabel={(o) => o.nameEn} renderInput={(params) => <TextField {...params} label={tr('Search item')} size="small" />} />
+                <Autocomplete options={items} value={selectedItem} onChange={(_, v) => setSelectedItem(v)} getOptionLabel={(o) => o.nameEn} filterOptions={(options, state) => { const byName = itemNameFilter(options, state); const byGs1 = options.filter((o) => matchesGs1Scan(itemCodes(o), state.inputValue)); return byGs1.length ? [...byGs1, ...byName.filter((o) => !byGs1.includes(o))] : byName; }} renderInput={(params) => <TextField {...params} label={tr('Search item')} size="small" />} />
                 <Stack direction="row" spacing={2}>
                   <TextField label={tr('Qty')} type="number" value={qty} onChange={(e) => setQty(e.target.value)} size="small" fullWidth />
                   <TextField label={tr('Bonus')} type="number" value={bonusQty} onChange={(e) => setBonusQty(e.target.value)} size="small" fullWidth />
@@ -522,6 +535,7 @@ export default function ReturnPurchaseInvoicePage() {
                         <TableCell><T>Item</T></TableCell>
                         <TableCell align="right"><T>Paid qty</T></TableCell>
                         <TableCell align="right"><T>Bonus qty</T></TableCell>
+                        <TableCell align="right"><T>Total return qty</T></TableCell>
                         <TableCell><T>Batch</T></TableCell>
                         {originalInvoice && <TableCell align="right"><T>Still returnable</T></TableCell>}
                         <TableCell align="right"><T>Total</T></TableCell>
@@ -554,6 +568,16 @@ export default function ReturnPurchaseInvoicePage() {
                                 slotProps={{ htmlInput: { min: 0, 'aria-label': `Return bonus qty ${l.itemNameEn}` } }}
                               />
                             </TableCell>
+                            <TableCell align="right">
+                              <TextField
+                                type="number"
+                                size="small"
+                                value={(l.qty + (l.bonusQty || 0)) || ''}
+                                onChange={(e) => updateLineTotal(l, Number(e.target.value))}
+                                sx={{ width: 90 }}
+                                slotProps={{ htmlInput: { min: 0, 'aria-label': `Total return qty ${l.itemNameEn}` } }}
+                              />
+                            </TableCell>
                             <TableCell>{l.batchNo}</TableCell>
                             {originalInvoice && (
                               <TableCell align="right">{formatQty(remaining.qty)} + {formatQty(remaining.bonusQty)} <T>bonus</T></TableCell>
@@ -570,6 +594,11 @@ export default function ReturnPurchaseInvoicePage() {
                     </TableBody>
                   </Table>
                 </TableContainer>
+                <Typography variant="caption" color="text.secondary">
+                  <T>Type the total quantity being returned and the Paid/Bonus quantities split in the
+                  original purchase proportion (e.g. bought 100 paid + 25 bonus, returning 20 sends back
+                  16 paid + 4 bonus). Paid and Bonus can still be adjusted by hand.</T>
+                </Typography>
               </>
             )}
             {overReturnedLines.length > 0 && (
