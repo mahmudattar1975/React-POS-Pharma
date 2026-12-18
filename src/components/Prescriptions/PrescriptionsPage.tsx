@@ -44,19 +44,20 @@ export default function PrescriptionsPage() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [labels, setLabels] = useState<PrescriptionLabel[]>([]);
 
-  // Statuses are recomputed at read time: a record captured 40 days ago is expired today even if
-  // it was stored as 'active'. Cancelled/blocked stay exactly as the pharmacy set them.
+  // Multi-term "AND" search: all whitespace-separated terms must match as substring in
+  // prescription number, patient national ID, patient name, or wasfaty reference number.
   const rows = useMemo(() => {
-    const wanted = query.trim().toLowerCase();
+    const terms = query.trim().split(/\s+/).filter((t) => t.length > 0);
+    const termsLower = terms.map((t) => t.toLowerCase());
     return prescriptions
       .map((rx) => withStatus(rx))
       .filter((rx) => {
-        if (!wanted) return true;
-        return (
-          rx.prescriptionNo.toLowerCase().includes(wanted) ||
-          rx.patientNationalId.includes(wanted) ||
-          (rx.patientName?.toLowerCase().includes(wanted) ?? false) ||
-          (rx.wasfatyReferenceNo?.toLowerCase().includes(wanted) ?? false)
+        if (!terms.length) return true;
+        return termsLower.every((term) =>
+          rx.prescriptionNo.toLowerCase().includes(term) ||
+          rx.patientNationalId.includes(term) ||
+          (rx.patientName?.toLowerCase().includes(term) ?? false) ||
+          (rx.wasfatyReferenceNo?.toLowerCase().includes(term) ?? false)
         );
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));

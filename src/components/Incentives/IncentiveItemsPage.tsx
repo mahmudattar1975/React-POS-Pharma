@@ -94,19 +94,19 @@ export default function IncentiveItemsPage() {
     ? items.find((it) => it.itemId === form.itemId)
     : undefined;
 
-  // Same substring match as POS: English/Arabic name or ANY scannable code, capped to a short list.
+  // Multi-term "AND" search: all whitespace-separated terms must match as substring
   const itemSuggestions = useMemo(() => {
-    const q = itemQuery.trim().toLowerCase();
-    if (!q) return [];
-    // Ignore the label shown after a selection so it doesn't filter itself down to one row.
-    const selected = catalogItems.find((i) => i.barcode === form.itemId || i.id === form.itemId);
-    if (selected && q === `${selected.nameEn} (${itemCodes(selected).join(' / ')})`.toLowerCase()) return [];
+    const terms = itemQuery.trim().split(/\s+/).filter((t) => t.length > 0);
+    const termsLower = terms.map((t) => t.toLowerCase());
+    if (!terms.length) return [];
     return catalogItems
       .filter(
         (i) =>
-          i.nameEn.toLowerCase().includes(q) ||
-          i.nameAr.includes(q) ||
-          itemCodes(i).some((code) => code.toLowerCase().includes(q))
+          termsLower.every((term) =>
+            i.nameEn.toLowerCase().includes(term) ||
+            i.nameAr.includes(term) ||
+            itemCodes(i).some((code) => code.toLowerCase().includes(term))
+          )
       )
       .slice(0, 8);
   }, [catalogItems, itemQuery, form.itemId]);

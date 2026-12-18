@@ -69,18 +69,19 @@ export default function OfferFormDialog({ open, items, offers, offer, onSave, on
     }
   }, [open, offer, items]);
 
-  // Same search as POS and Incentive Items: EN/AR name or any scannable code.
+  // Multi-term "AND" search: all whitespace-separated terms must match as substring
   const itemSuggestions = useMemo(() => {
-    const q = itemQuery.trim().toLowerCase();
-    if (!q) return [];
-    const selected = items.find((i) => i.id === itemId);
-    if (selected && q === `${selected.nameEn} (${itemCodes(selected).join(' / ')})`.toLowerCase()) return [];
+    const terms = itemQuery.trim().split(/\s+/).filter((t) => t.length > 0);
+    const termsLower = terms.map((t) => t.toLowerCase());
+    if (!terms.length) return [];
     return items
       .filter(
         (i) =>
-          i.nameEn.toLowerCase().includes(q) ||
-          i.nameAr.includes(q) ||
-          itemCodes(i).some((code) => code.toLowerCase().includes(q))
+          termsLower.every((term) =>
+            i.nameEn.toLowerCase().includes(term) ||
+            i.nameAr.includes(term) ||
+            itemCodes(i).some((code) => code.toLowerCase().includes(term))
+          )
       )
       .slice(0, 8);
   }, [items, itemQuery, itemId]);

@@ -1,14 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
-import { Box, Typography, TextField, Table, TableHead, TableRow, TableCell, TableBody, Paper, Chip, Select, MenuItem } from '@mui/material';
+import { Box, Typography, TextField, Table, TableHead, TableRow, TableCell, TableBody, Paper, Chip, Select, MenuItem, Stack } from '@mui/material';
 import { useCatalogStore } from '../../store/catalogStore';
-import { useBranchBatches } from '../../store/branchSelectors';
+import { useBranchBatches, useBranchReceivingLog } from '../../store/branchSelectors';
 import { isExpired, isNearExpiry, daysUntil } from '../../utils/fefo';
 import { CONTROLLED_STATUS_LABEL, CONTROLLED_STATUS_OPTIONS } from '../../utils/controlledSubstances';
 import type { ControlledStatus } from '../../types/catalog';
 import { resolveSalePrice } from '../../utils/pricing';
 import { formatPackShort, tabletsPerBox } from '../../utils/packUnits';
 import { itemCodes } from '../../utils/itemMaster';
-import { formatDiscountPercent } from '../../utils/purchasing';
+import { formatDiscountPercent, purchaseReturnLineKey } from '../../utils/purchasing';
 import { formatQty, formatUnitPrice } from '../../utils/format';
 
 import { T, useT } from '../../i18n';
@@ -17,24 +17,47 @@ export default function InventoryPage() {
   const setControlledStatus = useCatalogStore((s) => s.setControlledStatus);
   const items = useCatalogStore((s) => s.items);
   const batches = useBranchBatches();
+  const receivingLog = useBranchReceivingLog();
   const [filter, setFilter] = useState('');
+  // Stock history defaults to purchases only: batches received from a supplier (purchase
+  // invoices and direct vendor receiving). Batches with no local receiving event - seeded,
+  // opening or ERP-synced stock - stay visible so opening stock never vanishes from the expiry
+  // watch; only batches received solely as head-office transfers are hidden in this view.
+  const [sourceFilter, setSourceFilter] = useState<'purchase' | 'all'>('purchase');
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const purchaseBatchKeys = useMemo(() => {
+    const vendorKeys = new Set<string>();
+    const headOfficeKeys = new Set<string>();
+    for (const event of receivingLog) {
+      const key = purchaseReturnLineKey(event.itemId, event.batchNo);
+      (event.source === 'vendor' ? vendorKeys : headOfficeKeys).add(key);
+    }
+    return (itemId: string, batchNo: string) => {
+      const key = purchaseReturnLineKey(itemId, batchNo);
+      return vendorKeys.has(key) || !headOfficeKeys.has(key);
+    };
+  }, [receivingLog]);
 
   // Index items by id once: batches.map + items.find per keystroke was O(batches x items),
   // which freezes this page at real catalogue size. Lookup is O(1) per batch now.
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const rows = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const terms = filter.trim().split(/\s+/).filter((t) => t.length > 0);
+    const termsLower = terms.map((t) => t.toLowerCase());
     return batches
       .map((b) => ({ batch: b, item: itemById.get(b.itemId)! }))
-      .filter((r) => r.item && (!q || r.item.nameEn.toLowerCase().includes(q) || r.item.nameAr.includes(q) || itemCodes(r.item).some((code) => code.toLowerCase().includes(q)) || (r.item.itemCode ?? '').toLowerCase().includes(q) || (r.item.itemNo !== undefined && String(r.item.itemNo).includes(q))))
+      .filter((r) => r.item && (sourceFilter === 'all' || purchaseBatchKeys(r.batch.itemId, r.batch.batchNo)) && (
+        // Multi-term "AND": every term must match as substring in nameEn, nameAr, codes
+        termsLower.every((term) => r.item.nameEn.toLowerCase().includes(term) || r.item.nameAr.includes(term) || itemCodes(r.item).some((code) => code.toLowerCase().includes(term)) || (r.item.itemCode ?? '').toLowerCase().includes(term) || (r.item.itemNo !== undefined && String(r.item.itemNo).includes(term)))
+      ))
       .sort((a, b) => {
         if (a.batch.expiryDate === null && b.batch.expiryDate === null) return 0;
         if (a.batch.expiryDate === null) return 1;
         if (b.batch.expiryDate === null) return -1;
         return a.batch.expiryDate.localeCompare(b.batch.expiryDate);
       });
-  }, [batches, itemById, filter]);
+  }, [batches, itemById, filter, sourceFilter, purchaseBatchKeys]);
 
   const nearExpiryCount = rows.filter((r) => isNearExpiry(r.batch.expiryDate) && r.batch.qtyOnHand > 0).length;
 
@@ -47,16 +70,32 @@ export default function InventoryPage() {
           label={`${nearExpiryCount}${tr(" batch(es) expiring within 60 days")}`}
         />
       )}
-      <TextField
-        inputRef={inputRef}
-        autoFocus
-        fullWidth
-        label={tr('Scan barcode or type item name / SKU')}
-        size="small"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        sx={{ mb: 2 }}
-      />
+      <Stack direction="row" spacing={1.5} sx={{ mb: 2, alignItems: 'flex-start' }}>
+        <TextField
+          inputRef={inputRef}
+          autoFocus
+          fullWidth
+          label={tr('Scan barcode or type item name / SKU')}
+          size="small"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <Select
+          size="small"
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value as 'purchase' | 'all')}
+          inputProps={{ 'aria-label': 'Source' }}
+          sx={{ minWidth: 170 }}
+        >
+          <MenuItem value="purchase"><T>Purchases only</T></MenuItem>
+          <MenuItem value="all"><T>All batches</T></MenuItem>
+        </Select>
+      </Stack>
+      {sourceFilter === 'purchase' && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+          <T>Showing batches received from purchases. Head-office transfers are hidden — switch Source to All batches to see them.</T>
+        </Typography>
+      )}
       <Paper variant="outlined">
         <Table size="small">
           <TableHead>
