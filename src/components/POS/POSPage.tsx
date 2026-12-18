@@ -44,6 +44,7 @@ import { useCustomerDisplayStore } from '../../store/customerDisplayStore';
 import { useScientificMaterialStore } from '../../store/scientificMaterialStore';
 import { checkPrice, type PriceCheckResult } from '../../utils/priceCheck';
 import { matchesAllTerms } from '../../utils/searchTerms';
+import { gs1LookupCodes } from '../../utils/gs1';
 import { matchesScannerTerminator, normalizeScannerValue, scannerTerminatorKey } from '../../utils/scannerConfig';
 import { formatMoney, formatQty } from '../../utils/format';
 import type { SaleHeader, SaleLine, Payment, ZatcaSubmissionStatus, PrescriptionInfo } from '../../types/sales';
@@ -177,8 +178,14 @@ export default function POSPage() {
   // Plain Enter without a highlighted suggestion still goes through exact scan (handleScanSubmit).
   const suggestions = useMemo(() => {
     if (!scanValue.trim()) return [];
+    // GS1 DataMatrix scan typed/pasted into the till box: match by GTIN candidates
+    // against the same precomputed haystack (codes are in it), computed once per keystroke.
+    const gs1Codes = gs1LookupCodes(scanValue);
     return items
-      .filter((i) => matchesAllTerms(searchHaystackById.get(i.id) ?? '', scanValue))
+      .filter((i) => {
+        const haystack = searchHaystackById.get(i.id) ?? '';
+        return matchesAllTerms(haystack, scanValue) || (gs1Codes?.some((code) => haystack.includes(code)) ?? false);
+      })
       .slice(0, 8);
   }, [items, scanValue, searchHaystackById]);
   const dropdownOpen = isSearchFocused && suggestions.length > 0;

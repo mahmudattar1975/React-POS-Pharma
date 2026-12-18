@@ -16,6 +16,7 @@ import type { IncentiveItem, IncentiveType } from '../../types/incentive';
 import { formatMoney } from '../../utils/format';
 import { discountInputToFraction, formatDiscountInput, formatDiscountPercent } from '../../utils/purchasing';
 import { itemCodes } from '../../utils/itemMaster';
+import { gs1LookupCodes } from '../../utils/gs1';
 import DiscountInput from '../common/DiscountInput';
 
 import { T, useT } from '../../i18n';
@@ -99,9 +100,11 @@ export default function IncentiveItemsPage() {
     const terms = itemQuery.trim().split(/\s+/).filter((t) => t.length > 0);
     const termsLower = terms.map((t) => t.toLowerCase());
     if (!terms.length) return [];
+    const gs1Codes = gs1LookupCodes(itemQuery);
     return catalogItems
       .filter(
         (i) =>
+          (gs1Codes !== null && itemCodes(i).some((code) => gs1Codes.includes(code))) ||
           termsLower.every((term) =>
             i.nameEn.toLowerCase().includes(term) ||
             i.nameAr.includes(term) ||

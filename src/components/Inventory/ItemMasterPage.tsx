@@ -31,6 +31,7 @@ import { useDosageStore } from '../../store/dosageStore';
 import { masterTabsSx, masterTabSx } from '../common/tabStyles';
 import type { Item } from '../../types/catalog';
 import { itemCodes, itemMovementTotals, itemNumberOf, nextItemNumber } from '../../utils/itemMaster';
+import { gs1LookupCodes } from '../../utils/gs1';
 import { buildDosageText } from '../../utils/dosages';
 import { manufacturerItemKeys } from '../../utils/manufacturers';
 import { formatPackShort } from '../../utils/packUnits';
@@ -191,7 +192,11 @@ export default function ItemMasterPage() {
   }, [items]);
 
   const rows = useMemo(() => {
-    const q = deferredFilter.trim().toLowerCase();
+    const terms = deferredFilter.trim().split(/\s+/).filter((t) => t.length > 0);
+    const q = terms.length > 0 ? deferredFilter.trim() : '';
+    const qLower = q.toLowerCase();
+    const termsLower = terms.map((t) => t.toLowerCase());
+    const gs1Codes = gs1LookupCodes(deferredFilter);
     const matched: Array<{
       item: Item;
       itemNo: number | undefined;
@@ -200,7 +205,14 @@ export default function ItemMasterPage() {
     for (const item of items) {
       if (deferredStatusFilter === 'active' && item.isActive === false) continue;
       if (deferredStatusFilter === 'inactive' && item.isActive !== false) continue;
-      if (q && !(searchTextByItem.get(item.id) ?? '').includes(q)) continue;
+      // GS1 DataMatrix scan: resolve by GTIN candidates regardless of the text terms.
+      if (gs1Codes !== null) {
+        if (!itemCodes(item).some((code) => gs1Codes.includes(code))) continue;
+      } else if (terms.length === 1) {
+        if (!((searchTextByItem.get(item.id) ?? '').includes(qLower))) continue;
+      } else if (terms.length > 1) {
+        if (!termsLower.every((term) => (searchTextByItem.get(item.id) ?? '').includes(term))) continue;
+      }
       matched.push({ item, itemNo: itemNoById.get(item.id), totals: totalsByItem.get(item.id)! });
     }
     matched.sort(

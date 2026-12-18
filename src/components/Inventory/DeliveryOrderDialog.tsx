@@ -11,6 +11,8 @@ import type {
 } from '../../types/delivery';
 import { useCatalogStore } from '../../store/catalogStore';
 import type { Item } from '../../types/catalog';
+import { itemCodes } from '../../utils/itemMaster';
+import { matchesGs1Scan } from '../../utils/gs1';
 import { T, useT } from '../../i18n';
 
 interface Props {
@@ -237,7 +239,8 @@ export default function DeliveryOrderDialog({ open, settings, onClose, onCreated
                       if (!q) return [];
                       return options
                         .filter((option) =>
-                          option.nameEn.toLowerCase().includes(q)
+                          matchesGs1Scan(itemCodes(option), state.inputValue)
+                          || option.nameEn.toLowerCase().includes(q)
                           || option.barcode.toLowerCase().includes(q)
                           || (option.itemCode ?? '').toLowerCase().includes(q))
                         .slice(0, 50);

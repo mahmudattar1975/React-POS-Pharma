@@ -21,6 +21,8 @@ import {
   packsToBase, rowKey, type DraftState, type ShortageFilter,
 } from '../../utils/replenishment';
 import { useCatalogStore } from '../../store/catalogStore';
+import { itemCodes } from '../../utils/itemMaster';
+import { gs1LookupCodes } from '../../utils/gs1';
 import { useBranchBatches, useCurrentBranchId } from '../../store/branchSelectors';
 import { formatQty } from '../../utils/format';
 
@@ -218,16 +220,19 @@ export default function BranchShortagePage() {
   );
 
   const manualCandidates = useMemo(() => {
-    const q = manualQuery.trim().toLowerCase();
-    if (!q) return [];
+    const termsLower = manualQuery.trim().split(/\s+/).filter((t) => t.length > 0).map((t) => t.toLowerCase());
+    if (!termsLower.length) return [];
+    const gs1Codes = gs1LookupCodes(manualQuery);
     return catalogItems
       .filter(
         (item) =>
           item.isActive !== false &&
-          (item.nameAr.toLowerCase().includes(q) ||
-            item.nameEn.toLowerCase().includes(q) ||
-            item.barcode.toLowerCase().includes(q) ||
-            (item.itemCode ?? '').toLowerCase().includes(q)),
+          ((gs1Codes !== null && itemCodes(item).some((code) => gs1Codes.includes(code))) ||
+            termsLower.every((term) =>
+              item.nameAr.toLowerCase().includes(term) ||
+              item.nameEn.toLowerCase().includes(term) ||
+              item.barcode.toLowerCase().includes(term) ||
+              (item.itemCode ?? '').toLowerCase().includes(term))),
       )
       .slice(0, 20);
   }, [catalogItems, manualQuery]);

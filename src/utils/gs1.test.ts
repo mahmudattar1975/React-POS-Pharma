@@ -2,7 +2,7 @@
 // the wrong pack is sold/reported and SFDA rejects it later. These tests pin the payload shapes the
 // pharmacy's scanners actually produce, plus the GTIN normalisation the item master depends on.
 import { describe, expect, it } from 'vitest';
-import { gtinCandidates, looksLikeGs1, normalizeGtin, parseGs1, serialKey } from './gs1';
+import { gtinCandidates, gs1LookupCodes, looksLikeGs1, matchesGs1Scan, normalizeGtin, parseGs1, serialKey } from './gs1';
 
 const GS = '\x1d';
 
@@ -134,6 +134,35 @@ describe('parseGs1 hardening (SFDA spec cases)', () => {
   it('plain EAN-13 is not GS1', () => {
     expect(looksLikeGs1('5901234123457')).toBe(false);
     expect(looksLikeGs1('012345678905')).toBe(false);
+  });
+
+  it('plain EAN-8 is not GS1 (stays on the plain barcode path)', () => {
+    expect(looksLikeGs1('96385074')).toBe(false);
+    expect(gs1LookupCodes('96385074')).toBeNull();
+  });
+});
+
+describe('gs1LookupCodes / matchesGs1Scan (shared by all item-search pages)', () => {
+  const DM = `]d2010628000000000021X123456789SFDA${GS}1715100810123SFDA`;
+
+  it('returns GTIN candidates for a DataMatrix scan, null for plain text/barcodes', () => {
+    expect(gs1LookupCodes(DM)).toEqual(['06280000000000', '6280000000000']);
+    expect(gs1LookupCodes('aval sham')).toBeNull();
+    expect(gs1LookupCodes('5901234123457')).toBeNull();
+    expect(gs1LookupCodes('')).toBeNull();
+  });
+
+  it('matches an item by its stored GTIN-13 against a scanned GTIN-14', () => {
+    expect(matchesGs1Scan(['6281007320014', '111'], `01062810073200141727010110AX${GS}21SN1`)).toBe(true);
+  });
+
+  it('matches an item by its stored GTIN-14', () => {
+    expect(matchesGs1Scan(['06281007320014'], `]d201062810073200141727010110AX${GS}21SN1`)).toBe(true);
+  });
+
+  it('does not match other items or plain text queries', () => {
+    expect(matchesGs1Scan(['9999999999999'], DM)).toBe(false);
+    expect(matchesGs1Scan(['06280000000000'], 'aval')).toBe(false);
   });
 });
 

@@ -161,6 +161,26 @@ export function gtinCandidates(gtin: string): string[] {
   return candidates;
 }
 
+/**
+ * Lookup codes for a raw scan when it is a GS1 DataMatrix payload, else null.
+ * Every item-search screen (POS till, purchasing, offers, incentives, shortage manual add,
+ * item master/inventory filters, controlled register) shares this one gate so a scanned
+ * medicine resolves to its ItemMaster row by GTIN everywhere, not just at the till.
+ */
+export function gs1LookupCodes(rawScan: string): string[] | null {
+  const scan = rawScan.trim();
+  if (!scan || !looksLikeGs1(scan)) return null;
+  const gtin = parseGs1(scan).gtin;
+  return gtin ? gtinCandidates(gtin) : null;
+}
+
+/** True when any of the item's scannable codes equals a GTIN candidate from a GS1 scan. */
+export function matchesGs1Scan(codes: readonly string[], rawScan: string): boolean {
+  const lookup = gs1LookupCodes(rawScan);
+  if (!lookup) return false;
+  return codes.some((code) => lookup.includes(code.trim()));
+}
+
 // A serial number is unique per GTIN, not globally - the same SN string may legitimately exist on
 // two different products. Used for basket/history duplicate checks.
 export function serialKey(gtin: string, serialNo: string): string {

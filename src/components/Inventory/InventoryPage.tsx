@@ -8,6 +8,7 @@ import type { ControlledStatus } from '../../types/catalog';
 import { resolveSalePrice } from '../../utils/pricing';
 import { formatPackShort, tabletsPerBox } from '../../utils/packUnits';
 import { itemCodes } from '../../utils/itemMaster';
+import { gs1LookupCodes } from '../../utils/gs1';
 import { formatDiscountPercent, purchaseReturnLineKey } from '../../utils/purchasing';
 import { formatQty, formatUnitPrice } from '../../utils/format';
 
@@ -45,10 +46,12 @@ export default function InventoryPage() {
   const rows = useMemo(() => {
     const terms = filter.trim().split(/\s+/).filter((t) => t.length > 0);
     const termsLower = terms.map((t) => t.toLowerCase());
+    const gs1Codes = gs1LookupCodes(filter);
     return batches
       .map((b) => ({ batch: b, item: itemById.get(b.itemId)! }))
       .filter((r) => r.item && (sourceFilter === 'all' || purchaseBatchKeys(r.batch.itemId, r.batch.batchNo)) && (
-        // Multi-term "AND": every term must match as substring in nameEn, nameAr, codes
+        // GS1 scan resolves by GTIN; otherwise multi-term "AND" over nameEn/nameAr/codes
+        (gs1Codes !== null && itemCodes(r.item).some((code) => gs1Codes.includes(code))) ||
         termsLower.every((term) => r.item.nameEn.toLowerCase().includes(term) || r.item.nameAr.includes(term) || itemCodes(r.item).some((code) => code.toLowerCase().includes(term)) || (r.item.itemCode ?? '').toLowerCase().includes(term) || (r.item.itemNo !== undefined && String(r.item.itemNo).includes(term)))
       ))
       .sort((a, b) => {

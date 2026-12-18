@@ -7,6 +7,7 @@ import {
 import type { Item, Offer, OfferType } from '../../types/catalog';
 import { discountInputToFraction, formatDiscountInput, formatDiscountPercent } from '../../utils/purchasing';
 import { itemCodes } from '../../utils/itemMaster';
+import { gs1LookupCodes } from '../../utils/gs1';
 import { formatMoney, formatQty } from '../../utils/format';
 import DiscountInput from '../common/DiscountInput';
 
@@ -74,9 +75,11 @@ export default function OfferFormDialog({ open, items, offers, offer, onSave, on
     const terms = itemQuery.trim().split(/\s+/).filter((t) => t.length > 0);
     const termsLower = terms.map((t) => t.toLowerCase());
     if (!terms.length) return [];
+    const gs1Codes = gs1LookupCodes(itemQuery);
     return items
       .filter(
         (i) =>
+          (gs1Codes !== null && itemCodes(i).some((code) => gs1Codes.includes(code))) ||
           termsLower.every((term) =>
             i.nameEn.toLowerCase().includes(term) ||
             i.nameAr.includes(term) ||

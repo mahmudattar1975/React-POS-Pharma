@@ -27,6 +27,7 @@ import {
 import { CONTROLLED_STATUS_LABEL } from '../../utils/controlledSubstances';
 import { formatQty } from '../../utils/format';
 import { itemCodes } from '../../utils/itemMaster';
+import { gs1LookupCodes } from '../../utils/gs1';
 
 import { T, useT } from '../../i18n';
 const KIND_COLOR: Record<ControlledRegisterKind, 'default' | 'primary' | 'success' | 'warning' | 'error'> = {
@@ -76,15 +77,18 @@ export default function ControlledRegisterPage() {
   // every active item is searchable - a pharmacist checking whether a drug is in the register should
   // get an answer ("not controlled" / "no movements") instead of an empty dropdown.
   const suggestions = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return [];
+    const termsLower = search.trim().split(/\s+/).filter((t) => t.length > 0).map((t) => t.toLowerCase());
+    if (!termsLower.length) return [];
+    const gs1Codes = gs1LookupCodes(search);
     return items
       .filter((item) => item.isActive !== false)
       .filter(
         (item) =>
-          item.nameEn.toLowerCase().includes(q) ||
-          item.nameAr.includes(q) ||
-          itemCodes(item).some((code) => code.toLowerCase().includes(q)),
+          (gs1Codes !== null && itemCodes(item).some((code) => gs1Codes.includes(code))) ||
+          termsLower.every((term) =>
+            item.nameEn.toLowerCase().includes(term) ||
+            item.nameAr.includes(term) ||
+            itemCodes(item).some((code) => code.toLowerCase().includes(term))),
       )
       .sort((a, b) => Number(!!b.controlledStatus) - Number(!!a.controlledStatus))
       .slice(0, 8);
