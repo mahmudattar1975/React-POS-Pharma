@@ -84,7 +84,7 @@ export default function OfferFormDialog({ open, items, offers, offer, onSave, on
           )
       )
       .slice(0, 8);
-  }, [items, itemQuery, itemId]);
+  }, [items, itemQuery]);
 
   // One offer per item: a promoted item is offered only for Edit, never a second Add.
   const configuredIds = useMemo(() => new Set(offers.map((o) => o.itemId)), [offers]);

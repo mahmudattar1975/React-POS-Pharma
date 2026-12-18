@@ -78,26 +78,30 @@ export default function VendorsPage() {
     return stats;
   }, [invoices, vendors]);
 
+  // Multi-term "AND" search: all whitespace-separated terms must match as substring in vendor fields
   const rows = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const terms = filter.trim().split(/\s+/).filter((t) => t.length > 0);
+    const termsLower = terms.map((t) => t.toLowerCase());
     return vendors
       .filter((vendor) => {
         if (partyFilter === 'vendor' && vendor.typeFlag !== PARTY_TYPE_FLAG.vendor) return false;
         if (partyFilter === 'customer' && vendor.typeFlag !== PARTY_TYPE_FLAG.customer) return false;
         if (statusFilter === 'active' && vendor.isActive === false) return false;
         if (statusFilter === 'inactive' && vendor.isActive !== false) return false;
-        if (!q) return true;
-        return [
-          vendor.vendorNo,
-          vendor.nameAr,
-          vendor.nameEn,
-          vendor.phone,
-          vendor.vatNumber ?? '',
-          vendor.category ?? '',
-          vendor.glnNo ?? '',
-          vendor.notes ?? '',
-          String(vendor.vatType ?? ''),
-        ].some((value) => value.toLowerCase().includes(q));
+        if (!terms.length) return true;
+        return termsLower.every((term) =>
+          [
+            vendor.vendorNo,
+            vendor.nameAr,
+            vendor.nameEn,
+            vendor.phone,
+            vendor.vatNumber ?? '',
+            vendor.category ?? '',
+            vendor.glnNo ?? '',
+            vendor.notes ?? '',
+            String(vendor.vatType ?? ''),
+          ].some((value) => value.toLowerCase().includes(term))
+        );
       })
       .map((vendor) => ({
         vendor,

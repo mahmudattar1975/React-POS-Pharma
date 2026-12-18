@@ -15,37 +15,71 @@ export interface ParsedGs1 {
   gtin?: string;
   batchNo?: string;
   expiryDate?: string; // ISO yyyy-mm-dd
+  productionDate?: string; // AI(11), ISO yyyy-mm-dd
   serialNo?: string;
+  /** False when any AI was malformed (invalid date, over-long variable field, unknown AI, missing GTIN). */
+  isValid: boolean;
+  /** Machine-readable problem codes, e.g. 'invalid-expiry', 'unknown-ai:99', 'missing-gtin'. */
+  error?: string;
+  /** GS1 mod-10 check digit result. Reported only — seed/demo GTINs fail it, so callers must not reject on it yet. */
+  gtinCheckDigitValid?: boolean;
 }
 
-function yymmddToIso(yymmdd: string): string {
+function stripAimIdentifier(scan: string): string {
+  return scan.startsWith(']d2') ? scan.slice(3) : scan;
+}
+
+/** GS1 check digit: from the right (excluding the check digit), alternate ×3, ×1. */
+export function gtinCheckDigitValid(gtin: string): boolean {
+  if (!/^\d{14}$/.test(gtin)) return false;
+  let sum = 0;
+  for (let i = 0; i < 13; i++) {
+    sum += Number(gtin[12 - i]) * (i % 2 === 0 ? 3 : 1);
+  }
+  return (10 - (sum % 10)) % 10 === Number(gtin[13]);
+}
+
+function yymmddToIso(yymmdd: string): string | null {
+  if (!/^\d{6}$/.test(yymmdd)) return null;
   const yy = Number(yymmdd.slice(0, 2));
   const mm = yymmdd.slice(2, 4);
   const dd = yymmdd.slice(4, 6);
   // GS1 pivots two-digit years at 51: 00-50 -> 2000-2050, 51-99 -> 1951-1999. Pharma expiry dates
   // are always in the future, so this window is generous enough without needing a real pivot config.
   const yyyy = yy <= 50 ? 2000 + yy : 1900 + yy;
-  // GS1 allows day 00 to mean "the last day of the month" (manufacturers print only month/year).
-  // Keeping the 00 would make the date invalid for SFDA (RC 11035), so resolve it here too.
   const month = Number(mm);
   const day = Number(dd);
-  if (day === 0 && month >= 1 && month <= 12) {
-    const lastDay = new Date(Date.UTC(yyyy, month, 0)).getUTCDate();
-    return `${yyyy}-${mm}-${String(lastDay).padStart(2, '0')}`;
-  }
-  return `${yyyy}-${mm}-${dd}`;
+  if (month < 1 || month > 12) return null;
+  // GS1 allows day 00 to mean "the last day of the month" (manufacturers print only month/year).
+  // Keeping the 00 would make the date invalid for SFDA (RC 11035), so resolve it here too.
+  const lastDay = new Date(Date.UTC(yyyy, month, 0)).getUTCDate();
+  const resolvedDay = day === 0 ? lastDay : day;
+  if (resolvedDay < 1 || resolvedDay > lastDay) return null;
+  return `${yyyy}-${mm}-${String(resolvedDay).padStart(2, '0')}`;
 }
 
 // Heuristic mirrored from the legacy PowerBuilder screen: a GS1 payload is recognized by being
-// longer than a plain barcode and starting with a 14-digit numeric GTIN under AI (01).
+// longer than a plain barcode and starting with a 14-digit numeric GTIN under AI (01), optionally
+// preceded by the AIM identifier "]d2" some scanners prepend to DataMatrix/QR reads.
 export function looksLikeGs1(scan: string): boolean {
-  return scan.length > 16 && /^\d{14}/.test(scan);
+  const s = stripAimIdentifier(scan.trim());
+  if (s.length <= 16) return false;
+  if (/^01\d{14}/.test(s)) return true;
+  // Scanner stripped the leading AI: bare 14-digit GTIN followed by a known AI.
+  return /^\d{14}(17|11|15|10|21|240|30)/.test(s);
 }
 
-export function parseGs1(scan: string): ParsedGs1 {
+const KNOWN_AI_PREFIXES = ['01', '11', '15', '17', '10', '21', '240', '30'] as const;
+
+export function parseGs1(rawScan: string): ParsedGs1 {
   const GS = '\x1d';
-  const result: ParsedGs1 = {};
-  let s = scan.startsWith('01') ? scan : `01${scan}`; // tolerate scanners that strip the leading AI
+  const errors: string[] = [];
+  const parsed: Omit<ParsedGs1, 'isValid' | 'error'> = {};
+  const stripped = stripAimIdentifier(rawScan.trim());
+  const startsWithKnownAi = KNOWN_AI_PREFIXES.some((ai) => stripped.startsWith(ai));
+  // Tolerate scanners that strip the leading AI(01) only: a bare 14-digit GTIN followed by a
+  // known AI. Anything else starting with a known AI is parsed in place (never shifted).
+  const s = !startsWithKnownAi && /^\d{14}(17|11|15|10|21|240|30)/.test(stripped) ? `01${stripped}` : stripped;
   let i = 0;
 
   while (i < s.length) {
@@ -55,9 +89,22 @@ export function parseGs1(scan: string): ParsedGs1 {
 
     if (ai2 in FIXED_LENGTH_AIS) {
       const len = FIXED_LENGTH_AIS[ai2];
+      if (remaining.length < 2 + len) {
+        errors.push(`truncated-ai:${ai2}`);
+        break;
+      }
       const value = remaining.slice(2, 2 + len);
-      if (ai2 === '01') result.gtin = value;
-      if (ai2 === '17' || ai2 === '15') result.expiryDate = yymmddToIso(value);
+      if (ai2 === '01') parsed.gtin = value;
+      if (ai2 === '17' || ai2 === '15') {
+        const iso = yymmddToIso(value);
+        if (iso) parsed.expiryDate = iso;
+        else errors.push('invalid-expiry');
+      }
+      if (ai2 === '11') {
+        const iso = yymmddToIso(value);
+        if (iso) parsed.productionDate = iso;
+        else errors.push('invalid-production-date');
+      }
       i += 2 + len;
       continue;
     }
@@ -67,17 +114,29 @@ export function parseGs1(scan: string): ParsedGs1 {
       const rest = remaining.slice(variableAi.length);
       const gsIndex = rest.indexOf(GS);
       const value = gsIndex === -1 ? rest : rest.slice(0, gsIndex);
-      if (variableAi === '10') result.batchNo = value;
-      if (variableAi === '21') result.serialNo = value;
+      // AI(10)/(21) are capped at 20 chars by the GS1 spec; longer means the separator was
+      // missed or the payload is corrupt — flag it instead of silently selling a wrong serial.
+      if (variableAi === '10' && value.length > 20) errors.push('batch-too-long');
+      else if (variableAi === '10') parsed.batchNo = value;
+      if (variableAi === '21' && value.length > 20) errors.push('serial-too-long');
+      else if (variableAi === '21') parsed.serialNo = value;
       i += variableAi.length + value.length + (gsIndex === -1 ? 0 : 1);
       continue;
     }
 
-    // Unrecognized AI - stop parsing rather than risk misreading the rest of the payload.
+    // Unrecognized AI - stop parsing rather than risk misreading the rest of the payload,
+    // but keep the fields already read and say why.
+    errors.push(`unknown-ai:${ai2}`);
     break;
   }
 
-  return result;
+  if (!parsed.gtin) errors.push('missing-gtin');
+  return {
+    ...parsed,
+    ...(parsed.gtin ? { gtinCheckDigitValid: gtinCheckDigitValid(parsed.gtin) } : {}),
+    isValid: parsed.gtin !== undefined && errors.length === 0,
+    ...(errors.length ? { error: errors.join(';') } : {}),
+  };
 }
 
 // The 14-digit GTIN exactly as GS1 prints it under AI (01). A GTIN-13 (the code most Saudi

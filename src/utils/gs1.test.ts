@@ -9,11 +9,12 @@ const GS = '\x1d';
 describe('parseGs1', () => {
   it('reads GTIN, expiry, batch and serial from a full pharmaceutical DataMatrix', () => {
     const parsed = parseGs1(`01062810073200141727010110PC24A17${GS}21SN123456`);
-    expect(parsed).toEqual({
+    expect(parsed).toMatchObject({
       gtin: '06281007320014',
       expiryDate: '2027-01-01',
       batchNo: 'PC24A17',
       serialNo: 'SN123456',
+      isValid: true,
     });
   });
 
@@ -65,6 +66,74 @@ describe('gtinCandidates', () => {
 
   it('does not invent a shorter code when there is nothing to strip', () => {
     expect(gtinCandidates('6281007320014')).toEqual(['6281007320014']);
+  });
+});
+
+describe('parseGs1 hardening (SFDA spec cases)', () => {
+  it('task example: AIM ]d2 stripped, GTIN+SN+EXP+BN in spec order', () => {
+    const raw = `]d2010628000000000021X123456789SFDA${GS}1715100810123SFDA`;
+    expect(looksLikeGs1(raw)).toBe(true);
+    expect(parseGs1(raw)).toMatchObject({
+      gtin: '06280000000000',
+      serialNo: 'X123456789SFDA',
+      expiryDate: '2015-10-08',
+      batchNo: '123SFDA',
+      isValid: true,
+      gtinCheckDigitValid: true,
+    });
+  });
+
+  it('different AI sequence: GTIN + EXP + BN + SN', () => {
+    const parsed = parseGs1(`01062810073200141727010110PC24A17${GS}21SN999`);
+    expect(parsed).toMatchObject({ gtin: '06281007320014', expiryDate: '2027-01-01', batchNo: 'PC24A17', serialNo: 'SN999' });
+  });
+
+  it('reports (does not enforce) a bad GTIN check digit — seed GTINs fail it', () => {
+    const parsed = parseGs1(`010628100732001421SN1`);
+    expect(parsed.gtinCheckDigitValid).toBe(false);
+    expect(parsed.gtin).toBe('06281007320014');
+  });
+
+  it('invalid calendar expiry is dropped and flagged, other fields kept', () => {
+    const parsed = parseGs1(`01062810073200141727134010AX24${GS}21SN1`);
+    expect(parsed.expiryDate).toBeUndefined();
+    expect(parsed.error).toContain('invalid-expiry');
+    expect(parsed.isValid).toBe(false);
+    expect(parsed.batchNo).toBe('AX24');
+  });
+
+  it('Feb 29 on a non-leap year is invalid', () => {
+    expect(parseGs1(`01062810073200141727022910AX${GS}21SN1`).expiryDate).toBeUndefined();
+  });
+
+  it('variable-length serial over 20 chars is malformed, not truncated silently', () => {
+    const parsed = parseGs1(`010628100732001421${'A'.repeat(21)}`);
+    expect(parsed.serialNo).toBeUndefined();
+    expect(parsed.error).toContain('serial-too-long');
+    expect(parsed.isValid).toBe(false);
+  });
+
+  it('unknown AI stops parsing but keeps fields already read', () => {
+    const parsed = parseGs1(`010628100732001499XYZ`);
+    expect(parsed.gtin).toBe('06281007320014');
+    expect(parsed.error).toContain('unknown-ai');
+    expect(parsed.isValid).toBe(false);
+  });
+
+  it('missing GTIN is flagged', () => {
+    const parsed = parseGs1(`1727010110AX24`);
+    expect(parsed.gtin).toBeUndefined();
+    expect(parsed.error).toContain('missing-gtin');
+    expect(parsed.isValid).toBe(false);
+  });
+
+  it('AI11 production date is exposed', () => {
+    expect(parseGs1(`0106281007320014112501011727010110AX${GS}21SN1`).productionDate).toBe('2025-01-01');
+  });
+
+  it('plain EAN-13 is not GS1', () => {
+    expect(looksLikeGs1('5901234123457')).toBe(false);
+    expect(looksLikeGs1('012345678905')).toBe(false);
   });
 });
 

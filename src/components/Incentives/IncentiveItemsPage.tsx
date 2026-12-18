@@ -109,7 +109,7 @@ export default function IncentiveItemsPage() {
           )
       )
       .slice(0, 8);
-  }, [catalogItems, itemQuery, form.itemId]);
+  }, [catalogItems, itemQuery]);
 
   return (
     <Box sx={{ p: 3 }}>

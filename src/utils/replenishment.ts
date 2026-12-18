@@ -26,14 +26,15 @@ export function matchesFilter(item: ShortageItem, filter: ShortageFilter): boole
 }
 
 export function matchesSearch(item: ShortageItem, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return (
-    item.nameAr.toLowerCase().includes(q) ||
-    item.nameEn.toLowerCase().includes(q) ||
-    item.barcode.toLowerCase().includes(q) ||
-    (item.itemCode ?? '').toLowerCase().includes(q) ||
-    item.itemId.toLowerCase().includes(q)
+  const terms = query.trim().split(/\s+/).filter((t) => t.length > 0);
+  if (!terms.length) return true;
+  const termsLower = terms.map((t) => t.toLowerCase());
+  return termsLower.every((term) =>
+    item.nameAr.toLowerCase().includes(term) ||
+    item.nameEn.toLowerCase().includes(term) ||
+    item.barcode.toLowerCase().includes(term) ||
+    (item.itemCode ?? '').toLowerCase().includes(term) ||
+    item.itemId.toLowerCase().includes(term)
   );
 }
 

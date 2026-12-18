@@ -43,6 +43,7 @@ import { customerDisplayLines, customerDisplayThankYouFrame } from '../../utils/
 import { useCustomerDisplayStore } from '../../store/customerDisplayStore';
 import { useScientificMaterialStore } from '../../store/scientificMaterialStore';
 import { checkPrice, type PriceCheckResult } from '../../utils/priceCheck';
+import { matchesAllTerms } from '../../utils/searchTerms';
 import { matchesScannerTerminator, normalizeScannerValue, scannerTerminatorKey } from '../../utils/scannerConfig';
 import { formatMoney, formatQty } from '../../utils/format';
 import type { SaleHeader, SaleLine, Payment, ZatcaSubmissionStatus, PrescriptionInfo } from '../../types/sales';
@@ -171,10 +172,14 @@ export default function POSPage() {
     }
     return m;
   }, [items, knownMaterialById]);
+  // Multi-term "AND" search (utils/searchTerms): "aval sham" matches an item whose
+  // precomputed haystack (names, codes, item code/no, materials) contains BOTH terms.
+  // Plain Enter without a highlighted suggestion still goes through exact scan (handleScanSubmit).
   const suggestions = useMemo(() => {
-    const q = scanValue.trim().toLowerCase();
-    if (!q) return [];
-    return items.filter((i) => (searchHaystackById.get(i.id) ?? '').includes(q)).slice(0, 8);
+    if (!scanValue.trim()) return [];
+    return items
+      .filter((i) => matchesAllTerms(searchHaystackById.get(i.id) ?? '', scanValue))
+      .slice(0, 8);
   }, [items, scanValue, searchHaystackById]);
   const dropdownOpen = isSearchFocused && suggestions.length > 0;
 
