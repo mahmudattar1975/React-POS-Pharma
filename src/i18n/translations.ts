@@ -2006,6 +2006,7 @@ export const arTranslations: Record<string, string> = {
   "Reserve": "احجز",
   "Nothing to reserve.": "لا شيء لحجزه.",
   "Reserved for pickup": "حُجز للاستلام",
+  "Drug interaction warning": "تحذير تداخل دوائي",
   "Pharmacovigilance": "التيقظ الدوائي",
   "Adverse drug reactions reported at the counter — recorded as reported, then exported for the authority": "ردود فعل دوائية سلبية مُبلَّغ عنها عند الكاشير — تُسجّل كما بُلّغت ثم تُصدَّر للجهة المختصة",
   "New ADR report": "بلاغ ADR جديد",

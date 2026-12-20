@@ -13,6 +13,8 @@ import type { Item, Batch, PackLevel } from '../../types/catalog';
 import { useCartStore, type ScanResult } from '../../store/cartStore';
 import { useHeldCartStore } from '../../store/heldCartStore';
 import { useCatalogStore } from '../../store/catalogStore';
+import { useDrugInteractionStore } from '../../store/drugInteractionStore';
+import { detectDrugInteractions } from '../../utils/drugInteractions';
 import { useSalesStore } from '../../store/salesStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useCustomerStore } from '../../store/customerStore';
@@ -121,6 +123,14 @@ export default function POSPage() {
   // on every store read, which is the infinite-render trap this codebase has hit before.
   const categoryMap = useCostCenterStore((s) => s.categoryMap);
   const costCenters = useCostCenterStore((s) => s.centers);
+
+  const interactionRules = useDrugInteractionStore((s) => s.rules);
+  const ensureInteractionSeeded = useDrugInteractionStore((s) => s.ensureSeeded);
+  useEffect(() => { ensureInteractionSeeded(); }, [ensureInteractionSeeded]);
+  const cartInteractions = useMemo(
+    () => detectDrugInteractions({ cartLines: lines, itemById, rules: interactionRules }),
+    [lines, itemById, interactionRules],
+  );
 
   const [scanValue, setScanValue] = useState('');
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
@@ -403,6 +413,18 @@ export default function POSPage() {
       const addedLine = useCartStore.getState().lines.find((l) => l.itemId === result.item.id);
       if (addedLine && addedLine.unitPrice === 0) {
         notify(`${result.item.nameEn} has no selling price set. Set a price in Item Master before selling.`, 'warning');
+      }
+      // Drug interaction check (warning only - never blocks sale). Checks the full cart so the
+      // just-added item is evaluated against everything already on the basket.
+      const hits = detectDrugInteractions({
+        cartLines: useCartStore.getState().lines,
+        itemById,
+        rules: useDrugInteractionStore.getState().rules,
+      }).filter((h) => h.itemAId === result.item.id || h.itemBId === result.item.id);
+      if (hits.length > 0) {
+        const top = hits[0];
+        const names = [...new Set(hits.map((h) => `${h.itemAName} + ${h.itemBName}`))].join('; ');
+        notify(`⚠ Drug interaction (${top.severity}): ${names}. ${top.effectEn}`, 'warning');
       }
     }
   }
@@ -776,6 +798,16 @@ export default function POSPage() {
         return;
       }
       noteOfferIfAny(picker.item);
+      const hits = detectDrugInteractions({
+        cartLines: useCartStore.getState().lines,
+        itemById,
+        rules: useDrugInteractionStore.getState().rules,
+      }).filter((h) => h.itemAId === picker.item!.id || h.itemBId === picker.item!.id);
+      if (hits.length > 0) {
+        const top = hits[0];
+        const names = [...new Set(hits.map((h) => `${h.itemAName} + ${h.itemBName}`))].join('; ');
+        notify(`⚠ Drug interaction (${top.severity}): ${names}. ${top.effectEn}`, 'warning');
+      }
     }
     setPicker({ open: false, item: null, batches: [], expiredBatches: [] });
     inputRef.current?.focus();
@@ -1597,6 +1629,28 @@ export default function POSPage() {
           </Box>
         )}
       </Stack>
+
+      {cartInteractions.length > 0 && (
+        <Alert
+          severity={cartInteractions.some((h) => h.severity === 'contraindicated' || h.severity === 'major') ? 'error' : 'warning'}
+          sx={{ py: 0.25 }}
+        >
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            <T>Drug interaction warning</T> ({cartInteractions.length})
+          </Typography>
+          {cartInteractions.slice(0, 3).map((h) => (
+            <Typography key={`${h.ruleId}-${h.itemAId}-${h.itemBId}`} variant="caption" sx={{ display: 'block' }}>
+              [{h.severity}] {h.itemAName} + {h.itemBName} — {h.effectEn}
+              {h.recommendationEn ? ` (${h.recommendationEn})` : ''}
+            </Typography>
+          ))}
+          {cartInteractions.length > 3 && (
+            <Typography variant="caption" color="text.secondary">
+              +{cartInteractions.length - 3} <T>more</T>
+            </Typography>
+          )}
+        </Alert>
+      )}
 
       <Paper variant="outlined" sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         <Table stickyHeader size="small" sx={{ '& th, & td': { px: 1.25 } }}>
