@@ -8,6 +8,7 @@ export const PERMISSION_CODES = [
   'pos.return.create',
   'pos.price.override',
   'pos.discount.manual',
+  'pos.payment.adjust',
   'shift.open',
   'shift.close',
   'shift.paidInOut',
@@ -59,6 +60,7 @@ export const SYSTEM_ROLE_CODES = [
   'REPORT_VIEWER',
   'DELIVERY_SUPERVISOR',
   'AUDITOR',
+  'ACCOUNTANT',
 ] as const;
 
 export type SystemRoleCode = (typeof SYSTEM_ROLE_CODES)[number];

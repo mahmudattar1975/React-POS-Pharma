@@ -55,16 +55,43 @@ export interface ShiftCashCountDetail {
 export interface ShiftClosingReport {
   shift: Shift;
   payments: ShiftPaymentTotal[];
+  paymentsByMethod?: ShiftPaymentTotal[];
+  paymentsByCardNetwork?: ShiftCardNetworkTotal[];
   cashCounts: ShiftCashCountDetail[];
   movements: ShiftCashMovement[];
   cashierSummary: CashierShiftSummary[];
+  adjustments?: ShiftPaymentAdjustmentRow[];
 }
 
 export interface ShiftPaymentTotal {
   // PosPaymentMethod: 1 Cash, 2 Card, 3 Insurance, 4 Points, 5 Other (no distinct Mada tender).
   method: number;
+  // Snapshot rows only: card legs carry their network (null = unspecified/legacy).
+  cardNetwork?: string | null;
   txnCount: number;
   amount: number;
+}
+
+export interface ShiftCardNetworkTotal {
+  network: string | null;
+  txnCount: number;
+  amount: number;
+}
+
+// One Payment Method Adjustment that touched this shift, echoed on close responses so the
+// printed reconciliation explains snapshot-vs-current classification drift.
+export interface ShiftPaymentAdjustmentRow {
+  id: number;
+  paymentId: number;
+  oldMethod: number;
+  oldCardNetwork: string | null;
+  newMethod: number;
+  newCardNetwork: string | null;
+  amount: number;
+  reason: string;
+  adjustedByName: string | null;
+  adjustedAt: string;
+  shiftClosed: boolean;
 }
 
 export interface DenominationLine {
@@ -130,6 +157,8 @@ export interface ShiftCloseResult {
   totalVat?: number;
   netSales?: number;
   paymentsByMethod?: ShiftPaymentTotal[];
+  paymentsByCardNetwork?: ShiftCardNetworkTotal[];
+  adjustments?: ShiftPaymentAdjustmentRow[];
   shiftType?: number;
   terminalCode?: string | null;
   cashOwnershipModel?: number;
