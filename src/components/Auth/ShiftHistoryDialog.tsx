@@ -155,7 +155,9 @@ export default function ShiftHistoryDialog({ onClose }: { onClose: () => void })
             @media print {
               body * { visibility: hidden; }
               #shift-history-print-area, #shift-history-print-area * { visibility: visible; }
-              #shift-history-print-area { display: block; position: absolute; left: 0; top: 0; width: 100%; padding: 12px; }
+              #shift-history-print-area { display: block; position: fixed; inset: 8mm; width: auto; padding: 0; margin: 0; overflow: visible; }
+              #shift-history-print-area table { page-break-inside: avoid; }
+              #shift-history-print-area tr { page-break-inside: avoid; }
             }
           `}</style>
           <div id="shift-history-print-area">

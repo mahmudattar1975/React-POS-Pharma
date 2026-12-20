@@ -18,7 +18,32 @@ import {
 } from '../../utils/calculator';
 
 const MEMORY_KEY = 'pharmacy-calculator-memory';
+const POSITION_KEY = 'pharmacy-calculator-position';
 const PANEL_WIDTH = 322;
+
+interface CalcPosition { x: number; y: number }
+
+function readPosition(): CalcPosition | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(POSITION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CalcPosition>;
+    return typeof parsed.x === 'number' && typeof parsed.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)
+      ? { x: parsed.x, y: parsed.y }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function clampToViewport(pos: CalcPosition, width: number, height: number): CalcPosition {
+  const vw = globalThis.window?.innerWidth ?? width;
+  const vh = globalThis.window?.innerHeight ?? height;
+  return {
+    x: Math.min(Math.max(8, pos.x), Math.max(8, vw - width - 8)),
+    y: Math.min(Math.max(8, pos.y), Math.max(8, vh - height - 8)),
+  };
+}
 
 function readMemory(): number {
   try {
@@ -48,6 +73,72 @@ export default function CalculatorLauncher() {
     setCalc(next);
   }, []);
   const [memory, setMemory] = useState<number>(() => readMemory());
+  // Free-floating panel position (null = default bottom-end anchor). Dragged from the header
+  // bar using pointer capture; persisted so the cashier's spot survives reloads.
+  const [position, setPosition] = useState<CalcPosition | null>(() => readPosition());
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (position) globalThis.localStorage?.setItem(POSITION_KEY, JSON.stringify(position));
+    } catch {
+      // Position is a convenience; a blocked store must never break the calculator.
+    }
+  }, [position]);
+
+  // Keep a saved position reachable after a window resize (monitor change, zoom).
+  // Height is measured inside the handler, never during render.
+  useEffect(() => {
+    if (!position) return;
+    const onResize = () => {
+      const el = panelRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setPosition((prev) => {
+        if (!prev) return prev;
+        const clamped = clampToViewport(prev, rect.width, rect.height);
+        return clamped.x !== prev.x || clamped.y !== prev.y ? clamped : prev;
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [position]);
+
+  const onHeaderPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    const el = panelRef.current;
+    if (!el || e.button !== 0) return;
+    const rect = el.getBoundingClientRect();
+    dragRef.current = { startX: e.clientX, startY: e.clientY, originX: rect.left, originY: rect.top };
+    setDragging(true);
+  }, []);
+
+  // Window-level move/up: drags keep tracking even when the pointer leaves the header bar.
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      const el = panelRef.current;
+      if (!drag || !el) return;
+      const rect = el.getBoundingClientRect();
+      setPosition(clampToViewport(
+        { x: drag.originX + (e.clientX - drag.startX), y: drag.originY + (e.clientY - drag.startY) },
+        rect.width,
+        rect.height,
+      ));
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      setDragging(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [dragging]);
   const [history, setHistory] = useState<CalculatorHistoryEntry[]>([]);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,13 +223,13 @@ export default function CalculatorLauncher() {
       {open && (
         <Fade in timeout={180}>
           <Paper
+            ref={panelRef}
             role="dialog"
             aria-label={tr('Calculator')}
             elevation={10}
             sx={{
               position: 'fixed',
-              bottom: 92,
-              insetInlineEnd: 20,
+              ...(position ? { left: position.x, top: position.y } : { bottom: 92, insetInlineEnd: 20 }),
               zIndex: 1250,
               width: PANEL_WIDTH,
               maxWidth: 'calc(100vw - 24px)',
@@ -146,10 +237,12 @@ export default function CalculatorLauncher() {
               overflow: 'hidden',
               border: '1px solid',
               borderColor: 'divider',
+              ...(dragging ? { boxShadow: 16, userSelect: 'none' } : {}),
             }}
           >
             <Stack
               direction="row"
+              onPointerDown={onHeaderPointerDown}
               sx={{
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -157,6 +250,8 @@ export default function CalculatorLauncher() {
                 py: 0.75,
                 background: 'linear-gradient(135deg, #1565c0 0%, #0f766e 100%)',
                 color: '#fff',
+                cursor: dragging ? 'grabbing' : 'grab',
+                touchAction: 'none',
               }}
             >
               <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -164,6 +259,7 @@ export default function CalculatorLauncher() {
               </Typography>
               <IconButton
                 size="small"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => setOpen(false)}
                 aria-label={tr('Close calculator')}
                 sx={{ color: '#fff' }}

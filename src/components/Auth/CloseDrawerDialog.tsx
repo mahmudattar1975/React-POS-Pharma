@@ -226,7 +226,9 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
           @media print {
             body * { visibility: hidden; }
             #shift-close-print-area, #shift-close-print-area * { visibility: visible; }
-            #shift-close-print-area { display: block; position: absolute; left: 0; top: 0; width: 100%; padding: 12px; }
+            #shift-close-print-area { display: block; position: fixed; inset: 8mm; width: auto; padding: 0; margin: 0; overflow: visible; }
+            #shift-close-print-area table { page-break-inside: avoid; }
+            #shift-close-print-area tr { page-break-inside: avoid; }
           }
         `}</style>
         <div id="shift-close-print-area">

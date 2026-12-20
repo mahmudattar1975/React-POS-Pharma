@@ -1,6 +1,6 @@
 import { Box, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { formatMoney } from '../../utils/format';
-import { T, useT } from '../../i18n';
+import { T, useI18n, useT } from '../../i18n';
 import { useSettingsStore } from '../../store/settingsStore';
 
 // Printed cashier session-closing summary (the Z-report sheet): ONE copy in the app's
@@ -40,6 +40,7 @@ function dateTimeOf(iso: string): string {
 
 export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrintData }) {
   const tr = useT();
+  const { direction } = useI18n();
   const settings = useSettingsStore((s) => s.settings);
   const sessionCode = `POS/${String(data.id).padStart(5, '0')}`;
   const cashier = data.cashierName?.trim() || `#${data.id}`;
@@ -71,17 +72,20 @@ export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrint
     [tr('Total Sales'), formatMoney(data.totalSales)],
   ];
 
-  const cellSx = { border: '1px solid #9aa3ad', py: 0.5, px: 1, fontSize: 13, color: '#000', bgcolor: '#fff' };
+  const cellSx = { border: '1px solid #9aa3ad', py: 0.3, px: 0.8, fontSize: 12, lineHeight: 1.35, color: '#000', bgcolor: '#fff' };
   return (
-    <Box dir="auto" sx={{ width: 560, maxWidth: '100%', mx: 'auto', color: '#000' }}>
-      <Typography variant="h5" align="center" sx={{ fontWeight: 700 }}>
+    <Box
+      dir={direction}
+      sx={{ width: 440, maxWidth: '100%', mx: 'auto', color: '#000', boxSizing: 'border-box' }}
+    >
+      <Typography variant="h6" align="center" sx={{ fontWeight: 700 }}>
         <T>Session Closing Summary</T>
       </Typography>
-      <Typography variant="h5" align="center" sx={{ fontWeight: 700, mt: 0.5 }}>
+      <Typography variant="h6" align="center" sx={{ fontWeight: 700, mt: 0.25 }}>
         {sessionCode}
       </Typography>
 
-      <Table size="small" sx={{ mt: 2, borderCollapse: 'collapse' }}>
+      <Table size="small" sx={{ mt: 1.2, borderCollapse: 'collapse' }}>
         <TableBody>
           {([
             [tr('Opening Date'), dateTimeOf(data.openedAt)],
@@ -98,7 +102,7 @@ export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrint
         </TableBody>
       </Table>
 
-      <Table size="small" sx={{ mt: 2, borderCollapse: 'collapse' }}>
+      <Table size="small" sx={{ mt: 1.2, borderCollapse: 'collapse' }}>
         <TableHead>
           <TableRow>
             <TableCell sx={{ ...cellSx, width: '55%', bgcolor: '#f3ede8' }} />
@@ -117,9 +121,9 @@ export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrint
         </TableBody>
       </Table>
 
-      <Typography sx={{ mt: 3, fontSize: 14 }}>
+      <Typography sx={{ mt: 2, fontSize: 13 }}>
         <T>Cashier Signature</T>{' '}
-        <Box component="span" sx={{ borderBottom: '1px solid #000', display: 'inline-block', width: 280, ml: 1 }} />
+        <Box component="span" sx={{ borderBottom: '1px solid #000', display: 'inline-block', width: 200, ml: 1 }} />
       </Typography>
     </Box>
   );
