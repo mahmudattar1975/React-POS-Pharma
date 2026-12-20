@@ -7,14 +7,15 @@
 :root {
   color-scheme: light;
 
-  --erp-primary: #1565c0;
-  --erp-primary-dark: #0d3f7a;
+  /* Rateel Al Dawa brand blue is the default accent (see ACCENTS.rateel in src/theme.ts). */
+  --erp-primary: #07518A;
+  --erp-primary-dark: #053961;
   --erp-info: #026994;
   --erp-success: #1f5e40;
   --erp-warning: #7d5714;
   --erp-error: #b3261e;
 
-  --erp-bg: #f2f5fa;
+  --erp-bg: #eef4f9;
   --erp-paper: #ffffff;
   --erp-border: #dfe4ec;
   --erp-text: #1c2430;
@@ -22,31 +23,43 @@
 
   --erp-radius: 12px;
   --erp-radius-sm: 10px;
-  --erp-focus-ring: rgba(21, 101, 192, 0.45);
+  --erp-focus-ring: rgba(7, 81, 138, 0.45);
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --erp-primary: #4a90d9;
-  --erp-primary-dark: #1565c0;
+  --erp-primary: #83a8c4;
+  --erp-primary-dark: #07518A;
   --erp-info: #4db8dd;
   --erp-success: #3fa97c;
   --erp-warning: #d99757;
   --erp-error: #e5534b;
 
-  --erp-bg: #0f141b;
+  --erp-bg: #0b1620;
   --erp-paper: #171e27;
   --erp-border: #2b3644;
   --erp-text: #e8edf4;
   --erp-text-secondary: #a7b6c8;
 
-  --erp-focus-ring: rgba(91, 155, 213, 0.55);
+  --erp-focus-ring: rgba(131, 168, 196, 0.55);
 }
 
 /* Accent themes (data-accent, set alongside data-theme). Only the primary colour, its
    darkened hover shade, the page-background tint and the focus ring change; all other
    tokens stay shared. Values mirror ACCENTS in src/theme.ts. */
+[data-accent='ocean'] {
+  --erp-primary: #1565c0;
+  --erp-primary-dark: #0d3f7a;
+  --erp-bg: #f2f5fa;
+  --erp-focus-ring: rgba(21, 101, 192, 0.45);
+}
+[data-theme='dark'][data-accent='ocean'] {
+  --erp-primary: #4a90d9;
+  --erp-primary-dark: #1565c0;
+  --erp-bg: #0f141b;
+  --erp-focus-ring: rgba(91, 155, 213, 0.55);
+}
 [data-accent='emerald'] {
   --erp-primary: #0f766e;
   --erp-primary-dark: #115e59;

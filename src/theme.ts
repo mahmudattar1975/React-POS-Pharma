@@ -24,7 +24,7 @@ const TEXT_SECONDARY = '#5a6472';
 // cannot break the contrast-tested semantics. Each accent's light main keeps white text
 // >= 5:1 and >= 4.6:1 on its light background; dark mains are the light main mixed toward
 // white and clear >= 5.8:1 on the dark background (verified numerically, then in-browser).
-export type PresetAccentId = 'ocean' | 'emerald' | 'royal' | 'sunset' | 'ruby';
+export type PresetAccentId = 'rateel' | 'ocean' | 'emerald' | 'royal' | 'sunset' | 'ruby';
 
 /** Presets plus the user-derived custom accent (see deriveAccent). */
 export type AccentId = PresetAccentId | 'custom';
@@ -39,6 +39,13 @@ export interface AccentDef {
 }
 
 export const ACCENTS: Record<PresetAccentId, AccentDef> = {
+  // Rateel Al Dawa brand blue #07518A (brand green #83C341 is decorative only - at ~2:1 on white
+  // it cannot carry text or controls, so it lives in the branding surfaces, not the palette).
+  rateel: {
+    label: 'Rateel Blue', swatch: '#07518A', lightBg: '#eef4f9', darkBg: '#0b1620',
+    primary: { main: '#07518A', light: '#5e8eb3', dark: '#053961', contrastText: '#ffffff' },
+    darkPrimary: { main: '#83a8c4', light: '#b5cbdc', dark: '#07518A', contrastText: '#ffffff' },
+  },
   ocean: {
     label: 'Ocean Blue', swatch: '#1565c0', lightBg: '#f2f5fa', darkBg: '#0f141b',
     primary: { main: '#1565c0', light: '#3d84d6', dark: '#0d3f7a', contrastText: '#ffffff' },
@@ -183,7 +190,7 @@ export function deriveAccent(seedHex: string): AccentDef {
 /** Resolve the active accent id (+ custom seed) to a concrete definition. */
 export function resolveAccent(id: AccentId, customSeed?: string): AccentDef {
   if (id === 'custom') return deriveAccent(customSeed ?? '#7c3aed');
-  return ACCENTS[id] ?? ACCENTS.ocean;
+  return ACCENTS[id] ?? ACCENTS.rateel;
 }
 
 // Contained-button backgrounds per non-primary semantic colour in dark mode (the
@@ -197,7 +204,7 @@ const DARK_CONTAINED_STATIC: Record<string, { bg: string; hover: string }> = {
   info: { bg: '#026994', hover: '#01526f' },
 };
 
-function buildTheme(mode: ThemeMode, accentDef: AccentDef = ACCENTS.ocean) {
+function buildTheme(mode: ThemeMode, accentDef: AccentDef = ACCENTS.rateel) {
   const accent = accentDef;
   const darkContainedMap: Record<string, { bg: string; hover: string }> = {
     ...DARK_CONTAINED_STATIC,
@@ -415,14 +422,14 @@ function buildTheme(mode: ThemeMode, accentDef: AccentDef = ACCENTS.ocean) {
   });
 }
 
-export const theme = buildTheme('light', ACCENTS.ocean);
+export const theme = buildTheme('light', ACCENTS.rateel);
 
 export type ThemeDirection = 'ltr' | 'rtl';
 
 // The base design tokens above are direction-neutral. Only a handful of rules are physical, so the
 // RTL theme is built by layering those few overrides on top instead of duplicating the whole theme.
 // MUI reads `direction` to mirror component internals (menus, dialog actions, steppers, spacing).
-export function createAppTheme(direction: ThemeDirection = 'ltr', mode: ThemeMode = 'light', accentDef: AccentDef = ACCENTS.ocean) {
+export function createAppTheme(direction: ThemeDirection = 'ltr', mode: ThemeMode = 'light', accentDef: AccentDef = ACCENTS.rateel) {
   return createTheme(buildTheme(mode, accentDef), {
     direction,
     typography: {

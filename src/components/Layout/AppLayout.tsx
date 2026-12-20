@@ -1,8 +1,8 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Avatar, Chip, Button, IconButton, Tooltip, useTheme } from '@mui/material';
+import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Typography, Divider, Chip, Button, IconButton, Tooltip, useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
+import CompanyLogo from '../common/CompanyLogo';
 import SyncStatusIndicator from '../Sync/SyncStatusIndicator';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
@@ -13,6 +13,7 @@ import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import InsightsIcon from '@mui/icons-material/Insights';
 import SettingsIcon from '@mui/icons-material/Settings';
 import LogoutIcon from '@mui/icons-material/Logout';
+import PaidIcon from '@mui/icons-material/Paid';
 import LanguageIcon from '@mui/icons-material/Language';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import { T, useT, useI18n } from '../../i18n';
@@ -39,6 +40,8 @@ const NAV: Array<{
   icon: ReactNode;
   color: string;
   adminOnly?: boolean;
+  // Server-enforced permission code (session snapshot gates visibility only; the API re-checks).
+  permission?: string;
 }> = [
   { to: '/', label: 'Point of Sale', icon: <PointOfSaleIcon fontSize="small" />, color: '#1565c0' },
   { to: '/inventory', label: 'Inventory & Expiry', icon: <Inventory2Icon fontSize="small" />, color: '#2e7d32' },
@@ -49,6 +52,9 @@ const NAV: Array<{
   { to: '/cost-centers', label: 'Cost Centers & Expenses', icon: <AccountTreeIcon fontSize="small" />, color: '#4527a0' },
   { to: '/dashboard', label: 'Dashboard & Reports', icon: <InsightsIcon fontSize="small" />, color: '#00695c' },
   { to: '/settings', label: 'Settings', icon: <SettingsIcon fontSize="small" />, color: '#546e7a' },
+  // Head Office Accounting correction screen - permission-gated in the API (pos.payment.adjust),
+  // nav visibility follows the same code from the login snapshot.
+  { to: '/payment-adjustments', label: 'Payment Method Adjustment', icon: <PaidIcon fontSize="small" />, color: '#07518A', permission: 'pos.payment.adjust' },
 ];
 
 // Some screens share one tabbed workspace, so a single sidebar row must stay highlighted on
@@ -114,9 +120,7 @@ export default function AppLayout() {
         }}
       >
         <Box sx={{ px: 2.5, py: 2.5, display: 'flex', alignItems: 'center', gap: 1.25 }}>
-          <Avatar sx={{ bgcolor: 'primary.main', width: 36, height: 36 }}>
-            <LocalPharmacyIcon fontSize="small" />
-          </Avatar>
+          <CompanyLogo size="small" framed sx={{ flex: 'none' }} />
           <Box sx={{ minWidth: 0 }}>
             <Typography component="h1" variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {settings.storeNameEn}
@@ -151,7 +155,7 @@ export default function AppLayout() {
         </Box>
         <Divider />
         <List sx={{ px: 1, py: 1 }}>
-          {NAV.filter((n) => !n.adminOnly || session?.isAdmin === true).map((n) => (
+          {NAV.filter((n) => (!n.adminOnly || session?.isAdmin === true) && (!n.permission || (session?.permissions ?? []).includes(n.permission))).map((n) => (
             <ListItem key={n.to} disablePadding sx={{ mb: 0.5 }}>
               <ListItemButton
                 component={NavLink}

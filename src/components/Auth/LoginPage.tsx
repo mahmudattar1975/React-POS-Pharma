@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
 import LoginForm from './LoginForm';
+import CompanyLogo from '../common/CompanyLogo';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useI18n, T } from '../../i18n';
 import './LoginPage.css';
@@ -49,9 +49,9 @@ export default function LoginPage() {
         />
         <div className="login-hero-overlay" aria-hidden="true" />
         <div className="login-hero-brand">
-          <div className="login-hero-logo" aria-hidden="true">
-            <LocalPharmacyIcon fontSize="large" />
-          </div>
+          {/* No logo lockup here: the hero artwork itself is admin-set (Settings > login hero)
+              and currently IS the Rateel logo, so a second framed copy would duplicate it.
+              The card head below always carries the logo. */}
           <h1>{brandName}</h1>
           <p className="login-hero-tagline">
             <T>Your Health, Our Priority</T>
@@ -65,9 +65,7 @@ export default function LoginPage() {
         </button>
         <div className="login-card">
           <div className="login-card-head">
-            <div className="login-logo-tile" aria-hidden="true">
-              <LocalPharmacyIcon fontSize="large" />
-            </div>
+            <CompanyLogo size="medium" sx={{ mb: 1.75 }} />
             <span className="login-brand-name">{brandName}</span>
             <h2>
               <T>Welcome Back</T>

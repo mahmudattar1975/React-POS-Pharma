@@ -14,6 +14,7 @@ import { zatcaStatusLabel } from '../../utils/zatcaInvoice';
 import { hasDosages } from '../../utils/dosages';
 import { openExternalShareUrl, receiptMailtoUrl, receiptWhatsAppUrl } from '../../utils/receiptShare';
 
+import CompanyLogo from '../common/CompanyLogo';
 import { T, useT } from '../../i18n';
 interface Props {
   open: boolean;
@@ -226,6 +227,10 @@ export default function ReceiptView({
       </DialogTitle>
       <DialogContent id="receipt-print-area" ref={printAreaRef}>
         <Stack spacing={0.5} sx={{ fontFamily: 'monospace', fontSize: 13 }}>
+          {/* Rateel Al Dawa logo at receipt scale; the seller's legal names/VAT stay below it. */}
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 0.5 }}>
+            <CompanyLogo size="small" sx={{ height: '15mm' }} />
+          </Box>
           <Typography sx={{ fontWeight: 700 }}>{settings.storeNameAr}</Typography>
           <Typography sx={{ fontWeight: 700 }} color="text.secondary">{settings.storeNameEn}</Typography>
           <Typography variant="caption" color="text.secondary">

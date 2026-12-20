@@ -41,6 +41,7 @@ const IncentiveReportPage = lazy(() => import('./components/Incentives/Incentive
 const BranchShortagePage = lazy(() => import('./components/Replenishment/BranchShortagePage'));
 const HqReplenishmentPage = lazy(() => import('./components/Replenishment/HqReplenishmentPage'));
 const ZatcaSetupPage = lazy(() => import('./components/Zatca/ZatcaSetupPage'));
+const PaymentMethodAdjustmentPage = lazy(() => import('./components/Accounting/PaymentMethodAdjustmentPage'));
 // Customer-facing second-monitor display: intentionally OUTSIDE RequireAuth/DrawerGate so
 // it can run fullscreen on the customer monitor without a cashier session/shift gate.
 const CustomerDisplayPage = lazy(() => import('./components/POS/CustomerDisplayPage'));
@@ -283,6 +284,7 @@ export default function App() {
                     time. It shows the checklist and both setup panels on one page; Settings keeps
                     the same panels for an operator who only wants to change one field. */}
                 <Route path="/zatca-setup" element={<ZatcaSetupPage />} />
+                <Route path="/payment-adjustments" element={<PaymentMethodAdjustmentPage />} />
                 {/* The invoice ledger lives beside the till now (Point of Sale > ZATCA sales
                     invoices), so old /e-invoices links and bookmarks land there instead of on
                     Settings, which no longer owns the invoice list. */}

@@ -23,6 +23,7 @@ import { groupVatByRate, round2 } from '../../utils/vat';
 import { zatcaStatusLabel } from '../../utils/zatcaInvoice';
 import { formatMoney, formatQty } from '../../utils/format';
 
+import CompanyLogo, { BRAND_BLUE, BRAND_GREEN } from '../common/CompanyLogo';
 import { T, useT } from '../../i18n';
 interface Props {
   open: boolean;
@@ -140,7 +141,9 @@ export default function TaxInvoiceDocument({ open, invoice, onPrintReceipt, onCl
       <DialogContent id="tax-invoice-print-area" ref={printAreaRef} sx={{ bgcolor: '#fff', color: '#000' }}>
         {/* ---- seller + document header ---- */}
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
-          <Box>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+            <CompanyLogo size="medium" sx={{ flex: 'none' }} />
+            <Box>
             <Typography sx={{ fontSize: 17, fontWeight: 700 }}>{settings.storeNameAr}</Typography>
             <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{settings.storeNameEn}</Typography>
             <Typography sx={{ fontSize: 10.5 }}>
@@ -150,7 +153,8 @@ export default function TaxInvoiceDocument({ open, invoice, onPrintReceipt, onCl
               <T>السجل التجاري / CR No:</T> {settings.crNumber}
             </Typography>
             <Typography sx={{ fontSize: 10.5 }}>{settings.address}</Typography>
-          </Box>
+            </Box>
+          </Stack>
           <Box sx={{ textAlign: 'right' }}>
             <Typography sx={{ fontSize: 16, fontWeight: 700 }}>{titleAr}</Typography>
             <Typography sx={{ fontSize: 12, fontWeight: 600 }}>{titleEn}</Typography>
@@ -171,6 +175,11 @@ export default function TaxInvoiceDocument({ open, invoice, onPrintReceipt, onCl
           </Box>
         </Stack>
 
+        {/* Rateel Al Dawa brand bar: primary blue with the brand green segment. */}
+        <Box sx={{ display: 'flex', height: 4, borderRadius: 99, overflow: 'hidden', mb: 1 }} aria-hidden="true">
+          <Box sx={{ flex: '0 0 72%', bgcolor: BRAND_BLUE }} />
+          <Box sx={{ flex: 1, bgcolor: BRAND_GREEN }} />
+        </Box>
         <Divider sx={{ borderColor: '#333' }} />
 
         {/* ---- identity of the DOCUMENT (Phase 2), not just of the sale ---- */}

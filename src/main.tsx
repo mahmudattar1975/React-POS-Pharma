@@ -26,12 +26,12 @@ try {
       : 'light';
   const accent = persisted?.state?.accent;
   document.documentElement.dataset.accent =
-    accent === 'emerald' || accent === 'royal' || accent === 'sunset' || accent === 'ruby' || accent === 'custom'
+    accent === 'rateel' || accent === 'ocean' || accent === 'emerald' || accent === 'royal' || accent === 'sunset' || accent === 'ruby' || accent === 'custom'
       ? accent
-      : 'ocean';
+      : 'rateel';
 } catch {
   document.documentElement.dataset.theme = 'light';
-  document.documentElement.dataset.accent = 'ocean';
+  document.documentElement.dataset.accent = 'rateel';
 }
 
 // Language, direction and the derived MUI theme all come from one provider, so a locale switch

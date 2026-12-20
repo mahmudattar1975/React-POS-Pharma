@@ -35,6 +35,7 @@ import {
 } from '../../utils/analytics';
 import type { NamedValue, TrendPoint } from '../../utils/analytics';
 
+import CompanyLogo from '../common/CompanyLogo';
 import { T, useT } from '../../i18n';
 type PeriodKey = '30' | '90' | '365' | 'all';
 
@@ -299,12 +300,15 @@ export default function DashboardPage() {
 
       {/* ---- header ---- */}
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, mb: 2, flexWrap: 'wrap' }}>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Business Dashboard</T></Typography>
-          <Typography variant="body2" color="text.secondary">
-            {settings.storeNameEn || tr("Pharmacy")} · {settings.storeNameAr || ''} · {salesPeriodLabel}
-          </Typography>
-        </Box>
+        <Stack direction="row" spacing={1.75} sx={{ alignItems: 'center' }}>
+          <CompanyLogo size="medium" framed />
+          <Box>
+            <Typography variant="h5" sx={{ fontWeight: 700 }}><T>Business Dashboard</T></Typography>
+            <Typography variant="body2" color="text.secondary">
+              {settings.storeNameEn || tr("Pharmacy")} · {settings.storeNameAr || ''} · {salesPeriodLabel}
+            </Typography>
+          </Box>
+        </Stack>
         <Stack id="dashboard-print-controls" direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Chip
             size="small"

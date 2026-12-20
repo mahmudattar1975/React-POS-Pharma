@@ -27,7 +27,7 @@ export const useThemeStore = create<ThemeState>()(
   persist(
     (set) => ({
       mode: initialMode(),
-      accent: 'ocean',
+      accent: 'rateel',
       customColor: '#7c3aed',
       setMode: (mode) => set({ mode }),
       setAccent: (accent) => set({ accent }),

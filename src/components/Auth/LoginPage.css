@@ -1,14 +1,14 @@
 /* LoginPage — split-screen healthcare sign-in (Phase: Al-Shifa redesign).
    Hero stays DOM-first so RTL flips it to the right automatically; all spacing uses logical
-   properties. Palette follows the app's ocean/emerald accents (theme.ts): deep medical blue
-   #1565c0 into teal #0f766e, on a pale blue-green wash. One entrance animation; reduced-motion
-   users get none. */
+   properties. Palette follows the Rateel Al Dawa brand (theme.ts): primary blue #07518A into
+   its dark shade #053961 (brand green #83C341 rides in the logo artwork and hero tint), on a
+   pale blue-green wash. One entrance animation; reduced-motion users get none. */
 
 .login-page {
   display: grid;
   grid-template-columns: 1.08fr 1fr;
   min-height: 100dvh;
-  background: linear-gradient(150deg, #eef6fb 0%, #e6f4f1 100%);
+  background: linear-gradient(150deg, #eef4f9 0%, #e8f3e2 100%);
   color: #0e2a38;
 }
 
@@ -33,7 +33,7 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(185deg, rgba(11, 74, 116, 0.12) 0%, rgba(8, 94, 93, 0.06) 42%, rgba(6, 62, 82, 0.55) 88%),
+    linear-gradient(185deg, rgba(7, 81, 138, 0.12) 0%, rgba(131, 195, 65, 0.10) 42%, rgba(5, 57, 97, 0.58) 88%),
     linear-gradient(90deg, rgba(10, 84, 120, 0.18), rgba(10, 84, 120, 0));
 }
 
@@ -44,18 +44,6 @@
   color: #ffffff;
   max-width: 34rem;
   animation: login-fade-up 0.7s cubic-bezier(0.4, 0, 0.2, 1) both;
-}
-
-.login-hero-logo {
-  width: 3.4rem;
-  height: 3.4rem;
-  border-radius: 1rem;
-  display: grid;
-  place-items: center;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  backdrop-filter: blur(6px);
-  margin-bottom: 1rem;
 }
 
 .login-hero-brand h1 {
@@ -100,12 +88,12 @@
 }
 
 .login-lang-toggle:hover {
-  border-color: #0f766e;
-  color: #0f766e;
+  border-color: #07518A;
+  color: #07518A;
 }
 
 .login-lang-toggle:focus-visible {
-  outline: 3px solid rgba(15, 118, 110, 0.45);
+  outline: 3px solid rgba(7, 81, 138, 0.45);
   outline-offset: 2px;
 }
 
@@ -121,22 +109,10 @@
   margin-bottom: 1.75rem;
 }
 
-.login-logo-tile {
-  width: 3.25rem;
-  height: 3.25rem;
-  border-radius: 1rem;
-  display: grid;
-  place-items: center;
-  color: #ffffff;
-  background: linear-gradient(140deg, #1565c0 0%, #0f766e 100%);
-  box-shadow: 0 10px 24px rgba(15, 101, 192, 0.28);
-  margin-bottom: 1.1rem;
-}
-
 .login-brand-name {
   font-size: 0.95rem;
   font-weight: 700;
-  color: #0f766e;
+  color: #07518A;
   letter-spacing: 0.01em;
 }
 
@@ -189,8 +165,8 @@
 }
 
 .login-input-wrap:focus-within {
-  border-color: #0f766e;
-  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.14);
+  border-color: #07518A;
+  box-shadow: 0 0 0 4px rgba(7, 81, 138, 0.14);
 }
 
 .login-input-icon {
@@ -234,7 +210,7 @@
 }
 
 .login-visibility-toggle:hover {
-  color: #0f766e;
+  color: #07518A;
 }
 
 .login-field-error {
@@ -258,7 +234,7 @@
 .login-remember input {
   width: 1.1rem;
   height: 1.1rem;
-  accent-color: #0f766e;
+  accent-color: #07518A;
   cursor: pointer;
 }
 
@@ -274,15 +250,15 @@
   font-size: 1.02rem;
   font-weight: 700;
   color: #ffffff;
-  background: linear-gradient(135deg, #1565c0 0%, #0f766e 100%);
-  box-shadow: 0 12px 26px rgba(15, 101, 192, 0.3);
+  background: linear-gradient(135deg, #07518A 0%, #053961 100%);
+  box-shadow: 0 12px 26px rgba(7, 81, 138, 0.3);
   cursor: pointer;
   transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
 
 .login-submit:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 16px 32px rgba(15, 101, 192, 0.36);
+  box-shadow: 0 16px 32px rgba(7, 81, 138, 0.36);
 }
 
 .login-submit:active:not(:disabled) {
@@ -298,7 +274,7 @@
 .login-submit:focus-visible,
 .login-visibility-toggle:focus-visible,
 .login-remember input:focus-visible {
-  outline: 3px solid rgba(15, 118, 110, 0.45);
+  outline: 3px solid rgba(7, 81, 138, 0.45);
   outline-offset: 2px;
 }
 
@@ -366,13 +342,6 @@
 
   .login-hero-brand {
     inset-block-end: 1rem;
-  }
-
-  .login-hero-logo {
-    width: 2.4rem;
-    height: 2.4rem;
-    border-radius: 0.7rem;
-    margin-bottom: 0.6rem;
   }
 
   .login-main {
