@@ -12,6 +12,7 @@ import HealthAndSafetyOutlinedIcon from '@mui/icons-material/HealthAndSafetyOutl
 import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
+import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import PageHeader from '../common/PageHeader';
 import { masterTabsSx, usePillTabStyles, useToolbarToggleStyles, lightenTowardWhite } from '../common/tabStyles';
 import { T, useT, useI18n } from '../../i18n';
@@ -24,6 +25,7 @@ import ErpTestPanel from './ErpTestPanel';
 import WasfatySettingsPanel from './WasfatySettingsPanel';
 import RsdSettingsPanel from './RsdSettingsPanel';
 import HardwareSettingsPanel from './HardwareSettingsPanel';
+import DrugInteractionRulesPanel from './DrugInteractionRulesPanel';
 import NotifySettingsPanel from './NotifySettingsPanel';
 import LoginHeroPanel from './LoginHeroPanel';
 import BranchesPanel from './BranchesPanel';
@@ -248,6 +250,17 @@ export default function SettingsPage() {
           contract without a POS change.</T>
         </SectionHeader>
         <WasfatySettingsPanel />
+      </Box>
+
+      <Box sx={{ mt: 3 }}>
+        <SectionHeader
+          icon={<MedicationOutlinedIcon fontSize="small" />}
+          iconColor="#b71c1c"
+          title={<T>Drug interaction rules</T>}
+        >
+          <T>Local active-ingredient interaction rules checked at POS. Warnings only — never block a sale.</T>
+        </SectionHeader>
+        <DrugInteractionRulesPanel />
       </Box>
 
       <Box sx={{ mt: 3 }}>
