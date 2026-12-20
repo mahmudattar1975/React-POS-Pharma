@@ -14,6 +14,7 @@ import { branchesRouter } from './routes/branches.js';
 import { documentsRouter } from './routes/documents.js';
 import { purchasesRouter } from './routes/purchases.js';
 import { contextRouter } from './routes/context.js';
+import { updatesRouter } from './routes/updates.js';
 import { stockRouter } from './routes/stock.js';
 import { reportsRouter } from './routes/reports.js';
 import { replenishmentRouter } from './routes/replenishment.js';
@@ -114,6 +115,7 @@ async function main(): Promise<void> {
   app.use('/api/documents', documentsRouter);
   app.use('/api/purchases', purchasesRouter);
   app.use('/api/context', contextRouter);
+app.use('/api/updates', updatesRouter);
   app.use('/api/stock', stockRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/replenishment', replenishmentRouter);

@@ -239,6 +239,38 @@ export default function App() {
     };
   }, [authToken]);
 
+  // Roadmap 4.2: light polling for near-live multi-branch updates (no WS, no local-model change).
+  // Polls tiny version stamps and re-runs existing boot syncs only for changed resources.
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    let baseline: Record<string, string> | null = null;
+    const poll = async () => {
+      try {
+        const res = await fetch(`${import.meta.env.VITE_ZATCA_SERVER_URL ?? 'http://localhost:4300'}/api/updates/versions`, {
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+        });
+        if (!res.ok) return;
+        const body = (await res.json()) as { versions?: Record<string, string> | null };
+        const versions = body.versions;
+        if (!versions || cancelled) return;
+        if (!baseline) { baseline = versions; return; } // first poll = baseline (boot already synced)
+        const changed = (k: string) => versions[k] && baseline && versions[k] !== baseline[k];
+        if (changed('catalog')) { void syncSharedCatalog().catch(() => {}); }
+        if (changed('vendors')) { void getVendors().then((rows) => usePurchasingStore.getState().replaceVendors(rows)).catch(() => {}); }
+        if (changed('manufacturers')) { void getManufacturers().then((rows) => useManufacturerStore.getState().replaceManufacturers(rows)).catch(() => {}); }
+        if (changed('categories')) { void getItemCategories().then((rows) => useItemCategoryStore.getState().replaceCategories(rows)).catch(() => {}); }
+        if (changed('brands')) { void getBrands().then((rows) => useBrandStore.getState().replaceBrands(rows)).catch(() => {}); }
+        baseline = versions;
+      } catch {
+        // Advisory only: offline/timeout never blocks the till.
+      }
+    };
+    const id = setInterval(poll, 45_000);
+    void poll();
+    return () => { cancelled = true; clearInterval(id); };
+  }, [authToken]);
+
   return (
     <BrowserRouter>
         <Suspense fallback={<Box sx={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CircularProgress /></Box>}>
