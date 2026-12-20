@@ -12,33 +12,16 @@ import type { SaleHeader } from '../types/sales';
 import type { WasfatyManualDispenseInput } from '../types/wasfaty';
 
 // Every backup to this app's own database (sale, return, receiving) is best-effort by design - a
-// POS action must never fail because that server/DB is unreachable. Without this queue, though,
-// a failure there was final: the sale/return/receiving still happened locally, but the SQL mirror
-// (batches.qtyOnHand especially) would silently and permanently drift from reality, exactly what
-// happened to invoice SIM-000004's batch row before this existed. This queue is what turns "best
-// effort, might get lost forever" into "best effort, but eventually consistent": a failed backup
-// is queued here and retried on the next app load and periodically thereafter (see App.tsx), so a
-// server that was simply down for a while catches back up on its own, with no manual SQL fix.
+// POS action must never fail because that server/DB is unreachable. A failed backup is queued here
+// and retried with exponential backoff until it succeeds (eventually consistent, never lost).
 type PendingSyncItem =
-  | { id: string; kind: 'sale'; payload: SaleHeader; createdAt: string; attempts: number }
-  | { id: string; kind: 'return'; payload: ReturnBackupPayload; createdAt: string; attempts: number }
-  | { id: string; kind: 'receiving'; payload: ReceivingBackupPayload; createdAt: string; attempts: number }
-  // A Wasfaty dispense whose server mirror failed. The sale itself is already recorded locally;
-  // this only re-sends the operational record so the claim/reporting side catches up.
-  | {
-      id: string;
-      kind: 'wasfatyDispense';
-      payload: { invoiceId: string; input: WasfatyManualDispenseInput };
-      createdAt: string;
-      attempts: number;
-    }
-  // An Item Master add/edit whose SQL write failed (or has not been attempted yet). The local
-  // edit already applied; this only mirrors the master row + aliases into dbo.items.
-  | { id: string; kind: 'item'; payload: ItemImportPayloadRow; createdAt: string; attempts: number }
-  // A purchase document (or its deletion) whose central mirror failed (Phase 3). The local
-  // posting/stock move already happened; retries are upserts/deletes by document id.
-  | { id: string; kind: 'purchase'; payload: PurchaseInvoice; createdAt: string; attempts: number }
-  | { id: string; kind: 'purchaseDelete'; payload: { id: string }; createdAt: string; attempts: number };
+  | { id: string; kind: 'sale'; payload: SaleHeader; createdAt: string; attempts: number; nextAttemptAt?: string; lastError?: string }
+  | { id: string; kind: 'return'; payload: ReturnBackupPayload; createdAt: string; attempts: number; nextAttemptAt?: string; lastError?: string }
+  | { id: string; kind: 'receiving'; payload: ReceivingBackupPayload; createdAt: string; attempts: number; nextAttemptAt?: string; lastError?: string }
+  | { id: string; kind: 'wasfatyDispense'; payload: { invoiceId: string; input: WasfatyManualDispenseInput }; createdAt: string; attempts: number; nextAttemptAt?: string; lastError?: string }
+  | { id: string; kind: 'item'; payload: ItemImportPayloadRow; createdAt: string; attempts: number; nextAttemptAt?: string; lastError?: string }
+  | { id: string; kind: 'purchase'; payload: PurchaseInvoice; createdAt: string; attempts: number; nextAttemptAt?: string; lastError?: string }
+  | { id: string; kind: 'purchaseDelete'; payload: { id: string }; createdAt: string; attempts: number; nextAttemptAt?: string; lastError?: string };
 
 type NewPendingSyncItem =
   | { kind: 'sale'; payload: SaleHeader }
@@ -52,8 +35,15 @@ type NewPendingSyncItem =
 interface PendingSyncState {
   queue: PendingSyncItem[];
   isFlushing: boolean;
+  lastFlushAt: string | null;
+  lastError: string | null;
   enqueue: (item: NewPendingSyncItem) => void;
   flush: () => Promise<void>;
+}
+
+const BACKOFF_MS = [30_000, 60_000, 120_000, 300_000, 600_000]; // 30s -> 10min cap
+export function nextBackoffMs(attempts: number): number {
+  return BACKOFF_MS[Math.min(Math.max(0, attempts - 1), BACKOFF_MS.length - 1)];
 }
 
 async function runOne(item: PendingSyncItem): Promise<void> {
@@ -66,9 +56,6 @@ async function runOne(item: PendingSyncItem): Promise<void> {
     const result = await importItems([item.payload]);
     const imported = result.items[0];
     if (imported) {
-      // Adopt the server-assigned identity (legacy id / ITM code / generated barcode) like the
-      // Excel import does. Dynamic import avoids a cycle: catalogStore does not import this
-      // module, but ItemMasterPage (which enqueues) imports both.
       const { useCatalogStore } = await import('./catalogStore');
       useCatalogStore.getState().upsertImportedItems([importedRecordToItem(imported)]);
     }
@@ -76,8 +63,6 @@ async function runOne(item: PendingSyncItem): Promise<void> {
   }
 
   const result = await createWasfatyDispense(item.payload.input);
-  // Dynamic import on purpose: salesStore imports this module to queue failures, so a static
-  // import back would be a cycle. By the time a retry succeeds both modules are fully initialised.
   const { useSalesStore } = await import('./salesStore');
   useSalesStore.getState().patchInvoiceWasfaty(item.payload.invoiceId, {
     dispenseId: result.dispense.id,
@@ -95,32 +80,38 @@ export const usePendingSyncStore = create<PendingSyncState>()(
     (set, get) => ({
       queue: [],
       isFlushing: false,
+      lastFlushAt: null,
+      lastError: null,
 
       enqueue: (item) =>
         set((s) => ({
           queue: [...s.queue, { ...item, id: crypto.randomUUID(), createdAt: new Date().toISOString(), attempts: 0 }],
         })),
 
-      // Tries every queued item in order (oldest first, so a receiving backup retries before the
-      // sale that depends on its batch existing). Each failure is left in the queue for the next
-      // flush rather than retried in a tight loop here - a server that's down stays down for more
-      // than one flush pass, so hammering it immediately buys nothing.
+      // Tries queued items oldest-first, but skips items whose backoff window hasn't elapsed.
+      // Failures stay queued with exponential backoff (no tight loop on a down server).
       flush: async () => {
         if (get().isFlushing || get().queue.length === 0) return;
         set({ isFlushing: true });
+        const now = Date.now();
         try {
           for (const item of get().queue) {
+            if (item.nextAttemptAt && new Date(item.nextAttemptAt).getTime() > now) continue;
             try {
               await runOne(item);
-              set((s) => ({ queue: s.queue.filter((q) => q.id !== item.id) }));
-            } catch {
+              set((s) => ({ queue: s.queue.filter((q) => q.id !== item.id), lastFlushAt: new Date().toISOString(), lastError: null }));
+            } catch (err) {
+              const attempts = item.attempts + 1;
+              const nextAttemptAt = new Date(Date.now() + nextBackoffMs(attempts)).toISOString();
+              const message = err instanceof Error ? err.message : 'sync failed';
               set((s) => ({
-                queue: s.queue.map((q) => (q.id === item.id ? { ...q, attempts: q.attempts + 1 } : q)),
+                queue: s.queue.map((q) => (q.id === item.id ? { ...q, attempts, nextAttemptAt, lastError: message } : q)),
+                lastError: message,
               }));
             }
           }
         } finally {
-          set({ isFlushing: false });
+          set({ isFlushing: false, lastFlushAt: get().lastFlushAt ?? new Date().toISOString() });
         }
       },
     }),

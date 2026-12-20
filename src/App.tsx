@@ -61,10 +61,18 @@ export default function App() {
   // store/pendingSyncStore.ts).
   useEffect(() => {
     if (!authToken) return;
-    const flush = () => usePendingSyncStore.getState().flush();
+    const flush = () => { void usePendingSyncStore.getState().flush(); };
     flush();
     const interval = setInterval(flush, 60_000);
-    return () => clearInterval(interval);
+    const onOnline = () => flush();
+    const onVisible = () => { if (document.visibilityState === 'visible') flush(); };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [authToken]);
 
   // RSD reports each serialised drug pack in the background; a failed or unreachable report stays
