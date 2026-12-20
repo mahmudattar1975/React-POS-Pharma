@@ -26,6 +26,7 @@ import { alertWithSound } from '../../utils/alertSound';
 import { formatMoney, formatQty, formatUnitPrice } from '../../utils/format';
 import { useCatalogStore } from '../../store/catalogStore';
 import { usePurchasingStore } from '../../store/purchasingStore';
+import { useContractStore, findContractPrice, contractPriceForLevel, isContractExpiringSoon } from '../../store/contractStore';
 import { hasDraftContent, usePurchaseInvoiceDraftStore, type PurchaseInvoiceDraft } from '../../store/purchaseInvoiceDraftStore';
 import { useBranchPurchases } from '../../store/branchSelectors';
 import { useCostCenterStore } from '../../store/costCenterStore';
@@ -112,6 +113,7 @@ export default function PurchaseInvoicePage() {
   const [batchNo, setBatchNo] = useState(initialDraft?.batchNo ?? '');
   const [expiryDate, setExpiryDate] = useState(initialDraft?.expiryDate ?? '');
   const [unitPurchasePrice, setUnitPurchasePrice] = useState(initialDraft?.unitPurchasePrice ?? '');
+  const [contractNotice, setContractNotice] = useState<string | null>(null);
   // Selling price for this line (at the received pack level). Auto-mirrors the purchase price
   // until the cashier types a different value; for a repeat item it starts from the last
   // purchase record's sale price (see selectItem).
@@ -324,6 +326,7 @@ export default function PurchaseInvoicePage() {
     setBatchNo('');
     setExpiryDate('');
     setUnitPurchasePrice('');
+    setContractNotice(null);
     setSalePrice('');
     setSalePriceAuto(true);
     setReceiveUnit('box');
@@ -353,7 +356,19 @@ export default function PurchaseInvoicePage() {
       useCatalogStore.getState().batches,
       item.pack ? receiveUnit : undefined,
     );
-    setUnitPurchasePrice(lastPrice !== null ? String(lastPrice) : '');
+    // Supplier contract takes precedence as the default (agreed price). User can still override.
+    const contractHit = (partyType === 1 && partyId)
+      ? findContractPrice({ contracts: useContractStore.getState().contracts, supplierId: partyId, itemId: item.id })
+      : null;
+    if (contractHit) {
+      const agreed = contractPriceForLevel(item, contractHit.line, item.pack ? receiveUnit : undefined);
+      setUnitPurchasePrice(String(agreed));
+      const expiring = isContractExpiringSoon(contractHit.contract, 30);
+      setContractNotice(`Contract ${contractHit.contract.contractNo}${expiring ? ' (expiring soon)' : ''}: ${agreed} SAR`);
+    } else {
+      setUnitPurchasePrice(lastPrice !== null ? String(lastPrice) : '');
+      setContractNotice(null);
+    }
     // Batch/Lot and Expiry are deliberately NOT prefilled from history: both are printed on the
     // paper being received today, and silently carrying a previous delivery's values over would
     // stock this delivery under the wrong batch/expiry. Selecting an item starts blank — unless
@@ -893,6 +908,7 @@ export default function PurchaseInvoicePage() {
                   onDelete={() => {
                     setSelectedItem(null);
                     setUnitPurchasePrice('');
+    setContractNotice(null);
                     setExpiryDate('');
                     itemSearchRef.current?.focus();
                   }}
@@ -917,9 +933,20 @@ export default function PurchaseInvoicePage() {
                       // Re-express the default price in the newly chosen unit (the owner can still
                       // overwrite the field afterwards).
                       if (selectedItem) {
-                        const lastPrice = lastPurchaseUnitPrice(selectedItem, invoices, next, editing?.id)
-                          ?? lastBatchPurchasePrice(selectedItem, useCatalogStore.getState().batches, next);
-                        if (lastPrice !== null) setUnitPurchasePrice(String(lastPrice));
+                        const contractHit = (partyType === 1 && partyId)
+                          ? findContractPrice({ contracts: useContractStore.getState().contracts, supplierId: partyId, itemId: selectedItem.id })
+                          : null;
+                        if (contractHit) {
+                          const agreed = contractPriceForLevel(selectedItem, contractHit.line, next);
+                          setUnitPurchasePrice(String(agreed));
+                          const expiring = isContractExpiringSoon(contractHit.contract, 30);
+                          setContractNotice(`Contract ${contractHit.contract.contractNo}${expiring ? ' (expiring soon)' : ''}: ${agreed} SAR`);
+                        } else {
+                          const lastPrice = lastPurchaseUnitPrice(selectedItem, invoices, next, editing?.id)
+                            ?? lastBatchPurchasePrice(selectedItem, useCatalogStore.getState().batches, next);
+                          if (lastPrice !== null) setUnitPurchasePrice(String(lastPrice));
+                          setContractNotice(null);
+                        }
                       }
                     }}
                   >
@@ -990,11 +1017,12 @@ export default function PurchaseInvoicePage() {
                 disabled={!headerReadyForLines}
                 required
                 helperText={
-                  selectedItem && Number(unitPurchasePrice) <= 0
-                    ? 'Required — defaults to the last purchase price'
-                    : 'Defaults to the last purchase price'
+                  contractNotice
+                    ?? (selectedItem && Number(unitPurchasePrice) <= 0
+                      ? 'Required — defaults to the last purchase price'
+                      : 'Defaults to the last purchase price')
                 }
-                slotProps={{ htmlInput: { step: '0.001', min: 0 } }}
+                slotProps={{ htmlInput: { step: '0.001', min: 0 }, ...(contractNotice ? { formHelperText: { sx: { color: 'success.main', fontWeight: 600 } } } : {}) }}
                 fullWidth
               />
               <TextField

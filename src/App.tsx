@@ -262,6 +262,7 @@ export default function App() {
                 <Route path="/purchases" element={<PurchasingHubPage />} />
                 <Route path="/purchase-returns" element={<PurchasingHubPage />} />
                 <Route path="/vendors" element={<PurchasingHubPage />} />
+                <Route path="/contracts" element={<PurchasingHubPage />} />
                 <Route path="/offers" element={<OffersPage />} />
                 <Route path="/receiving" element={<PurchasingHubPage />} />
                 <Route path="/head-office-receiving" element={<PurchasingHubPage />} />
