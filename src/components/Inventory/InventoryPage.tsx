@@ -136,7 +136,7 @@ export default function InventoryPage() {
       .filter((r) => r.item && (sourceFilter === 'all' || purchaseBatchKeys(r.batch.itemId, r.batch.batchNo)) && (
         // GS1 scan resolves by GTIN; otherwise multi-term "AND" over nameEn/nameAr/codes
         (gs1Codes !== null && itemCodes(r.item).some((code) => gs1Codes.includes(code))) ||
-        termsLower.every((term) => r.item.nameEn.toLowerCase().includes(term) || r.item.nameAr.includes(term) || itemCodes(r.item).some((code) => code.toLowerCase().includes(term)) || (r.item.itemCode ?? '').toLowerCase().includes(term) || (r.item.itemNo !== undefined && String(r.item.itemNo).includes(term)))
+        termsLower.every((term) => r.item.nameEn.toLowerCase().includes(term) || r.item.nameAr.includes(term) || r.batch.batchNo.toLowerCase().includes(term) || itemCodes(r.item).some((code) => code.toLowerCase().includes(term)) || (r.item.itemCode ?? '').toLowerCase().includes(term) || (r.item.itemNo !== undefined && String(r.item.itemNo).includes(term)))
       ))
       .sort((a, b) => {
         if (a.batch.expiryDate === null && b.batch.expiryDate === null) return 0;
