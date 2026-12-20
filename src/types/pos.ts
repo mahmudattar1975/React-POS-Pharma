@@ -31,6 +31,9 @@ export interface CreatePosLinePayload {
 
 export interface CreatePosPaymentPayload {
   method: number;
+  // Card legs only: settled network (mada/visa/mastercard/amex/other) so dotnet-pos shift
+  // close can split Card settlement by network instead of one lumped Card total.
+  cardNetwork?: string;
   amount: number;
 }
 

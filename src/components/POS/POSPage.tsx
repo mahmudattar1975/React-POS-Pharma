@@ -941,7 +941,11 @@ export default function POSPage() {
         // must reuse it with identical payload; dotnet-pos replays the committed sale instead
         // of recording commission/shift value twice.
         idempotencyKey: `checkout-${crypto.randomUUID()}`,
-        payments: settledPayments.map((p) => ({ method: POS_PAYMENT_METHOD[p.method], amount: p.amount })),
+        payments: settledPayments.map((p) => ({
+          method: POS_PAYMENT_METHOD[p.method],
+          amount: p.amount,
+          ...(p.method === 'card' && p.cardNetwork ? { cardNetwork: p.cardNetwork } : {}),
+        })),
         items: lines.map((l) => ({
           barcode: itemById(l.itemId)?.barcode ?? l.itemId,
           name: l.itemNameEn,
