@@ -1,7 +1,58 @@
-import { test, expect } from './fixtures';
+import { test, expect, type Page } from './fixtures';
 
 // Close-shift reconciliation: the server preview drives expected cash / variance; a shortage
 // requires a reason before Close is enabled, and the reason is carried into the summary.
+function previewBody(expectedCash: number, variance: number) {
+  return {
+    id: 2,
+    openedAt: '2026-11-12T02:48:02.000Z',
+    closedAt: '2026-11-12T20:00:00.000Z',
+    openingFloat: 0,
+    paidIn: 2000,
+    paidOut: 2000,
+    closingAmount: expectedCash + variance,
+    cashSales: 3441.35,
+    totalSales: 3503.35,
+    totalReturns: 59.79,
+    drawerReturned: 0,
+    commissionEarned: 0,
+    expectedCash,
+    cashVariance: variance,
+    varianceReasonRequired: variance !== 0,
+    varianceReason: null,
+    subTotalExVat: 0,
+    totalDiscounts: 0,
+    totalVat: 0,
+    netSales: 0,
+    paymentsByMethod: [],
+  };
+}
+
+async function stubCloseEndpoints(page: Page, opts: { expectedCash: number }) {
+  await page.route('http://localhost:5000/Shift/ClosePreview', async (route) => {
+    const body = route.request().postDataJSON() as { closingAmount: number };
+    await route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      json: previewBody(opts.expectedCash, body.closingAmount - opts.expectedCash),
+    });
+  });
+  await page.route('http://localhost:5000/Shift/Close', async (route) => {
+    const body = route.request().postDataJSON() as { closingAmount: number; varianceReason?: string };
+    // Mirror the real backend: a mismatched count without a reason is a 400.
+    const variance = body.closingAmount - opts.expectedCash;
+    if (variance !== 0 && !body.varianceReason?.trim()) {
+      await route.fulfill({ status: 400, headers: { 'access-control-allow-origin': '*' }, body: 'A reason is required when counted cash differs from expected cash.' });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      json: { ...previewBody(opts.expectedCash, variance), varianceReason: body.varianceReason ?? null },
+    });
+  });
+}
+
 test.describe('shift close reconciliation', () => {
   test('shortage requires a variance reason, then closes with the reason recorded', async ({ page }) => {
     const closeRequests: Array<{ closingAmount: number; varianceReason?: string }> = [];
@@ -78,7 +129,7 @@ test.describe('shift close reconciliation', () => {
     // Preview (debounced) shows server expected cash; the variance makes the reason mandatory.
     const reasonField = dialog.getByLabel(/Variance Reason/);
     await expect(reasonField).toBeVisible();
-    await expect(dialog.getByText(/Expected Cash/)).toBeVisible();
+    await expect(dialog.getByText('Expected Cash', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Close Drawer' })).toBeDisabled();
     expect(closeRequests).toEqual([]);
 
@@ -147,11 +198,60 @@ test.describe('shift close reconciliation', () => {
 
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Cash Counted (SAR)').fill('160');
-    await expect(dialog.getByText(/Expected Cash/)).toBeVisible();
+    await expect(dialog.getByText('Expected Cash', { exact: true })).toBeVisible();
     await expect(dialog.getByLabel(/Variance Reason/)).toHaveCount(0);
 
     await dialog.getByRole('button', { name: 'Close Drawer' }).click();
     await expect(dialog.getByRole('heading', { name: 'Shift Closed' })).toBeVisible();
+  });
+
+  test('counted amount of 0 still requires a variance reason (regression)', async ({ page }) => {
+    await stubCloseEndpoints(page, { expectedCash: 3441.35 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Close Drawer' }).click();
+
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Cash Counted (SAR)').fill('0');
+    // The system expected cash stays visible under the counted field as the reference.
+    await expect(dialog.getByText(/Expected Cash \(system\): 3,441\.35 SAR/)).toBeVisible({ timeout: 15000 });
+    // Server flags the reason as required; the field must appear and block submit.
+    await expect(dialog.getByLabel(/Variance Reason/)).toBeVisible({ timeout: 15000 });
+    await expect(dialog.getByRole('button', { name: 'Close Drawer' })).toBeDisabled();
+    await dialog.getByLabel(/Variance Reason/).fill('Drawer emptied to bank float');
+    await expect(dialog.getByRole('button', { name: 'Close Drawer' })).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Close Drawer' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Shift Closed' })).toBeVisible();
+  });
+
+  test('submit is blocked while the preview is still calculating', async ({ page }) => {
+    let releasePreview!: () => void;
+    const gate = new Promise<void>((resolve) => { releasePreview = resolve; });
+    await page.route('http://localhost:5000/Shift/ClosePreview', async (route) => {
+      await gate;
+      const body = route.request().postDataJSON() as { closingAmount: number };
+      await route.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': '*' },
+        json: previewBody(100, body.closingAmount - 100),
+      });
+    });
+    await page.route('http://localhost:5000/Shift/Close', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': '*' },
+        json: previewBody(100, 0),
+      });
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Close Drawer' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Cash Counted (SAR)').fill('100');
+    // Preview still in flight: Close must be disabled (no reasonless submit against stale math).
+    await expect(dialog.getByRole('button', { name: 'Close Drawer' })).toBeDisabled();
+    releasePreview();
+    await expect(dialog.getByText('Expected Cash', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Close Drawer' })).toBeEnabled();
   });
 
   test('print area is the Session Closing Summary sheet', async ({ page }) => {

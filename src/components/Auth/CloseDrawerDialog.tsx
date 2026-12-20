@@ -68,7 +68,14 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
   const previewLoading = pendingAmount !== null && pendingAmount === closingAmount;
 
   const previewVariance = preview?.cashVariance ?? null;
-  const varianceReasonRequired = previewVariance !== null && previewVariance !== 0;
+  // The server's own flag is authoritative: a counted amount of 0 (or a slow preview) must
+  // not let the dialog submit without a reason - the backend recomputes and rejects with 400.
+  const varianceReasonRequired =
+    (previewVariance !== null && previewVariance !== 0) || preview?.varianceReasonRequired === true;
+  const countedAmountValid = closingAmount.trim() !== '' && Number.isFinite(Number(closingAmount)) && Number(closingAmount) >= 0;
+  // Block submit while the preview for the current amount is still in flight (or never ran):
+  // submitting against a stale/empty preview is how a reasonless close reached the server.
+  const previewPending = countedAmountValid && preview === null;
   const isSharedShift = shift?.shiftType === 2;
 
   const denominationLines = denominationLinesFromQuantities(denominationQtys);
@@ -102,8 +109,12 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
 
   async function handleClose() {
     const amount = Number(closingAmount);
-    if (!Number.isFinite(amount) || amount < 0) {
+    if (closingAmount.trim() === '' || !Number.isFinite(amount) || amount < 0) {
       setError('Enter the cash counted in the drawer.');
+      return;
+    }
+    if (previewPending) {
+      setError('Calculating expected cash — please wait a moment, then try again.');
       return;
     }
     if (varianceReasonRequired && !varianceReason.trim()) {
@@ -304,6 +315,9 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
           fullWidth
           autoFocus
           disabled={submitting}
+          helperText={preview
+            ? `${tr('Expected Cash (system)')}: ${formatMoney(preview.expectedCash)} SAR`
+            : tr('Expected cash appears here after calculation')}
         />
         <Stack spacing={0.75} sx={{ mt: 1.25 }}>
           <Typography variant="subtitle2"><T>Denomination Count (optional)</T></Typography>
@@ -351,7 +365,7 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
             />
           </Stack>
         )}
-        {previewLoading && !preview && (
+        {(previewLoading || previewPending) && !preview && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
             <T>Calculating expected cash...</T>
           </Typography>
@@ -382,7 +396,7 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
         <Button
           variant="contained"
           onClick={handleClose}
-          disabled={submitting || previewLoading || denominationMismatch || (varianceReasonRequired && !varianceReason.trim())}
+          disabled={submitting || previewLoading || previewPending || denominationMismatch || (varianceReasonRequired && !varianceReason.trim())}
         >
           {submitting ? tr("Closing...") : tr("Close Drawer")}
         </Button>
