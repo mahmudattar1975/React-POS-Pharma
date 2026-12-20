@@ -171,6 +171,7 @@ export default function ShiftHistoryDialog({ onClose }: { onClose: () => void })
                 paidIn: shift.paidIn,
                 paidOut: shift.paidOut,
                 paymentsByMethod: report.paymentsByMethod ?? report.payments,
+                totalReturns: shift.totalReturns ?? undefined,
                 totalSales: shift.totalSales ?? 0,
                 expectedCash: shift.expectedCash ?? 0,
                 closingAmount: shift.closingAmount,

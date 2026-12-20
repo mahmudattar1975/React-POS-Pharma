@@ -1,12 +1,12 @@
 import { Box, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { formatMoney } from '../../utils/format';
-import { useT } from '../../i18n';
+import { T, useT } from '../../i18n';
+import { useSettingsStore } from '../../store/settingsStore';
 
-// Printed cashier session-closing summary (the Z-report sheet), shaped like the legacy
-// RATEEL session summary: session/date header block, then a System vs Actual money table
-// (Actual left blank for the handwritten count), tender totals, theoretical vs real cash
-// balances, and a signature line. Shared by the post-close summary and Shift History reprints
-// so both always print the identical sheet.
+// Printed cashier session-closing summary (the Z-report sheet): ONE copy in the app's
+// current language - English when the UI is English, Arabic (RTL) when it is Arabic,
+// following the i18n language instead of printing both. Shared by the post-close summary
+// and Shift History reprints so both always print the identical sheet.
 export interface ShiftClosePrintData {
   id: number;
   openedAt: string;
@@ -17,7 +17,7 @@ export interface ShiftClosePrintData {
   paidOut?: number;
   paymentsByMethod?: Array<{ method: number; amount: number }>;
   totalDiscounts?: number;
-  netSales?: number;
+  totalReturns?: number;
   totalSales: number;
   expectedCash: number;
   closingAmount: number | null;
@@ -31,47 +31,51 @@ const METHOD_LABELS: Record<number, string> = {
   5: 'Other',
 };
 
-function dateOnly(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-CA'); // yyyy-mm-dd in local time
+function dateTimeOf(iso: string): string {
+  const d = new Date(iso);
+  const date = d.toLocaleDateString('en-CA'); // yyyy-mm-dd, local time
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${date} ${time}`;
 }
 
 export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrintData }) {
   const tr = useT();
+  const settings = useSettingsStore((s) => s.settings);
   const sessionCode = `POS/${String(data.id).padStart(5, '0')}`;
   const cashier = data.cashierName?.trim() || `#${data.id}`;
+  const branch = [settings.branchCode, settings.branchNameEn]
+    .filter((v) => typeof v === 'string' && v.trim() !== '')
+    .join(' · ') || settings.branchId || '';
+
   const byMethod = (method: number) =>
     data.paymentsByMethod?.find((p) => p.method === method)?.amount ?? 0;
   const cashTotal = byMethod(1);
   const bankTotal = byMethod(2);
-  const otherTotals = (data.paymentsByMethod ?? []).filter((p) => ![1, 2].includes(p.method) && p.amount !== 0);
-  const totalDiscounts = data.totalDiscounts ?? 0;
-  const discountBase = (data.netSales ?? data.totalSales) + totalDiscounts;
-  const discountPercent = discountBase > 0 ? (totalDiscounts / discountBase) * 100 : 0;
+  const insuranceTotal = byMethod(3);
+  const otherTotals = (data.paymentsByMethod ?? []).filter((p) => ![1, 2, 3].includes(p.method) && p.amount !== 0);
   const realClosing = data.closingAmount ?? 0;
   const difference = realClosing - data.expectedCash;
 
   const moneyRows: Array<[string, string]> = [
     [tr('Opening Balance'), formatMoney(data.openingFloat)],
-    [tr('Money In'), formatMoney(data.paidIn ?? 0)],
-    [tr('Money Out'), formatMoney(data.paidOut ?? 0)],
-    [`${tr('Total')}: ${tr('Cash')}`, formatMoney(cashTotal)],
-    [`${tr('Total')}: ${tr('Bank')}`, formatMoney(bankTotal)],
+    [tr('Returns'), formatMoney(data.totalReturns ?? 0)],
+    [tr('Session Discounts (Amount)'), formatMoney(data.totalDiscounts ?? 0)],
+    [tr('Total: Cash (After Returns and Discounts)'), formatMoney(cashTotal)],
+    [tr('Total: Bank'), formatMoney(bankTotal)],
+    [tr('Total: Insurance'), formatMoney(insuranceTotal)],
     ...otherTotals.map((p): [string, string] => [`${tr('Total')}: ${tr(METHOD_LABELS[p.method] ?? 'Other')}`, formatMoney(p.amount)]),
-    [tr('Total Discounts'), formatMoney(totalDiscounts)],
-    [tr('Total Discounts Percent (%)'), `${Number(discountPercent.toFixed(2))}`],
     [tr('Bank Theoretical Balance'), formatMoney(bankTotal)],
     [tr('Cash Real Closing Balance'), formatMoney(realClosing)],
     [tr('Cash Theoretical Balance'), formatMoney(data.expectedCash)],
     [tr('Cash Difference between Real and Theoretical'), formatMoney(difference)],
     [tr('Total Sales'), formatMoney(data.totalSales)],
-    [tr('Total Sales + Advance Payments'), formatMoney(data.totalSales)],
   ];
 
-  const cellSx = { border: '1px solid #9aa3ad', py: 0.5, px: 1, fontSize: 13 };
+  const cellSx = { border: '1px solid #9aa3ad', py: 0.5, px: 1, fontSize: 13, color: '#000', bgcolor: '#fff' };
   return (
-    <Box sx={{ width: 560, maxWidth: '100%', mx: 'auto', color: '#000' }}>
+    <Box dir="auto" sx={{ width: 560, maxWidth: '100%', mx: 'auto', color: '#000' }}>
       <Typography variant="h5" align="center" sx={{ fontWeight: 700 }}>
-        {tr('Session Closing Summary')}
+        <T>Session Closing Summary</T>
       </Typography>
       <Typography variant="h5" align="center" sx={{ fontWeight: 700, mt: 0.5 }}>
         {sessionCode}
@@ -80,11 +84,11 @@ export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrint
       <Table size="small" sx={{ mt: 2, borderCollapse: 'collapse' }}>
         <TableBody>
           {([
-            [tr('Opening Date'), dateOnly(data.openedAt)],
-            [tr('Closing Date'), dateOnly(data.closedAt)],
+            [tr('Opening Date'), dateTimeOf(data.openedAt)],
+            [tr('Closing Date'), dateTimeOf(data.closedAt)],
             [tr('Session'), sessionCode],
-            [tr('Salesperson'), cashier],
-            [tr('Cashier'), cashier],
+            [tr('Branch'), branch],
+            [tr('Salesperson / Pharmacist'), cashier],
           ] as Array<[string, string]>).map(([label, value]) => (
             <TableRow key={label}>
               <TableCell sx={{ ...cellSx, width: '45%', fontWeight: 600 }}>{label}</TableCell>
@@ -97,9 +101,9 @@ export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrint
       <Table size="small" sx={{ mt: 2, borderCollapse: 'collapse' }}>
         <TableHead>
           <TableRow>
-            <TableCell sx={{ ...cellSx, width: '55%' }} />
-            <TableCell align="right" sx={{ ...cellSx, fontWeight: 700 }}>{tr('System')}</TableCell>
-            <TableCell align="right" sx={{ ...cellSx, fontWeight: 700 }}>{tr('Actual')}</TableCell>
+            <TableCell sx={{ ...cellSx, width: '55%', bgcolor: '#f3ede8' }} />
+            <TableCell align="right" sx={{ ...cellSx, fontWeight: 700, bgcolor: '#f3ede8' }}>{tr('System')}</TableCell>
+            <TableCell align="right" sx={{ ...cellSx, fontWeight: 700, bgcolor: '#f3ede8' }}>{tr('Actual')}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -113,8 +117,10 @@ export default function ShiftClosePrintSummary({ data }: { data: ShiftClosePrint
         </TableBody>
       </Table>
 
-      <Typography sx={{ mt: 3, fontSize: 14 }}>{tr('Cashier Signature:')}</Typography>
-      <Box sx={{ borderBottom: '1px solid #000', width: 320, height: 34, mt: 0.5 }} />
+      <Typography sx={{ mt: 3, fontSize: 14 }}>
+        <T>Cashier Signature</T>{' '}
+        <Box component="span" sx={{ borderBottom: '1px solid #000', display: 'inline-block', width: 280, ml: 1 }} />
+      </Typography>
     </Box>
   );
 }

@@ -211,6 +211,9 @@ test.describe('shift close reconciliation', () => {
     await page.getByRole('button', { name: 'Close Drawer' }).click();
 
     const dialog = page.getByRole('dialog');
+    // Reference figure is visible BEFORE typing anything (fetched on open with amount 0).
+    await expect(dialog.getByText(/Expected Cash \(system\): 3,441\.35 SAR/)).toBeVisible({ timeout: 15000 });
+    await expect(dialog.getByText(/Cash Sales \(system\): 3,441\.35 SAR/)).toBeVisible();
     await dialog.getByLabel('Cash Counted (SAR)').fill('0');
     // The system expected cash stays visible under the counted field as the reference.
     await expect(dialog.getByText(/Expected Cash \(system\): 3,441\.35 SAR/)).toBeVisible({ timeout: 15000 });
@@ -295,12 +298,17 @@ test.describe('shift close reconciliation', () => {
     const sheet = page.locator('#shift-close-print-area');
     await expect(sheet.getByText('Session Closing Summary')).toBeVisible();
     await expect(sheet.getByText('POS/00098').first()).toBeVisible();
+    // Dates print as full datetimes (yyyy-mm-dd hh:mm), not date-only.
+    await expect(sheet.getByText(/2026-12-15 \d{2}:\d{2}/).first()).toBeVisible();
     await expect(sheet.getByText('Total: Cash')).toBeVisible();
     await expect(sheet.getByText('104.93').first()).toBeVisible();
     await expect(sheet.getByText('Total: Bank')).toBeVisible();
     await expect(sheet.getByText('300.08').first()).toBeVisible();
     await expect(sheet.getByText('Cash Real Closing Balance')).toBeVisible();
-    await expect(sheet.getByText('Cashier Signature:')).toBeVisible();
+    await expect(sheet.getByText('Cashier Signature')).toBeVisible();
+    // Single copy in the current UI language (English here): no Arabic duplicate sheet.
+    await expect(sheet.getByText('ملخص إغلاق الجلسة')).toHaveCount(0);
+    await expect(sheet.locator('[dir="rtl"]')).toHaveCount(0);
     await page.screenshot({ path: 'C:/Users/User/AppData/Local/Temp/opencode/shift-close-print.png' });
   });
 });

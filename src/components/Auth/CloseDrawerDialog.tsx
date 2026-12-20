@@ -64,6 +64,20 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
     return () => { cancelled = true; clearTimeout(timer); };
   }, [closingAmount, previewClose]);
 
+  // Reference preview: expected cash fetched on open (amount 0) so the cashier sees the
+  // system figure BEFORE typing a count - the amount-keyed preview above only runs once
+  // something is typed. Display-only; submit still waits for the real preview.
+  const [referencePreview, setReferencePreview] = useState<ShiftCloseResult | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    previewClose(0)
+      .then((result) => {
+        if (!cancelled && typeof result?.expectedCash === 'number') setReferencePreview(result);
+      })
+      .catch(() => { /* advisory reference only */ });
+    return () => { cancelled = true; };
+  }, [previewClose]);
+
   const preview = previewState?.amount === closingAmount ? previewState.result : null;
   const previewLoading = pendingAmount !== null && pendingAmount === closingAmount;
 
@@ -227,7 +241,7 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
               paidOut: lastClose.paidOut,
               paymentsByMethod: lastClose.paymentsByMethod,
               totalDiscounts: lastClose.totalDiscounts,
-              netSales: lastClose.netSales,
+              totalReturns: lastClose.totalReturns,
               totalSales: lastClose.totalSales,
               expectedCash: lastClose.expectedCash,
               closingAmount: lastClose.closingAmount,
@@ -317,7 +331,9 @@ export default function CloseDrawerDialog({ onClose }: { onClose: () => void }) 
           disabled={submitting}
           helperText={preview
             ? `${tr('Expected Cash (system)')}: ${formatMoney(preview.expectedCash)} SAR`
-            : tr('Expected cash appears here after calculation')}
+            : referencePreview
+              ? `${tr('Expected Cash (system)')}: ${formatMoney(referencePreview.expectedCash)} SAR · ${tr('Cash Sales (system)')}: ${formatMoney(referencePreview.cashSales ?? 0)} SAR`
+              : tr('Expected cash appears here after calculation')}
         />
         <Stack spacing={0.75} sx={{ mt: 1.25 }}>
           <Typography variant="subtitle2"><T>Denomination Count (optional)</T></Typography>
