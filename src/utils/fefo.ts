@@ -5,7 +5,7 @@ import type { Batch } from '../types/catalog';
 // they should only be reached once every dated batch has been used up.
 export function fefoSort(batches: Batch[]): Batch[] {
   return batches
-    .filter((b) => b.qtyOnHand > 0)
+    .filter((b) => b.qtyOnHand > 0 && !b.quarantined)
     .slice()
     .sort((a, b) => {
       if (a.expiryDate === null && b.expiryDate === null) return 0;

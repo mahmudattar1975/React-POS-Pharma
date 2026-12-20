@@ -180,6 +180,9 @@ interface CatalogState {
   // erase stock that is no longer on the shelf - use a return/credit note in that case.
   reversePurchaseInvoice: (purchaseInvoiceNo: string) => void;
   setControlledStatus: (itemId: string, status: ControlledStatus | undefined) => void;
+  // Expiry quarantine hold/release (roadmap phase 1): a held batch keeps its on-hand quantity
+  // visible in Inventory but is excluded from every sellable read (FEFO/POS pickers).
+  setBatchQuarantined: (batchId: string, quarantined: boolean) => void;
   // Wasfaty/NUPCO mapping, owned by this store because Item rows live here. Same immediate,
   // store-level duplicate guarantee as the barcode guard: two items can never answer to one NUPCO
   // code even if a caller bypasses the mapping screen. Clearing the code also records
@@ -515,6 +518,11 @@ export const useCatalogStore = create<CatalogState>()(
 
       setControlledStatus: (itemId, status) =>
         set((s) => ({ items: s.items.map((i) => (i.id === itemId ? { ...i, controlledStatus: status } : i)) })),
+
+      setBatchQuarantined: (batchId, quarantined) =>
+        set((s) => ({
+          batches: s.batches.map((b) => (b.id === batchId ? { ...b, quarantined } : b)),
+        })),
 
       setWasfatyMapping: (itemId, input, source = 'manual') => {
         const item = get().items.find((i) => i.id === itemId);

@@ -143,6 +143,11 @@ export interface Item {
 
 export interface Batch {
   id: string;
+  // Quarantined batches (recall hold / expired pending disposal) are excluded from every
+  // sellable-stock read (FEFO, POS batch pickers, availability totals) but keep their on-hand
+  // quantity visible in Inventory until transferred out or destroyed. Optional so older
+  // persisted batches load unchanged (undefined = sellable).
+  quarantined?: boolean;
   // Stock is branch-owned even though the item catalog is shared. Missing on batches saved before
   // branch scoping; those are treated as the original RIY register (cc-br-001).
   branchId?: string;

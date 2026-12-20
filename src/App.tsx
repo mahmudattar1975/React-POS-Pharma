@@ -256,6 +256,7 @@ export default function App() {
                 <Route path="/wasfaty-mapping" element={<InventoryHubPage />} />
                 <Route path="/stock-transfers" element={<InventoryHubPage />} />
                 <Route path="/delivery-orders" element={<InventoryHubPage />} />
+                <Route path="/stocktake" element={<InventoryHubPage />} />
                 <Route path="/purchases" element={<PurchasingHubPage />} />
                 <Route path="/purchase-returns" element={<PurchasingHubPage />} />
                 <Route path="/vendors" element={<PurchasingHubPage />} />
@@ -280,6 +281,8 @@ export default function App() {
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/incentives" element={<SalesHubPage />} />
                 <Route path="/incentive-report" element={<IncentiveReportPage />} />
+                <Route path="/insurance-claims" element={<InsightsHubPage />} />
+                <Route path="/refill-reminders" element={<InsightsHubPage />} />
                 {/* Guided data-entry screen for a pharmacy that is onboarding ZATCA for the first
                     time. It shows the checklist and both setup panels on one page; Settings keeps
                     the same panels for an operator who only wants to change one field. */}
