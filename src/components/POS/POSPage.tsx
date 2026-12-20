@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEven
 import { useNavigate } from 'react-router-dom';
 import {
   Box, TextField, Table, TableHead, TableRow, TableCell, TableBody, IconButton, Typography,
-  Button, Snackbar, Alert, Chip, Stack, Paper,
+  Button, Snackbar, Alert, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Paper,
   CircularProgress, InputAdornment, List, ListItemButton, ListItemText, Tooltip, MenuItem, Select,
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
@@ -99,9 +99,17 @@ export default function POSPage() {
   const cashierId = useAuthStore((s) => s.session?.cashierId) ?? 'anonymous';
   const heldCartBranchId = currentBranchId();
   const heldCarts = useMemo(
-    () => allHeldCarts.filter((h) => h.branchId === heldCartBranchId && String(h.cashierId) === String(cashierId)),
+    () => allHeldCarts.filter((h) => h.kind !== 'pickup' && h.branchId === heldCartBranchId && String(h.cashierId) === String(cashierId)),
     [allHeldCarts, heldCartBranchId, cashierId],
   );
+  // Click & Collect orders: branch-wide (any cashier may recall by reference).
+  const pickupOrders = useMemo(
+    () => allHeldCarts.filter((h) => h.kind === 'pickup' && h.branchId === heldCartBranchId),
+    [allHeldCarts, heldCartBranchId],
+  );
+  const [reserveOpen, setReserveOpen] = useState(false);
+  const [pickupChannel, setPickupChannel] = useState('phone');
+  const [pickupNotes, setPickupNotes] = useState('');
 
   const { items, offers, decrementBatch, itemById } = useCatalogStore();
   const { nextInvoiceNo, recordSale, updateInvoiceDosages, patchInvoiceWasfaty, reservedInvoiceRange, reserveInvoiceRange } = useSalesStore();
@@ -666,6 +674,42 @@ export default function POSPage() {
     setHighlightedIndex(-1);
     inputRef.current?.focus();
     notify('Sale held. Stock and payments were not changed.', 'success');
+  }
+
+  function reserveForPickup() {
+    if (lines.length === 0) {
+      notify('Nothing to reserve.', 'warning');
+      return;
+    }
+    if (isSubmittingSale) return;
+    const snapshot = holdCartSnapshot({
+      lines: structuredClone(lines),
+      customer: structuredClone(customer),
+      wasfatySession: wasfatySession ? structuredClone(wasfatySession) : null,
+      prescription: prescription ? structuredClone(prescription) : null,
+      prescriptionDispense: prescriptionDispense ? structuredClone(prescriptionDispense) : null,
+      branchId: heldCartBranchId,
+      cashierId,
+      kind: 'pickup',
+      label: customer.id && customer.id !== 'cus-walkin' ? customer.nameEn || customer.nameAr : undefined,
+      pickupChannel,
+      pickupNotes: pickupNotes.trim() || undefined,
+    });
+    clear();
+    setPrescription(null);
+    setPrescriptionDispense(null);
+    setPaymentOpen(false);
+    setScanValue('');
+    setSelectedLineId(null);
+    setHighlightedIndex(-1);
+    setReserveOpen(false);
+    setPickupNotes('');
+    inputRef.current?.focus();
+    if (snapshot?.pickupReference) {
+      notify(`Reserved for pickup — reference ${snapshot.pickupReference}`, 'success');
+    } else {
+      notify('Reserved for pickup.', 'success');
+    }
   }
 
   function recallHeldCart(id: string) {
@@ -1413,6 +1457,50 @@ export default function POSPage() {
         </Alert>
       )}
 
+      <Dialog open={reserveOpen} onClose={() => setReserveOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle><T>Reserve for pickup</T></DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary">
+              {customer.nameEn || customer.nameAr} · {lines.length} {tr('line(s)')} · {formatMoney(totals().totalInclVat)} SAR
+            </Typography>
+            <TextField
+              select
+              size="small"
+              label={tr('Channel')}
+              value={pickupChannel}
+              onChange={(e) => setPickupChannel(e.target.value)}
+              fullWidth
+            >
+              <MenuItem value="phone"><T>Phone</T></MenuItem>
+              <MenuItem value="whatsapp"><T>WhatsApp</T></MenuItem>
+              <MenuItem value="web"><T>Web</T></MenuItem>
+              <MenuItem value="branch"><T>Branch</T></MenuItem>
+              <MenuItem value="platform"><T>Platform</T></MenuItem>
+            </TextField>
+            <TextField
+              label={tr('Notes (optional)')}
+              value={pickupNotes}
+              onChange={(e) => setPickupNotes(e.target.value)}
+              size="small"
+              multiline
+              rows={2}
+              placeholder={tr('e.g. Customer will collect after 6 PM')}
+              fullWidth
+            />
+            <Typography variant="caption" color="text.secondary">
+              <T>The order stays visible to every cashier in this branch until collected or deleted. Stock is not deducted until the sale completes.</T>
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setReserveOpen(false)}><T>Cancel</T></Button>
+          <Button variant="contained" color="secondary" onClick={reserveForPickup}>
+            <T>Reserve</T>
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <CustomerLookupDialog
         open={customerDialogOpen}
         onClose={() => setCustomerDialogOpen(false)}
@@ -1448,6 +1536,41 @@ export default function POSPage() {
         >
           <T>Hold sale</T>
         </Button>
+        <Button
+          variant="outlined"
+          color="secondary"
+          onClick={() => setReserveOpen(true)}
+          disabled={lines.length === 0 || isSubmittingSale}
+          aria-label={tr('Reserve for pickup')}
+        >
+          <T>Reserve for pickup</T>
+        </Button>
+        {pickupOrders.length > 0 && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Typography variant="caption" color="text.secondary"><T>Pickup orders</T></Typography>
+            {pickupOrders.map((held) => (
+              <Paper key={held.id} variant="outlined" sx={{ px: 0.75, py: 0.25, display: 'flex', alignItems: 'center', gap: 0.5, borderColor: 'secondary.main' }}>
+                <Button
+                  size="small"
+                  color="secondary"
+                  onClick={() => recallHeldCart(held.id)}
+                  disabled={lines.length > 0 || isSubmittingSale}
+                  aria-label={`${tr('Recall pickup')} ${held.pickupReference ?? held.label}`}
+                  sx={{ textTransform: 'none' }}
+                >
+                  {held.pickupReference} · {held.label}
+                </Button>
+                <IconButton
+                  size="small"
+                  onClick={() => removeHeldCartSnapshot(held.id)}
+                  aria-label={`${tr('Delete')} ${held.pickupReference ?? held.label}`}
+                >
+                  <DeleteOutlineIcon fontSize="small" />
+                </IconButton>
+              </Paper>
+            ))}
+          </Box>
+        )}
         {heldCarts.length > 0 && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', flex: 1 }}>
             <Typography variant="caption" color="text.secondary"><T>Held sales</T></Typography>
