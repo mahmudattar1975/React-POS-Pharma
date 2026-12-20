@@ -14,7 +14,7 @@
 //     PUR_QTY 0 + bonus -> all money columns 0). What bonus DOES change is the batch's per-unit
 //     cost: FQTYITEM.NET_PUR_PRICE = net / TOTAL_QTY (paid+bonus) - e.g. 890 paid units +890 bonus
 //     live row: 8100.081 net / 500 = 16.200162.
-import type { Item, PackLevel } from '../types/catalog';
+import type { Batch, Item, PackLevel } from '../types/catalog';
 import type { PurchaseInvoice, PurchaseLine, Vendor } from '../types/purchasing';
 import { PARTY_TYPE_FLAG, type PartyTypeFlag } from '../types/party';
 import { computeCostPrice } from './pricing';
@@ -289,6 +289,23 @@ export function lastPurchaseUnitPrice(
   );
 }
 
+// Fallback when the item was never bought through this app (opening/ERP stock): the newest
+// stock batch still remembers what it cost. Batch prices are stored per base unit (per tablet
+// for packed items - see catalogStore.receiveStock), so convert into the invoice pack level
+// exactly like lastPurchaseUnitPrice does for a posted line. Null when no priced batch exists.
+export function lastBatchPurchasePrice(
+  item: Item,
+  batches: Batch[],
+  packLevel?: PackLevel,
+): number | null {
+  const latest = batches
+    .filter((b) => b.itemId === item.id && b.purchasePrice > 0)
+    .sort((a, b) => b.receivedDate.localeCompare(a.receivedDate))[0];
+  if (!latest) return null;
+  if (!item.pack) return latest.purchasePrice;
+  return round2(latest.purchasePrice * tabletsPerUnit(item.pack, packLevel ?? 'box'));
+}
+
 export interface PurchaseTotals {
   subtotalExclVat: number; // gross, before the vendor discounts listed per line
   totalDiscount: number;
@@ -347,6 +364,26 @@ export function returnedQuantitiesByLine(
   return returned;
 }
 
+// Split a TOTAL returned quantity into its paid and bonus parts, in the same proportion as the
+// purchase they came from: bought 100 paid + 25 bonus, returning 20 physical units sends back
+// 16 paid + 4 bonus - the share the supplier actually charged for, and the share that was free.
+// The caller passes the still-returnable quantities (what was bought minus earlier returns), so
+// a second partial return splits by what is left, never by more than either bucket still holds.
+// Bonus is the remainder of the entered total, so paid + bonus always equals that total exactly.
+export function splitReturnQty(
+  totalQty: number,
+  purchasedPaidQty: number,
+  purchasedBonusQty: number,
+): { qty: number; bonusQty: number } {
+  const total = Number.isFinite(totalQty) && totalQty > 0 ? totalQty : 0;
+  if (total <= 0) return { qty: 0, bonusQty: 0 };
+  const paid = Math.max(0, purchasedPaidQty);
+  const bonus = Math.max(0, purchasedBonusQty);
+  const purchasedTotal = paid + bonus;
+  if (purchasedTotal <= 0) return { qty: round3(total), bonusQty: 0 };
+  const qty = round3((total * paid) / purchasedTotal);
+  return { qty, bonusQty: round3(total - qty) };
+}
 
 // The single convention for every discount field and readout in the app: the user types the
 // percentage with the legacy ##.## mask (16.67), the app stores the fraction (0.1667), and every

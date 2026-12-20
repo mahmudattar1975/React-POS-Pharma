@@ -8,7 +8,7 @@
 // legacy system itself wrote.
 import { describe, expect, it } from 'vitest';
 
-import type { Item } from '../types/catalog';
+import type { Batch, Item } from '../types/catalog';
 import type { PurchaseInvoice, PurchaseLine, Vendor } from '../types/purchasing';
 import { computeCostPrice } from './pricing';
 import {
@@ -24,11 +24,13 @@ import {
   formatDiscountInput,
   formatDiscountPercent,
   formatVendorNo,
+  lastBatchPurchasePrice,
   lastPurchaseUnitPrice,
   maxVendorNumber,
   nextVendorNumber,
   previewPurchaseLine,
   pricePurchaseLine,
+  splitReturnQty,
 } from './purchasing';
 
 function item(overrides: Partial<Item> = {}): Item {
@@ -644,5 +646,76 @@ describe('lastPurchaseUnitPrice', () => {
       unitPurchasePrice: 3.5,
     });
     expect(line.expiryDate).toBeNull();
+  });
+});
+
+describe('lastBatchPurchasePrice', () => {
+  function batch(overrides: Partial<Batch> = {}): Batch {
+    return {
+      id: 'bat-1',
+      itemId: 'itm-1',
+      batchNo: 'B1',
+      expiryDate: '2027-10-26',
+      receivedDate: '2026-01-01',
+      qtyOnHand: 10,
+      purchasePrice: 3.5,
+      purchaseDiscountPercent: 0,
+      costPrice: 3.5,
+      ...overrides,
+    };
+  }
+
+  it('uses the newest batch that carries a purchase price, for items never bought in this app', () => {
+    const older = batch({ id: 'b1', receivedDate: '2026-01-01', purchasePrice: 3.5 });
+    const newer = batch({ id: 'b2', receivedDate: '2026-06-01', purchasePrice: 4.25 });
+    const zeroPriced = batch({ id: 'b3', receivedDate: '2026-09-01', purchasePrice: 0 });
+    expect(lastBatchPurchasePrice(item(), [older, zeroPriced, newer])).toBe(4.25);
+  });
+
+  it('converts the per-tablet batch price into the invoice pack level', () => {
+    const packItem = item({ pack: { cartonSize: 10, boxSize: 10, stripSize: 10 } });
+    // Batch prices are stored per tablet: 2.8394/tab * 100 tabs = 283.94 per box.
+    const stock = [batch({ purchasePrice: 2.8394 })];
+    expect(lastBatchPurchasePrice(packItem, stock, 'box')).toBe(283.94);
+    expect(lastBatchPurchasePrice(packItem, stock, 'strip')).toBe(28.39);
+    expect(lastBatchPurchasePrice(packItem, stock)).toBe(283.94);
+  });
+
+  it('returns null when no batch of the item carries a price', () => {
+    expect(lastBatchPurchasePrice(item(), [])).toBeNull();
+    expect(lastBatchPurchasePrice(item(), [batch({ itemId: 'itm-2' })])).toBeNull();
+    expect(lastBatchPurchasePrice(item(), [batch({ purchasePrice: 0 })])).toBeNull();
+  });
+});
+
+describe('splitReturnQty', () => {
+  it('splits a total return in the original paid:bonus proportion (100 paid + 25 bonus, return 20)', () => {
+    expect(splitReturnQty(20, 100, 25)).toEqual({ qty: 16, bonusQty: 4 });
+  });
+
+  it('keeps the entered total exact when the proportion has no whole units (100 paid + 10 bonus, return 20)', () => {
+    const split = splitReturnQty(20, 100, 10);
+    expect(split).toEqual({ qty: 18.182, bonusQty: 1.818 });
+    expect(split.qty + split.bonusQty).toBe(20);
+  });
+
+  it('returns the full purchase quantities when the whole delivery goes back', () => {
+    expect(splitReturnQty(110, 100, 10)).toEqual({ qty: 100, bonusQty: 10 });
+  });
+
+  it('splits by the still-returnable ratio after an earlier partial return', () => {
+    // 100 paid + 25 bonus bought, one proportional return already took 20 paid + 5 bonus.
+    expect(splitReturnQty(10, 80, 20)).toEqual({ qty: 8, bonusQty: 2 });
+  });
+
+  it('puts everything on the side the purchase actually had', () => {
+    expect(splitReturnQty(20, 100, 0)).toEqual({ qty: 20, bonusQty: 0 });
+    expect(splitReturnQty(20, 0, 50)).toEqual({ qty: 0, bonusQty: 20 });
+    expect(splitReturnQty(20, 0, 0)).toEqual({ qty: 20, bonusQty: 0 });
+  });
+
+  it('returns nothing for a zero or invalid total', () => {
+    expect(splitReturnQty(0, 100, 25)).toEqual({ qty: 0, bonusQty: 0 });
+    expect(splitReturnQty(Number.NaN, 100, 25)).toEqual({ qty: 0, bonusQty: 0 });
   });
 });

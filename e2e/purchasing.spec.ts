@@ -19,14 +19,27 @@ test.describe('purchase invoices', () => {
 
     await page.getByLabel('Scan barcode or type item name / SKU, then Enter').fill('Paracetamol');
     await page.getByLabel('Scan barcode or type item name / SKU, then Enter').press('Enter');
+    // Selecting an item hands over to the quantity field - that is the next keystroke's target.
+    await expect(page.getByLabel('Qty (paid)')).toBeFocused();
+    // Batch/Lot and Expiry are never carried over from a previous delivery - both start blank.
+    await expect(page.getByLabel('Batch / Lot No.')).toHaveValue('');
+    await expect(page.getByLabel('Expiry Date')).toHaveValue('');
+    // No purchase has been posted in this app yet, so the purchase price defaults from the
+    // newest stock batch (seed batch PC24A17 at 3.5) instead of staying blank.
+    await expect(page.getByLabel('Unit purchase price (excl. VAT)')).toHaveValue('3.5');
     await page.getByLabel('Qty (paid)').fill('10');
     await page.getByLabel('Batch / Lot No.').fill('PC26A01');
     await page.getByLabel('Expiry Date').fill('2028-05-31');
     await page.getByLabel('Unit purchase price (excl. VAT)').fill('3.5');
     await page.getByRole('button', { name: 'Add line to invoice' }).click();
+    // Adding a line returns focus to the item search, ready for the next scan.
+    await expect(page.getByLabel('Scan barcode or type item name / SKU, then Enter')).toBeFocused();
 
     await page.getByRole('button', { name: /Receive into stock/ }).click();
     await expect(page.getByText(/received from Al-Noor Medical Center/)).toBeVisible();
+    // After receiving, focus is on the document-number field for the next invoice (the item
+    // search stays disabled until that number is typed, so it cannot take focus yet).
+    await expect(page.getByLabel('Customer document no')).toBeFocused();
 
     const row = page.getByRole('row', { name: /CUS-2026-001/ });
     await expect(row).toContainText('CUS-000001');
@@ -219,5 +232,41 @@ test.describe('purchase invoices', () => {
 
     await expect(page.getByRole('row', { name: /Vitamin D3 1000IU/ })).toContainText('HDR26A01');
     await expect(page.getByLabel('Invoice total (incl. VAT, SAR)')).toHaveValue('25.88');
+  });
+
+  test('keeps the entered invoice, its lines and the half-typed next line when navigating away and back', async ({ page }) => {
+    await page.goto('/purchases');
+
+    await page.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: /Al-Hayat Drug Distribution/ }).click();
+    await page.getByLabel("Vendor's invoice no").fill('DRAFT-2026-001');
+    await page.getByLabel('Notes (optional)').fill('check the batch on the shelf');
+
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').fill('Paracetamol');
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').press('Enter');
+    await page.getByLabel('Qty (paid)').fill('10');
+    await page.getByLabel('Batch / Lot No.').fill('DRF26A01');
+    await page.getByLabel('Expiry Date').fill('2028-05-31');
+    await page.getByLabel('Unit purchase price (excl. VAT)').fill('3.5');
+    await page.getByRole('button', { name: 'Add line to invoice' }).click();
+    await expect(page.getByRole('row', { name: /Paracetamol 500mg/ })).toContainText('DRF26A01');
+
+    // Start the next line but do not add it yet - this half-typed entry is entered data too.
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').fill('Vitamin D3');
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').press('Enter');
+    await page.getByLabel('Qty (paid)').fill('7');
+    await page.getByLabel('Batch / Lot No.').fill('DRF26B02');
+
+    // The reported loss: leaving for Item Master unmounted the page and wiped everything.
+    await page.goto('/items');
+    await expect(page.getByText(/Item Master|items/i).first()).toBeVisible();
+
+    await page.goto('/purchases');
+    await expect(page.getByLabel("Vendor's invoice no")).toHaveValue('DRAFT-2026-001');
+    await expect(page.getByLabel('Notes (optional)')).toHaveValue('check the batch on the shelf');
+    await expect(page.getByRole('row', { name: /Paracetamol 500mg/ })).toContainText('DRF26A01');
+    await expect(page.getByLabel('Qty (paid)')).toHaveValue('7');
+    await expect(page.getByLabel('Batch / Lot No.')).toHaveValue('DRF26B02');
+    await expect(page.getByText(/Vitamin D3 1000IU/)).toBeVisible();
   });
 });

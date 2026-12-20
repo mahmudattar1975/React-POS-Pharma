@@ -217,4 +217,46 @@ test.describe('purchase returns', () => {
     await page.getByLabel('Scan barcode or type item name / SKU').fill('Paracetamol');
     await expect(page.getByRole('row', { name: /ACT26A01/ }).getByRole('cell').nth(3)).toHaveText('10');
   });
+
+  test('splits a total returned quantity into paid and bonus in the purchase proportion', async ({ page }) => {
+    // 1. Receive 100 paid + 25 bonus - the free goods are a quarter of the paid quantity.
+    await page.goto('/purchases');
+    await page.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: /Al-Hayat Drug Distribution/ }).click();
+    await page.getByLabel("Vendor's invoice no").fill('SPLIT-2026-001');
+
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').fill('Paracetamol');
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').press('Enter');
+    await page.getByLabel('Qty (paid)').fill('100');
+    await page.getByLabel('Bonus (free)').fill('25');
+    await page.getByLabel('Batch / Lot No.').fill('SPL26A01');
+    await page.getByLabel('Expiry Date').fill('2028-09-30');
+    await page.getByLabel('Unit purchase price (excl. VAT)').fill('2');
+    await page.getByRole('button', { name: 'Add line to invoice' }).click();
+    await page.getByRole('button', { name: /Receive into stock/ }).click();
+    await expect(page.getByText(/received from Al-Hayat/)).toBeVisible();
+
+    // 2. Return 20 physical units in total: the split follows the purchase proportion,
+    //    so 16 paid + 4 bonus - not 20 paid with the bonus left behind.
+    await page.goto('/purchase-returns');
+    await page.getByLabel('Link to original invoice').fill('PUR-000001');
+    await page.getByRole('option', { name: /PUR-000001/ }).click();
+    await page.getByLabel('Return No').fill('CN-SPLIT-2026-001');
+
+    const originalLine = page.getByRole('table', { name: 'Original invoice lines' }).getByRole('row', { name: /Paracetamol 500mg/ });
+    await expect(originalLine).toContainText('100 + 25 bonus');
+    await originalLine.getByRole('button', { name: 'Add to return' }).click();
+
+    await page.getByLabel('Total return qty Paracetamol 500mg').fill('20');
+    await expect(page.getByLabel('Return paid qty Paracetamol 500mg')).toHaveValue('16');
+    await expect(page.getByLabel('Return bonus qty Paracetamol 500mg')).toHaveValue('4');
+
+    await page.getByRole('button', { name: 'Post Return' }).click();
+    await expect(page.getByText(/Return CN-SPLIT-2026-001 saved/)).toBeVisible();
+
+    // 3. Only the 20 physical units left stock: 125 received - 20 returned = 105 on hand.
+    await page.goto('/inventory');
+    await page.getByLabel('Scan barcode or type item name / SKU').fill('Paracetamol');
+    await expect(page.getByRole('row', { name: /SPL26A01/ }).getByRole('cell').nth(3)).toHaveText('105');
+  });
 });
