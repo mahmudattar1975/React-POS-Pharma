@@ -258,6 +258,7 @@ export default function App() {
                 <Route path="/delivery-orders" element={<InventoryHubPage />} />
                 <Route path="/stocktake" element={<InventoryHubPage />} />
                 <Route path="/recalls" element={<InventoryHubPage />} />
+                <Route path="/pharmacovigilance" element={<InventoryHubPage />} />
                 <Route path="/purchases" element={<PurchasingHubPage />} />
                 <Route path="/purchase-returns" element={<PurchasingHubPage />} />
                 <Route path="/vendors" element={<PurchasingHubPage />} />

@@ -24,8 +24,10 @@ import StockTransfersPage from './StockTransfersPage';
 import DeliveryOrdersPage from './DeliveryOrdersPage';
 import StocktakePage from './StocktakePage';
 import RecallsPage from './RecallsPage';
+import AdrPage from './AdrPage';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
+import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 
 import { T, useT } from '../../i18n';
 const TABS = [
@@ -38,6 +40,7 @@ const TABS = [
   { path: '/delivery-orders', label: 'Delivery Orders', icon: <TwoWheelerOutlinedIcon fontSize="small" />, color: '#1b5e20' }, // customer home delivery
   { path: '/stocktake', label: 'Physical Stocktake', icon: <FactCheckOutlinedIcon fontSize="small" />, color: '#283593' }, // counted vs system
   { path: '/recalls', label: 'Product Recalls', icon: <BlockOutlinedIcon fontSize="small" />, color: '#c62828' }, // SFDA recall register
+  { path: '/pharmacovigilance', label: 'Pharmacovigilance', icon: <MonitorHeartOutlinedIcon fontSize="small" />, color: '#6a1b9a' }, // ADR reports
 ];
 
 export default function InventoryHubPage() {
@@ -76,7 +79,8 @@ export default function InventoryHubPage() {
       {tab === 5 && <StockTransfersPage />}
       {tab === 6 && <DeliveryOrdersPage />}
       {tab === 7 && <StocktakePage />}
-      {tab >= 8 && <RecallsPage />}
+      {tab === 8 && <RecallsPage />}
+      {tab >= 9 && <AdrPage />}
     </Box>
   );
 }
