@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  FormControl, FormControlLabel, InputLabel, MenuItem, Paper, Select, Stack, Switch, Table,
+  FormControl, FormControlLabel, IconButton, InputLabel, MenuItem, Paper, Select, Stack, Switch, Table,
   TableBody, TableCell, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
+import CallOutlinedIcon from '@mui/icons-material/CallOutlined';
 import PeopleOutlinedIcon from '@mui/icons-material/PeopleOutlined';
 import TwoWheelerOutlinedIcon from '@mui/icons-material/TwoWheelerOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
@@ -51,6 +53,26 @@ const NEXT_STEP: Partial<Record<DeliveryOrderStatus, { status: DeliveryOrderStat
 const SOURCE_LABEL: Record<string, string> = {
   phone: 'Phone', whatsapp: 'WhatsApp', web: 'Web', branch: 'Branch', platform: 'Platform',
 };
+
+// Bilingual customer message for the current order stage. Sent via a wa.me deep link - the
+// pharmacist confirms in WhatsApp itself; nothing is auto-sent from the till.
+function customerMessage(order: DeliveryOrder, courier: Courier | undefined): string {
+  const firstName = order.customerName.trim().split(/\s+/)[0] ?? '';
+  const stop = order.status === 'out_for_delivery'
+    ? `Your order ${order.orderNo} is on its way${courier ? ` with ${courier.name}` : ''}. Please keep ${formatMoney(order.paymentMode === 'cod' ? order.totalInclVat : 0)} ${order.paymentMode === 'cod' ? 'ready for cash on delivery' : ''}. — Al-Shifa Pharmacy\n` +
+      `طلبك ${order.orderNo} في الطريق${courier ? ` مع ${courier.name}` : ''}. يرجى تجهيز المبلغ عند الاستلام. — صيدلية الشفاء`
+    : order.status === 'delivered'
+      ? `Your order ${order.orderNo} has been delivered. Thank you for shopping with Al-Shifa Pharmacy.\nطلبك ${order.orderNo} تم توصيله. شكراً لتسوقك مع صيدلية الشفاء.`
+      : `Your order ${order.orderNo} is being prepared. — Al-Shifa Pharmacy\nطلبك ${order.orderNo} قيد التجهيز. — صيدلية الشفاء`;
+  return firstName ? `Hello ${firstName},\n${stop}` : stop;
+}
+
+function whatsAppLinkFor(order: DeliveryOrder, courier: Courier | undefined): string | null {
+  const digits = order.customerPhone.replace(/\D/g, '');
+  if (!digits) return null;
+  const normalized = digits.startsWith('00') ? digits.slice(2) : digits.startsWith('0') ? `966${digits.slice(1)}` : digits;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(customerMessage(order, courier))}`;
+}
 
 function isTerminal(status: DeliveryOrderStatus): boolean {
   return status === 'delivered' || status === 'cancelled' || status === 'rejected';
@@ -259,7 +281,37 @@ export default function DeliveryOrdersPage() {
                     )}
                   </TableCell>
                   <TableCell align="right">
-                    <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                    <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      {whatsAppLinkFor(order, courier) && (
+                        <Button
+                          size="small" variant="outlined" color="success"
+                          startIcon={<WhatsAppIcon fontSize="small" />}
+                          component="a"
+                          href={whatsAppLinkFor(order, courier)!}
+                          target="_blank" rel="noopener noreferrer"
+                          aria-label={`${tr('Notify customer on WhatsApp')} ${order.orderNo}`}
+                        >
+                          <T>WhatsApp</T>
+                        </Button>
+                      )}
+                      <IconButton
+                        size="small"
+                        aria-label={`${tr('Call customer')} ${order.customerPhone}`}
+                        title={tr('Call customer')}
+                        component="a"
+                        href={`tel:${order.customerPhone}`}
+                      >
+                        <CallOutlinedIcon fontSize="small" />
+                      </IconButton>
+                      {order.paymentMode === 'cod' && order.paymentStatus === 'unpaid' && order.status === 'delivered' && (
+                        <Button
+                          size="small" variant="outlined" color="success"
+                          disabled={busyId === order.id}
+                          onClick={() => void patch(order.id, { paymentStatus: 'paid' })}
+                        >
+                          <T>Mark COD paid</T>
+                        </Button>
+                      )}
                       {next && (
                         <Button
                           size="small" variant="contained"
