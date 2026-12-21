@@ -486,6 +486,7 @@ model Item {
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
   updatedById Int? @map("UpdatedById")
+  updatedAt DateTime? @map("UpdatedAt")
   @@map("items")
 }
 
@@ -511,6 +512,7 @@ model Brand {
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
   updatedById Int? @map("UpdatedById")
+  updatedAt DateTime? @map("UpdatedAt")
   @@map("BrandMaster")
 }
 
@@ -713,6 +715,7 @@ model ItemCategory {
   updatedBy String? @map("UpdatedBy") @db.NVarChar(30)
   createdById Int? @map("CreatedById")
   updatedById Int? @map("UpdatedById")
+  updatedAt DateTime? @map("UpdatedAt")
   @@map("Categories")
 }
 

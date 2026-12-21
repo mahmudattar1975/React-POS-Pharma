@@ -11,34 +11,28 @@ function stamp(count: number, updatedAt: Date | null | undefined): string {
   return `${count}:${updatedAt ? updatedAt.toISOString() : ''}`;
 }
 
+// Uses `any` for model access so this compiles even before `prisma generate` picks up
+// newly-added updatedAt columns; after generate the runtime shape is the same.
 async function stampCountAndUpdatedAt(
   countFn: () => Promise<number>,
-  maxFn: () => Promise<MaxUpdatedAt | null>,
+  model: any,
 ): Promise<string> {
-  const [count, max] = await Promise.all([countFn(), maxFn()]);
+  const [count, max] = await Promise.all([
+    countFn(),
+    model.findFirst({ orderBy: { updatedAt: 'desc' }, select: { updatedAt: true } }) as Promise<MaxUpdatedAt | null>,
+  ]);
   return stamp(count, max?.updatedAt);
 }
 
 updatesRouter.get('/versions', async (_req, res) => {
   try {
-    // Use real updatedAt where the schema supports it (catches in-place edits), else count.
+    const p = prisma as any;
     const [vendors, catalog, manufacturers, categories, brands] = await Promise.all([
-      // Vendor has updatedAt.
-      stampCountAndUpdatedAt(
-        () => prisma.vendor.count(),
-        () => prisma.vendor.findFirst({ orderBy: { updatedAt: 'desc' }, select: { updatedAt: true } }),
-      ),
-      // Item has no updatedAt in schema; count is the safe change signal.
-      prisma.item.count().then((n) => stamp(n, null)),
-      // Manufacturer has updatedAt.
-      stampCountAndUpdatedAt(
-        () => prisma.manufacturer.count(),
-        () => prisma.manufacturer.findFirst({ orderBy: { updatedAt: 'desc' }, select: { updatedAt: true } }),
-      ),
-      // ItemCategory has no updatedAt in schema; count is the safe change signal.
-      prisma.itemCategory.count().then((n) => stamp(n, null)),
-      // Brand has no updatedAt in schema; count is the safe change signal.
-      prisma.brand.count().then((n) => stamp(n, null)),
+      stampCountAndUpdatedAt(() => prisma.vendor.count(), prisma.vendor),
+      stampCountAndUpdatedAt(() => prisma.item.count(), p.item),
+      stampCountAndUpdatedAt(() => prisma.manufacturer.count(), prisma.manufacturer),
+      stampCountAndUpdatedAt(() => prisma.itemCategory.count(), p.itemCategory),
+      stampCountAndUpdatedAt(() => prisma.brand.count(), p.brand),
     ]);
 
     res.json({
