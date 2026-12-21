@@ -19,6 +19,7 @@ import {
 
 const MEMORY_KEY = 'pharmacy-calculator-memory';
 const POSITION_KEY = 'pharmacy-calculator-position';
+const BUTTON_POSITION_KEY = 'pharmacy-calculator-button-position';
 const PANEL_WIDTH = 322;
 
 interface CalcPosition { x: number; y: number }
@@ -80,6 +81,18 @@ export default function CalculatorLauncher() {
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  // Launcher icon is also movable (drag to any place). Click still toggles when not dragged.
+  const [buttonPos, setButtonPos] = useState<CalcPosition | null>(() => {
+    try {
+      const raw = globalThis.localStorage?.getItem(BUTTON_POSITION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<CalcPosition>;
+      return typeof parsed.x === 'number' && typeof parsed.y === 'number' ? { x: parsed.x, y: parsed.y } : null;
+    } catch { return null; }
+  });
+  const buttonDragRef = useRef<{ startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
+  const [buttonDragging, setButtonDragging] = useState(false);
+
   useEffect(() => {
     try {
       if (position) globalThis.localStorage?.setItem(POSITION_KEY, JSON.stringify(position));
@@ -87,6 +100,14 @@ export default function CalculatorLauncher() {
       // Position is a convenience; a blocked store must never break the calculator.
     }
   }, [position]);
+
+  useEffect(() => {
+    try {
+      if (buttonPos) globalThis.localStorage?.setItem(BUTTON_POSITION_KEY, JSON.stringify(buttonPos));
+    } catch {
+      // Position is a convenience; a blocked store must never break the calculator.
+    }
+  }, [buttonPos]);
 
   // Keep a saved position reachable after a window resize (monitor change, zoom).
   // Height is measured inside the handler, never during render.
@@ -106,6 +127,19 @@ export default function CalculatorLauncher() {
     return () => window.removeEventListener('resize', onResize);
   }, [position]);
 
+  useEffect(() => {
+    if (!buttonPos) return;
+    const onResize = () => {
+      setButtonPos((prev) => {
+        if (!prev) return prev;
+        const clamped = clampToViewport(prev, 56, 56);
+        return clamped.x !== prev.x || clamped.y !== prev.y ? clamped : prev;
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [buttonPos]);
+
   const onHeaderPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
     const el = panelRef.current;
     if (!el || e.button !== 0) return;
@@ -113,6 +147,37 @@ export default function CalculatorLauncher() {
     dragRef.current = { startX: e.clientX, startY: e.clientY, originX: rect.left, originY: rect.top };
     setDragging(true);
   }, []);
+
+  const onButtonPointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    buttonDragRef.current = { startX: e.clientX, startY: e.clientY, originX: rect.left, originY: rect.top, moved: false };
+    setButtonDragging(true);
+  }, []);
+
+  useEffect(() => {
+    if (!buttonDragging) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = buttonDragRef.current;
+      if (!drag) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      setButtonPos(clampToViewport({ x: drag.originX + dx, y: drag.originY + dy }, 56, 56));
+    };
+    const onUp = () => {
+      // keep moved flag for click suppression; clear dragging state
+      setButtonDragging(false);
+      window.setTimeout(() => { buttonDragRef.current = null; }, 0);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [buttonDragging]);
 
   // Window-level move/up: drags keep tracking even when the pointer leaves the header bar.
   useEffect(() => {
@@ -437,24 +502,28 @@ export default function CalculatorLauncher() {
         type="button"
         aria-label={tr('Calculator')}
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onPointerDown={onButtonPointerDown}
+        onClick={() => {
+          if (buttonDragRef.current?.moved) return;
+          setOpen((v) => !v);
+        }}
         sx={(theme) => ({
           position: 'fixed',
-          bottom: 20,
-          insetInlineEnd: 20,
+          ...(buttonPos ? { left: buttonPos.x, top: buttonPos.y, bottom: 'auto', right: 'auto' } : { bottom: 20, insetInlineEnd: 20 }),
           zIndex: 1250,
           width: 56,
           height: 56,
           borderRadius: '50%',
           border: 0,
-          cursor: 'pointer',
+          cursor: buttonDragging ? 'grabbing' : 'pointer',
+          touchAction: 'none',
           display: 'grid',
           placeItems: 'center',
           color: '#fff',
           background: 'linear-gradient(135deg, #1565c0 0%, #0f766e 100%)',
           boxShadow: theme.shadows[6],
-          transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-          '&:hover': { transform: 'translateY(-2px)', boxShadow: theme.shadows[10] },
+          transition: buttonDragging ? 'none' : 'transform 0.15s ease, box-shadow 0.15s ease',
+          '&:hover': buttonDragging ? {} : { transform: 'translateY(-2px)', boxShadow: theme.shadows[10] },
         })}
       >
         {open ? <CloseIcon /> : <CalculateRoundedIcon />}
