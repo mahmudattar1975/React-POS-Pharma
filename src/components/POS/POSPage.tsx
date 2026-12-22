@@ -182,9 +182,13 @@ export default function POSPage() {
         const known = knownMaterialById.get(link.materialId);
         return `${link.nameEn ?? known?.nameEn ?? ''} ${link.nameAr ?? known?.nameAr ?? ''} ${link.materialCode ?? known?.materialCode ?? ''}`;
       }).join(' ');
+      const codes: string[] = [];
+      if (i.barcode) codes.push(i.barcode.toLowerCase());
+      if (i.gtin) codes.push(i.gtin.toLowerCase());
+      if (i.barcodes) for (const c of i.barcodes) { if (c) codes.push(c.toLowerCase()); }
       m.set(i.id, [
         i.nameEn.toLowerCase(), i.nameAr,
-        ...itemCodes(i).map((code) => code.toLowerCase()),
+        ...codes,
         (i.itemCode ?? '').toLowerCase(),
         i.itemNo !== undefined ? String(i.itemNo) : '',
         materialText.toLowerCase(),
@@ -196,10 +200,13 @@ export default function POSPage() {
   // precomputed haystack (names, codes, item code/no, materials) contains BOTH terms.
   // Plain Enter without a highlighted suggestion still goes through exact scan (handleScanSubmit).
   const suggestions = useMemo(() => {
-    if (!scanValue.trim()) return [];
-    // GS1 DataMatrix scan typed/pasted into the till box: match by GTIN candidates
-    // against the same precomputed haystack (codes are in it), computed once per keystroke.
-    const gs1Codes = gs1LookupCodes(scanValue);
+    const q = scanValue.trim();
+    if (q.length < 2) return [];
+    // Barcode/GS1 scanner input is long and machine-paced: skip expensive 100k-item filtering.
+    // The Enter/scan submit path resolves the code directly.
+    const looksLikeBarcode = /^\d{8,}$/.test(q) || q.length >= 24;
+    const gs1Codes = looksLikeBarcode ? null : gs1LookupCodes(scanValue);
+    if (looksLikeBarcode) return [];
     return items
       .filter((i) => {
         const haystack = searchHaystackById.get(i.id) ?? '';
