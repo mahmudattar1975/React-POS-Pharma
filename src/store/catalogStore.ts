@@ -904,15 +904,38 @@ export const useCatalogStore = create<CatalogState>()(
           salePriceOverride: b.salePrice,
         }));
 
-        set((s) => ({
-          items: [...s.items.filter((i) => i.id !== id), item],
-          // A rescan replaces only this terminal's batches for the item - another branch may hold
-          // the same item with its own stock and must not be wiped out by an ERP refresh here.
-          batches: [
-            ...s.batches.filter((b) => b.itemId !== id || !belongsToBranch(b, currentBranchId())),
-            ...batches,
-          ],
-        }));
+        set((s) => {
+          // Merge ERP batches into existing local batches for this item+branch. Never drop local
+          // batches that came from purchase receiving (they may not exist in ERP yet) — dropping
+          // them loses stock/receiving linkage and makes posted invoices look "missing".
+          const existingByBatchNo = new Map(
+            s.batches
+              .filter((b) => b.itemId === id && belongsToBranch(b, currentBranchId()))
+              .map((b) => [b.batchNo, b]),
+          );
+          const merged = batches.map((b) => {
+            const local = existingByBatchNo.get(b.batchNo);
+            existingByBatchNo.delete(b.batchNo);
+            if (!local) return b;
+            return {
+              ...local,
+              // Refresh ERP-sourced availability/pricing fields.
+              expiryDate: b.expiryDate ?? local.expiryDate,
+              qtyOnHand: b.qtyOnHand,
+              salePriceOverride: b.salePriceOverride ?? local.salePriceOverride,
+            };
+          });
+          // Preserve local-only batches (e.g. purchase-invoice receipts not present in ERP scan).
+          for (const leftover of existingByBatchNo.values()) merged.push(leftover);
+
+          return {
+            items: [...s.items.filter((i) => i.id !== id), item],
+            batches: [
+              ...s.batches.filter((b) => b.itemId !== id || !belongsToBranch(b, currentBranchId())),
+              ...merged,
+            ],
+          };
+        });
 
         return id;
       },
