@@ -77,12 +77,23 @@ export interface ItemAndBatches {
 // a real barcode at all) - a normal, expected outcome for a scan attempt, not a failure - so this
 // returns null rather than throwing the way `get()` does for every other non-OK response. Anything
 // else not-OK (the server unreachable, a real backend error) still throws, same as everywhere else.
-export async function getErpItemByBarcode(barcode: string): Promise<ItemAndBatches | null> {
-  const res = await fetch(`${BASE_URL}/api/erp/items/by-barcode/${encodeURIComponent(barcode)}`, { headers: authHeaders() });
-  if (res.status === 404) return null;
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `ERP barcode lookup failed (${res.status})`);
-  return body as ItemAndBatches;
+// A short timeout keeps POS scan responsive when ERP is down/slow: the cart falls back to the local
+// catalog on any error (see cartStore.scan), so a hung network must not freeze "add item".
+export async function getErpItemByBarcode(barcode: string, timeoutMs = 1500): Promise<ItemAndBatches | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE_URL}/api/erp/items/by-barcode/${encodeURIComponent(barcode)}`, {
+      headers: authHeaders(),
+      signal: controller.signal,
+    });
+    if (res.status === 404) return null;
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `ERP barcode lookup failed (${res.status})`);
+    return body as ItemAndBatches;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function searchErpCustomers(query: string): Promise<ErpCustomer[]> {

@@ -21,7 +21,6 @@ import {
 } from '../utils/pricing';
 import { sellableQty, tabletsPerUnit, toBaseQty } from '../utils/packUnits';
 import { currentBranchId } from '../utils/branchScope';
-import * as erpApi from '../api/erpApi';
 
 export type ScanResult =
   | { type: 'added'; item: Item }
@@ -310,24 +309,7 @@ export const useCartStore = create<CartState>()((set, get) => ({
       if (candidate && !candidates.some((c) => c.id === candidate.id)) candidates.push(candidate);
     };
 
-    // Try the live XPH catalog first - a POS should show real inventory when it's reachable, not
-    // only the local seed data. If the server's down, not onboarded, or the code just isn't a real
-    // XPH barcode, this falls through to the local-only lookup below rather than failing the scan -
-    // same "keep selling" principle as the ZATCA submission fallback in POSPage.tsx.
-    for (const code of lookupCodes) {
-      try {
-        const erpResult = await erpApi.getErpItemByBarcode(code);
-        if (erpResult) {
-          const itemId = useCatalogStore.getState().upsertErpItem(erpResult.item, erpResult.batches);
-          addCandidate(useCatalogStore.getState().itemById(itemId));
-          break;
-        }
-      } catch {
-        // ERP server unreachable/erroring - fall through to the local catalog below. Break out of
-        // the candidate loop too: a second candidate would hit the same dead server.
-        break;
-      }
-    }
+    // Local catalog only (owner decision): do not call ERP over network during scan/add.
 
     const { findItemsByBarcode } = useCatalogStore.getState();
     // findItemsByBarcode covers the primary code plus every extra code listed on the item, so a
