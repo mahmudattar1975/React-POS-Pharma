@@ -1404,7 +1404,7 @@ export default function PurchaseInvoicePage() {
                         <TableCell align="right">{formatMoney(l.vatAmount)}</TableCell>
                         <TableCell align="right">{formatMoney(l.totalInclVat)}</TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                          <IconButton size="small" onClick={() => beginLineEdit(l)} aria-label={tr('Modify line')}>
+                          <IconButton size="small" color="primary" onClick={() => beginLineEdit(l)} aria-label={tr('Modify line')}>
                             <EditOutlinedIcon fontSize="small" />
                           </IconButton>
                           <IconButton
@@ -1563,7 +1563,7 @@ export default function PurchaseInvoicePage() {
                         <ExportPurchaseInvoiceMenu invoice={inv} onPdf={(i) => setPrinting(i)} />
                         <IconButton
                           size="small"
-                          color="warning"
+                          color="primary"
                           onClick={() => beginEdit(inv)}
                           aria-label={tr('Modify purchase invoice')}
                         >

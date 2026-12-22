@@ -134,7 +134,7 @@ export default function ContractsPage() {
                 <TableCell>{c.lines.length}</TableCell>
                 <TableCell>{statusChip(c)}</TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  <Tooltip title={tr('Edit')}><IconButton size="small" onClick={() => openEdit(c)} aria-label={`edit ${c.contractNo}`}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>
+                  <Tooltip title={tr('Edit')}><IconButton size="small" color="primary" onClick={() => openEdit(c)} aria-label={`edit ${c.contractNo}`}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>
                   <Tooltip title={tr('Delete')}><IconButton size="small" color="error" onClick={() => setConfirmDelete(c)} aria-label={`delete ${c.contractNo}`}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
                 </TableCell>
               </TableRow>

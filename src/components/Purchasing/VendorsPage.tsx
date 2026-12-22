@@ -18,6 +18,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
+import VisibilityIcon from '@mui/icons-material/Visibility';
 import { useCatalogStore } from '../../store/catalogStore';
 import { usePurchasingStore } from '../../store/purchasingStore';
 import { useBranchPurchases } from '../../store/branchSelectors';
@@ -330,6 +331,15 @@ export default function VendorsPage() {
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   <IconButton
                     size="small"
+                    color="info"
+                    title={tr('View')}
+                    onClick={(e) => { e.stopPropagation(); openEdit(vendor); }}
+                  >
+                    <VisibilityIcon fontSize="small" />
+                  </IconButton>
+                  <IconButton
+                    size="small"
+                    color="primary"
                     title={tr('Edit party')}
                     onClick={(e) => { e.stopPropagation(); openEdit(vendor); }}
                   >
@@ -337,6 +347,7 @@ export default function VendorsPage() {
                   </IconButton>
                   <IconButton
                     size="small"
+                    color="error"
                     title={tr('Delete party')}
                     onClick={(e) => {
                       e.stopPropagation();

@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
-  FormHelperText, IconButton, InputAdornment, InputLabel, MenuItem, Paper, Select, Stack, Switch,
+  FormControlLabel, FormHelperText, IconButton, InputAdornment, InputLabel, MenuItem, Paper, Select, Stack, Switch,
   TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -33,8 +33,20 @@ import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
-import { getItemScientificMaterials, searchScientificMaterials } from '../../api/scientificMaterialApi';
+import { createScientificMaterial, getItemScientificMaterials, searchScientificMaterials } from '../../api/scientificMaterialApi';
 import { useScientificMaterialStore } from '../../store/scientificMaterialStore';
+import { createCategory } from '../../api/itemCategoryApi';
+import { createUnit } from '../../api/unitApi';
+import { createBrand } from '../../api/brandApi';
+import { createLocation } from '../../api/locationApi';
+import { useItemCategoryStore } from '../../store/itemCategoryStore';
+import { useUnitStore } from '../../store/unitStore';
+import { useBrandStore } from '../../store/brandStore';
+import { useLocationStore } from '../../store/locationStore';
+import { usePurchasingStore } from '../../store/purchasingStore';
+import { useManufacturerStore } from '../../store/manufacturerStore';
+import VendorFormDialog from '../Purchasing/VendorFormDialog';
+import ManufacturerFormDialog from './ManufacturerFormDialog';
 import type { ScientificMaterial } from '../../types/scientificMaterial';
 import type { Batch, Item, ItemCategory } from '../../types/catalog';
 import type { Vendor } from '../../types/purchasing';
@@ -106,6 +118,96 @@ export default function ItemMasterFormDialog({
   const [values, setValues] = useState<ItemMasterFormValues>(() =>
     item ? itemToForm(item, itemCategories) : EMPTY_ITEM_FORM
   );
+  const upsertCategory = useItemCategoryStore((s) => s.upsertCategory);
+  const upsertUnit = useUnitStore((s) => s.upsertUnit);
+  const upsertBrand = useBrandStore((s) => s.upsertBrand);
+  const upsertLocation = useLocationStore((s) => s.upsertLocation);
+  const upsertMaterial = useScientificMaterialStore((s) => s.upsertMaterial);
+  const addVendor = usePurchasingStore((s) => s.addVendor);
+  const addManufacturer = useManufacturerStore((s) => s.addManufacturer);
+
+  type QuickKind = 'category' | 'unit' | 'brand' | 'location' | 'vendor' | 'material' | 'manufacturer';
+  const [quickKind, setQuickKind] = useState<QuickKind | null>(null);
+  const [quickCode, setQuickCode] = useState('');
+  const [quickEn, setQuickEn] = useState('');
+  const [quickAr, setQuickAr] = useState('');
+  const [quickParentCategoryId, setQuickParentCategoryId] = useState('');
+  const [quickDescription, setQuickDescription] = useState('');
+  const [quickActive, setQuickActive] = useState(true);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
+
+  const [vendorDialogOpen, setVendorDialogOpen] = useState(false);
+  const [manufacturerDialogOpen, setManufacturerDialogOpen] = useState(false);
+
+  function openQuickAdd(kind: QuickKind) {
+    if (kind === 'vendor') { setVendorDialogOpen(true); return; }
+    if (kind === 'manufacturer') { setManufacturerDialogOpen(true); return; }
+    setQuickKind(kind);
+    setQuickCode('');
+    setQuickEn('');
+    setQuickAr('');
+    setQuickParentCategoryId('');
+    setQuickDescription('');
+    setQuickActive(true);
+    setQuickError(null);
+  }
+
+  async function saveQuickAdd() {
+    if (!quickKind) return;
+    if (!quickEn.trim() || !quickAr.trim()) {
+      setQuickError(tr('English name and Arabic name are both required.'));
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError(null);
+    const payload = { code: quickCode.trim(), nameEn: quickEn.trim(), nameAr: quickAr.trim(), isActive: quickActive };
+    try {
+      if (quickKind === 'category') {
+        const saved = await createCategory({ ...payload, parentCategoryId: quickParentCategoryId ? Number(quickParentCategoryId) : null });
+        upsertCategory(saved);
+        setValues((v) => ({ ...v, categoryId: String(saved.categoryId), category: itemCategoryLabel(saved) }));
+      } else if (quickKind === 'unit') {
+        const saved = await createUnit(payload);
+        upsertUnit(saved);
+        selectUnit(String(saved.unitId));
+      } else if (quickKind === 'brand') {
+        const saved = await createBrand(payload);
+        upsertBrand(saved);
+        patch('brandId', String(saved.brandId));
+      } else if (quickKind === 'location') {
+        const saved = await createLocation(payload);
+        upsertLocation(saved);
+        patch('location', saved.nameEn);
+      } else if (quickKind === 'vendor') {
+        const vendor = addVendor({
+          nameAr: quickAr.trim(),
+          nameEn: quickEn.trim(),
+          phone: '',
+        });
+        patch('vendorNo', vendor.vendorNo);
+      } else if (quickKind === 'material') {
+        const saved = await createScientificMaterial({
+          ...payload,
+          description: quickDescription.trim() || null,
+        });
+        upsertMaterial(saved);
+        addMaterialRow(saved);
+      } else if (quickKind === 'manufacturer') {
+        const created = addManufacturer({
+          nameEn: quickEn.trim(),
+          nameAr: quickAr.trim(),
+          isActive: quickActive,
+        });
+        patch('manufacturerNo', created.companyNo);
+      }
+      setQuickKind(null);
+    } catch (err) {
+      setQuickError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setQuickSaving(false);
+    }
+  }
   const [submitted, setSubmitted] = useState(false);
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
@@ -603,36 +705,42 @@ export default function ItemMasterFormDialog({
             >
               <Stack spacing={1.5}>
                 {materialError && <Alert severity="error">{materialError}</Alert>}
-                <Autocomplete
-                  size="small"
-                  onOpen={() => {
-                    if (materialOptions.length === 0) {
-                      const q = materialQuery.trim().toLowerCase();
-                      setMaterialOptions(useScientificMaterialStore.getState().materials
-                        .filter((m) => m.isActive !== false
-                          && (!q || m.nameEn.toLowerCase().includes(q) || m.nameAr.includes(q) || m.materialCode.toLowerCase().includes(q))
-                          && !materialRows.some((r) => r.materialId === m.materialId))
-                        .slice(0, 20));
-                    }
-                  }}
-                  options={materialOptions}
-                  value={null}
-                  inputValue={materialQuery}
-                  getOptionLabel={(m) => `${m.nameEn} · ${m.nameAr} (${m.materialCode})`}
-                  onInputChange={(_e, value, reason) => {
-                    setMaterialQuery(value);
-                    if (reason === 'input') searchMaterials(value);
-                  }}
-                  onChange={(_e, selected) => { if (selected) addMaterialRow(selected); }}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label={tr('Search by English or Arabic name or code')}
-                      placeholder={tr('e.g. Amoxicillin')}
-                      fullWidth
-                    />
-                  )}
-                />
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                  <Autocomplete
+                    size="small"
+                    sx={{ flex: 1 }}
+                    onOpen={() => {
+                      if (materialOptions.length === 0) {
+                        const q = materialQuery.trim().toLowerCase();
+                        setMaterialOptions(useScientificMaterialStore.getState().materials
+                          .filter((m) => m.isActive !== false
+                            && (!q || m.nameEn.toLowerCase().includes(q) || m.nameAr.includes(q) || m.materialCode.toLowerCase().includes(q))
+                            && !materialRows.some((r) => r.materialId === m.materialId))
+                          .slice(0, 20));
+                      }
+                    }}
+                    options={materialOptions}
+                    value={null}
+                    inputValue={materialQuery}
+                    getOptionLabel={(m) => `${m.nameEn} · ${m.nameAr} (${m.materialCode})`}
+                    onInputChange={(_e, value, reason) => {
+                      setMaterialQuery(value);
+                      if (reason === 'input') searchMaterials(value);
+                    }}
+                    onChange={(_e, selected) => { if (selected) addMaterialRow(selected); }}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label={tr('Search by English or Arabic name or code')}
+                        placeholder={tr('e.g. Amoxicillin')}
+                        fullWidth
+                      />
+                    )}
+                  />
+                  <IconButton size="small" color="primary" aria-label={tr('Add scientific material')} onClick={() => openQuickAdd('material')} sx={{ mt: 0.5 }}>
+                    <AddIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
                 {materialRows.map((row, index) => (
                   <Stack key={row.materialId} direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                     <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
@@ -683,32 +791,37 @@ export default function ItemMasterFormDialog({
             caption="How the item is grouped, stored and sourced"
           >
             <Box sx={FIELD_GRID}>
-              <FormControl size="small" fullWidth>
-                <InputLabel id="item-category-master-label">{tr('CategoryID')}</InputLabel>
-                <Select
-                  labelId="item-category-master-label"
-                  label={tr('CategoryID')}
-                  value={values.categoryId}
-                  onChange={(e) => {
-                    const categoryId = String(e.target.value ?? '');
-                    const selected = itemCategories.find((c) => String(c.categoryId) === categoryId);
-                    setValues((v) => ({
-                      ...v,
-                      categoryId,
-                      // Keep the legacy label in sync so POS/cost-center rules see the master name.
-                      category: selected ? itemCategoryLabel(selected) : v.category,
-                    }));
-                  }}
-                >
-                  <MenuItem value=""><em>{tr('Not linked')}</em></MenuItem>
-                  {activeItemCategories(itemCategories).map((category) => (
-                    <MenuItem key={category.categoryId} value={String(category.categoryId)}>
-                      #{category.categoryId} · {itemCategoryOptionLabel(category)}
-                    </MenuItem>
-                  ))}
-                </Select>
-                <FormHelperText>{tr('Linked to dbo.Categories')}</FormHelperText>
-              </FormControl>
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                <FormControl size="small" fullWidth>
+                  <InputLabel id="item-category-master-label">{tr('CategoryID')}</InputLabel>
+                  <Select
+                    labelId="item-category-master-label"
+                    label={tr('CategoryID')}
+                    value={values.categoryId}
+                    onChange={(e) => {
+                      const categoryId = String(e.target.value ?? '');
+                      const selected = itemCategories.find((c) => String(c.categoryId) === categoryId);
+                      setValues((v) => ({
+                        ...v,
+                        categoryId,
+                        // Keep the legacy label in sync so POS/cost-center rules see the master name.
+                        category: selected ? itemCategoryLabel(selected) : v.category,
+                      }));
+                    }}
+                  >
+                    <MenuItem value=""><em>{tr('Not linked')}</em></MenuItem>
+                    {activeItemCategories(itemCategories).map((category) => (
+                      <MenuItem key={category.categoryId} value={String(category.categoryId)}>
+                        #{category.categoryId} · {itemCategoryOptionLabel(category)}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                  <FormHelperText>{tr('Linked to dbo.Categories')}</FormHelperText>
+                </FormControl>
+                <IconButton size="small" color="primary" aria-label={tr('Add category')} onClick={() => openQuickAdd('category')} sx={{ mt: 0.5 }}>
+                  <AddIcon fontSize="small" />
+                </IconButton>
+              </Stack>
               <TextField
                 label={tr('Category')}
                 value={values.category}
@@ -720,54 +833,64 @@ export default function ItemMasterFormDialog({
                 fullWidth
                 slotProps={{ htmlInput: { readOnly: !!values.categoryId } }}
               />
-              <FormControl size="small" fullWidth>
-                <InputLabel id="item-brand-master-label">{tr('Brand')}</InputLabel>
-                <Select
-                  labelId="item-brand-master-label"
-                  label={tr('Brand')}
-                  value={
-                    selectedBrand
-                      ? String(selectedBrand.brandId)
-                      : brandIsLegacy ? selectedBrandId : ''
-                  }
-                  onChange={(e) => patch('brandId', String(e.target.value ?? ''))}
-                >
-                  <MenuItem value=""><em><T>None</T></em></MenuItem>
-                  {brandIsLegacy && (
-                    <MenuItem value={selectedBrandId}>
-                      #{selectedBrandId} · <T>not in Brands master</T>
-                    </MenuItem>
-                  )}
-                  {brandOptions.map((brand) => (
-                    <MenuItem key={brand.brandId} value={String(brand.brandId)}>
-                      {brand.nameEn} · {brand.nameAr}
-                    </MenuItem>
-                  ))}
-                </Select>
-                <FormHelperText>{tr('Linked to dbo.BrandMaster')}</FormHelperText>
-              </FormControl>
-              <FormControl size="small" fullWidth>
-                <InputLabel id="item-unit-master-label">{tr('Unit')}</InputLabel>
-                <Select
-                  labelId="item-unit-master-label"
-                  label={tr('Unit')}
-                  value={unitSelectValue}
-                  onChange={(e) => selectUnit(String(e.target.value ?? ''))}
-                >
-                  <MenuItem value=""><em><T>None</T></em></MenuItem>
-                  {unitIsLegacy && (
-                    <MenuItem value={values.unit}>
-                      {values.unit} · <T>not in Units master</T>
-                    </MenuItem>
-                  )}
-                  {unitOptions.map((unit) => (
-                    <MenuItem key={unit.unitId} value={String(unit.unitId)}>
-                      {unit.nameEn}
-                    </MenuItem>
-                  ))}
-                </Select>
-                <FormHelperText>{tr('Linked to dbo.Units')}</FormHelperText>
-              </FormControl>
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                <FormControl size="small" fullWidth>
+                  <InputLabel id="item-brand-master-label">{tr('Brand')}</InputLabel>
+                  <Select
+                    labelId="item-brand-master-label"
+                    label={tr('Brand')}
+                    value={
+                      selectedBrand
+                        ? String(selectedBrand.brandId)
+                        : brandIsLegacy ? selectedBrandId : ''
+                    }
+                    onChange={(e) => patch('brandId', String(e.target.value ?? ''))}
+                  >
+                    <MenuItem value=""><em><T>None</T></em></MenuItem>
+                    {brandIsLegacy && (
+                      <MenuItem value={selectedBrandId}>
+                        #{selectedBrandId} · <T>not in Brands master</T>
+                      </MenuItem>
+                    )}
+                    {brandOptions.map((brand) => (
+                      <MenuItem key={brand.brandId} value={String(brand.brandId)}>
+                        {brand.nameEn} · {brand.nameAr}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                  <FormHelperText>{tr('Linked to dbo.BrandMaster')}</FormHelperText>
+                </FormControl>
+                <IconButton size="small" color="primary" aria-label={tr('Add brand')} onClick={() => openQuickAdd('brand')} sx={{ mt: 0.5 }}>
+                  <AddIcon fontSize="small" />
+                </IconButton>
+              </Stack>
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                <FormControl size="small" fullWidth>
+                  <InputLabel id="item-unit-master-label">{tr('Unit')}</InputLabel>
+                  <Select
+                    labelId="item-unit-master-label"
+                    label={tr('Unit')}
+                    value={unitSelectValue}
+                    onChange={(e) => selectUnit(String(e.target.value ?? ''))}
+                  >
+                    <MenuItem value=""><em><T>None</T></em></MenuItem>
+                    {unitIsLegacy && (
+                      <MenuItem value={values.unit}>
+                        {values.unit} · <T>not in Units master</T>
+                      </MenuItem>
+                    )}
+                    {unitOptions.map((unit) => (
+                      <MenuItem key={unit.unitId} value={String(unit.unitId)}>
+                        {unit.nameEn}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                  <FormHelperText>{tr('Linked to dbo.Units')}</FormHelperText>
+                </FormControl>
+                <IconButton size="small" color="primary" aria-label={tr('Add unit')} onClick={() => openQuickAdd('unit')} sx={{ mt: 0.5 }}>
+                  <AddIcon fontSize="small" />
+                </IconButton>
+              </Stack>
               <TextField
                 label={tr('Carton Qty')}
                 type="number"
@@ -779,89 +902,104 @@ export default function ItemMasterFormDialog({
                 slotProps={{ htmlInput: { min: 1, step: '1' } }}
                 fullWidth
               />
-              <FormControl fullWidth size="small">
-                <InputLabel id="item-manufacturer-label"><T>Manufacturer / company</T></InputLabel>
-                <Select
-                  labelId="item-manufacturer-label"
-                  label={tr('Manufacturer / company')}
-                  value={values.manufacturerNo}
-                  onChange={(e) => patch('manufacturerNo', e.target.value)}
-                >
-                  <MenuItem value="">
-                    <em><T>None</T></em>
-                  </MenuItem>
-                  {(manufacturerMissing || manufacturerIsLegacy) && (
-                    <MenuItem value={values.manufacturerNo}>
-                      {values.manufacturerNo} —{' '}
-                      {companyNo
-                        ? `${manufacturerDisplayName(manufacturers, values.manufacturerNo)} (legacy)`
-                        : tr('(not in company master)')}
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="item-manufacturer-label"><T>Manufacturer / company</T></InputLabel>
+                  <Select
+                    labelId="item-manufacturer-label"
+                    label={tr('Manufacturer / company')}
+                    value={values.manufacturerNo}
+                    onChange={(e) => patch('manufacturerNo', e.target.value)}
+                  >
+                    <MenuItem value="">
+                      <em><T>None</T></em>
                     </MenuItem>
-                  )}
-                  {[...manufacturers]
-                    .sort((a, b) => a.companyNo.localeCompare(b.companyNo))
-                    .map((m) => (
-                      <MenuItem key={m.id} value={m.companyNo}>
-                        {m.companyNo} — {m.nameEn}
-                        {m.isActive === false ? tr("(inactive)") : ''}
+                    {(manufacturerMissing || manufacturerIsLegacy) && (
+                      <MenuItem value={values.manufacturerNo}>
+                        {values.manufacturerNo} —{' '}
+                        {companyNo
+                          ? `${manufacturerDisplayName(manufacturers, values.manufacturerNo)} (legacy)`
+                          : tr('(not in company master)')}
+                      </MenuItem>
+                    )}
+                    {[...manufacturers]
+                      .sort((a, b) => a.companyNo.localeCompare(b.companyNo))
+                      .map((m) => (
+                        <MenuItem key={m.id} value={m.companyNo}>
+                          {m.companyNo} — {m.nameEn}
+                          {m.isActive === false ? tr("(inactive)") : ''}
+                        </MenuItem>
+                      ))}
+                  </Select>
+                  <FormHelperText error={!!errorFor('manufacturerNo')}>
+                    {errorFor('manufacturerNo') ??
+                      (manufacturerMissing
+                        ? tr("This code is not in the company master.")
+                        : tr("Picked from Companies (Manufacturers) — كود الشركة"))}
+                  </FormHelperText>
+                </FormControl>
+                <IconButton size="small" color="primary" aria-label={tr('Add manufacturer')} onClick={() => openQuickAdd('manufacturer')} sx={{ mt: 0.5 }}>
+                  <AddIcon fontSize="small" />
+                </IconButton>
+              </Stack>
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="item-vendor-label"><T>Preferred vendor</T></InputLabel>
+                  <Select
+                    labelId="item-vendor-label"
+                    label={tr('Preferred vendor')}
+                    value={values.vendorNo}
+                    onChange={(e) => patch('vendorNo', e.target.value)}
+                  >
+                    <MenuItem value="">
+                      <em><T>None</T></em>
+                    </MenuItem>
+                    {vendorMissing && (
+                      <MenuItem value={values.vendorNo}>{values.vendorNo} <T>(not in vendor master)</T></MenuItem>
+                    )}
+                    {vendors.map((v) => (
+                      <MenuItem key={v.id} value={v.vendorNo}>
+                        {v.nameEn}
+                        {v.isActive === false ? tr("(inactive)") : ''}
                       </MenuItem>
                     ))}
-                </Select>
-                <FormHelperText error={!!errorFor('manufacturerNo')}>
-                  {errorFor('manufacturerNo') ??
-                    (manufacturerMissing
-                      ? tr("This code is not in the company master.")
-                      : tr("Picked from Companies (Manufacturers) — كود الشركة"))}
-                </FormHelperText>
-              </FormControl>
-              <FormControl fullWidth size="small">
-                <InputLabel id="item-vendor-label"><T>Preferred vendor</T></InputLabel>
-                <Select
-                  labelId="item-vendor-label"
-                  label={tr('Preferred vendor')}
-                  value={values.vendorNo}
-                  onChange={(e) => patch('vendorNo', e.target.value)}
-                >
-                  <MenuItem value="">
-                    <em><T>None</T></em>
-                  </MenuItem>
-                  {vendorMissing && (
-                    <MenuItem value={values.vendorNo}>{values.vendorNo} <T>(not in vendor master)</T></MenuItem>
-                  )}
-                  {vendors.map((v) => (
-                    <MenuItem key={v.id} value={v.vendorNo}>
-                      {v.nameEn}
-                      {v.isActive === false ? tr("(inactive)") : ''}
-                    </MenuItem>
-                  ))}
-                </Select>
-                <FormHelperText error={!!errorFor('vendorNo')}>
-                  {errorFor('vendorNo') ??
-                    (vendorMissing
-                      ? tr("This number is not in the vendor master.")
-                      : tr("Picked from Vendors — رقم المورد"))}
-                </FormHelperText>
-              </FormControl>
-              <FormControl size="small" fullWidth>
-                <InputLabel id="item-location-master-label">{tr('Location')}</InputLabel>
-                <Select
-                  labelId="item-location-master-label"
-                  label={tr('Location')}
-                  value={locationSelectValue}
-                  onChange={(e) => patch('location', String(e.target.value ?? ''))}
-                >
-                  <MenuItem value=""><em><T>None</T></em></MenuItem>
-                  {locationIsLegacy && (
-                    <MenuItem value={values.location}>
-                      {values.location} · <T>not in Locations master</T>
-                    </MenuItem>
-                  )}
-                  {locationOptions.map((location) => (
-                    <MenuItem key={location.locationId} value={location.nameEn}>{location.nameEn}</MenuItem>
-                  ))}
-                </Select>
-                <FormHelperText>{tr('Linked to dbo.Locations')}</FormHelperText>
-              </FormControl>
+                  </Select>
+                  <FormHelperText error={!!errorFor('vendorNo')}>
+                    {errorFor('vendorNo') ??
+                      (vendorMissing
+                        ? tr("This number is not in the vendor master.")
+                        : tr("Picked from Vendors — رقم المورد"))}
+                  </FormHelperText>
+                </FormControl>
+                <IconButton size="small" color="primary" aria-label={tr('Add vendor')} onClick={() => openQuickAdd('vendor')} sx={{ mt: 0.5 }}>
+                  <AddIcon fontSize="small" />
+                </IconButton>
+              </Stack>
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+                <FormControl size="small" fullWidth>
+                  <InputLabel id="item-location-master-label">{tr('Location')}</InputLabel>
+                  <Select
+                    labelId="item-location-master-label"
+                    label={tr('Location')}
+                    value={locationSelectValue}
+                    onChange={(e) => patch('location', String(e.target.value ?? ''))}
+                  >
+                    <MenuItem value=""><em><T>None</T></em></MenuItem>
+                    {locationIsLegacy && (
+                      <MenuItem value={values.location}>
+                        {values.location} · <T>not in Locations master</T>
+                      </MenuItem>
+                    )}
+                    {locationOptions.map((location) => (
+                      <MenuItem key={location.locationId} value={location.nameEn}>{location.nameEn}</MenuItem>
+                    ))}
+                  </Select>
+                  <FormHelperText>{tr('Linked to dbo.Locations')}</FormHelperText>
+                </FormControl>
+                <IconButton size="small" color="primary" aria-label={tr('Add location')} onClick={() => openQuickAdd('location')} sx={{ mt: 0.5 }}>
+                  <AddIcon fontSize="small" />
+                </IconButton>
+              </Stack>
             </Box>
           </Section>
 
@@ -1344,6 +1482,127 @@ export default function ItemMasterFormDialog({
           {saving ? tr('Saving…') : item ? tr("Save Changes") : tr("Create Item")}
         </Button>
       </DialogActions>
+
+      <VendorFormDialog
+        open={vendorDialogOpen}
+        vendor={null}
+        vendors={vendors}
+        onSave={(input) => {
+          const vendor = addVendor(input);
+          patch('vendorNo', vendor.vendorNo);
+          setVendorDialogOpen(false);
+        }}
+        onClose={() => setVendorDialogOpen(false)}
+      />
+
+      <ManufacturerFormDialog
+        open={manufacturerDialogOpen}
+        manufacturer={null}
+        manufacturers={manufacturers}
+        onSave={(input) => {
+          const created = addManufacturer(input);
+          patch('manufacturerNo', created.companyNo);
+          setManufacturerDialogOpen(false);
+        }}
+        onClose={() => setManufacturerDialogOpen(false)}
+      />
+
+      <Dialog open={!!quickKind} onClose={() => !quickSaving && setQuickKind(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>
+          {quickKind === 'category' ? tr('Add Category')
+            : quickKind === 'unit' ? tr('Add Unit')
+              : quickKind === 'brand' ? tr('Add Brand')
+                : quickKind === 'location' ? tr('Add Location')
+                  : quickKind === 'material' ? tr('Add Scientific Material')
+                    : quickKind === 'manufacturer' ? tr('Add Manufacturer')
+                      : tr('Add Vendor')}
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 0.5 }}>
+            {quickError && <Alert severity="error" onClose={() => setQuickError(null)}>{quickError}</Alert>}
+            {quickKind !== 'vendor' && quickKind !== 'manufacturer' && (
+              <TextField
+                label={tr('Code')}
+                value={(() => {
+                  if (quickKind === 'material') {
+                    let max = 0; for (const m of useScientificMaterialStore.getState().materials) { const match = /^SCI-(\d+)$/.exec(m.materialCode.trim()); if (match) max = Math.max(max, Number(match[1])); }
+                    return `SCI-${String(max + 1).padStart(4, '0')}`;
+                  }
+                  const source = quickKind === 'category' ? useItemCategoryStore.getState().categories.map((c) => c.categoryCode)
+                    : quickKind === 'unit' ? useUnitStore.getState().units.map((u) => u.unitCode)
+                      : quickKind === 'brand' ? useBrandStore.getState().brands.map((b) => b.brandCode)
+                        : quickKind === 'location' ? useLocationStore.getState().locations.map((l) => l.locationCode)
+                          : [];
+                  const prefix = quickKind === 'category' ? 'CAT' : quickKind === 'unit' ? 'UNT' : quickKind === 'brand' ? 'BRD' : quickKind === 'location' ? 'LOC' : '';
+                  let max = 0; for (const code of source) { const m = new RegExp(`^${prefix}-(\\d+)$`, 'i').exec(String(code).trim()); if (m) max = Math.max(max, Number(m[1])); }
+                  return prefix ? `${prefix}-${String(max + 1).padStart(3, '0')}` : tr('Assigned automatically');
+                })()}
+                size="small"
+                disabled
+                helperText={tr('Assigned automatically by sequence.')}
+                fullWidth
+              />
+            )}
+            <TextField
+              label={tr('English name')}
+              value={quickEn}
+              onChange={(e) => setQuickEn(e.target.value)}
+              size="small"
+              required
+              fullWidth
+            />
+            <TextField
+              label={tr('Arabic name')}
+              value={quickAr}
+              onChange={(e) => setQuickAr(e.target.value)}
+              size="small"
+              required
+              fullWidth
+              slotProps={{ htmlInput: { dir: 'rtl', style: { textAlign: 'right' } } }}
+            />
+            {quickKind === 'category' && (
+              <FormControl size="small" fullWidth>
+                <InputLabel id="quick-parent-category-label">{tr('Parent category')}</InputLabel>
+                <Select
+                  labelId="quick-parent-category-label"
+                  label={tr('Parent category')}
+                  value={quickParentCategoryId}
+                  onChange={(e) => setQuickParentCategoryId(String(e.target.value ?? ''))}
+                >
+                  <MenuItem value=""><em>{tr('None (top level)')}</em></MenuItem>
+                  {itemCategories.map((c) => (
+                    <MenuItem key={c.categoryId} value={String(c.categoryId)}>
+                      {c.categoryCode} · {itemCategoryLabel(c)}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+            {quickKind === 'material' && (
+              <TextField
+                label={tr('Description')}
+                value={quickDescription}
+                onChange={(e) => setQuickDescription(e.target.value)}
+                size="small"
+                fullWidth
+                multiline
+                minRows={2}
+              />
+            )}
+            <FormControlLabel
+              control={<Switch checked={quickActive} onChange={(e) => setQuickActive(e.target.checked)} />}
+              label={quickActive ? tr('Active') : tr('Inactive')}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setQuickKind(null)} disabled={quickSaving}><T>Cancel</T></Button>
+          <Button variant="contained" onClick={() => void saveQuickAdd()} disabled={quickSaving}
+            startIcon={quickSaving ? <CircularProgress size={16} color="inherit" /> : <AddIcon />}>
+            {quickSaving ? tr('Saving...') : tr('Add')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Dialog>
   );
 }

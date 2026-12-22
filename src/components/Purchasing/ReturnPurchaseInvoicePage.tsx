@@ -663,7 +663,7 @@ export default function ReturnPurchaseInvoicePage() {
                           <PrintIcon fontSize="small" />
                         </IconButton>
                         <ExportDocumentMenu exportDoc={purchaseReturnDocumentExport(r)} onPdf={() => setPrinting(r)} />
-                        <IconButton size="small" color="warning" onClick={() => beginEdit(r)} aria-label={tr('Modify return')}>
+                        <IconButton size="small" color="primary" onClick={() => beginEdit(r)} aria-label={tr('Modify return')}>
                           <EditOutlinedIcon fontSize="small" />
                         </IconButton>
                         <IconButton

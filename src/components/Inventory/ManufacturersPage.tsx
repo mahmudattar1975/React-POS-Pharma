@@ -17,6 +17,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import FactoryOutlinedIcon from '@mui/icons-material/FactoryOutlined';
+import VisibilityIcon from '@mui/icons-material/Visibility';
 import { useCatalogStore } from '../../store/catalogStore';
 import { useManufacturerStore, type ManufacturerInput } from '../../store/manufacturerStore';
 import type { Manufacturer } from '../../types/manufacturer';
@@ -244,6 +245,15 @@ export default function ManufacturersPage() {
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <IconButton
                       size="small"
+                      color="info"
+                      title={tr('View')}
+                      onClick={(e) => { e.stopPropagation(); openEdit(company); }}
+                    >
+                      <VisibilityIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      color="primary"
                       title={tr('Edit company')}
                       onClick={(e) => { e.stopPropagation(); openEdit(company); }}
                     >
@@ -251,6 +261,7 @@ export default function ManufacturersPage() {
                     </IconButton>
                     <IconButton
                       size="small"
+                      color="error"
                       title={tr('Delete company')}
                       onClick={(e) => {
                         e.stopPropagation();

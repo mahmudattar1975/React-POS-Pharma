@@ -85,6 +85,7 @@ export default function ItemMastersPage() {
   const [itemsFor, setItemsFor] = useState<MasterRow | null>(null);
   const [materialItems, setMaterialItems] = useState<ScientificMaterialItem[]>([]);
   const [materialItemsError, setMaterialItemsError] = useState<string | null>(null);
+  const [viewRow, setViewRow] = useState<MasterRow | null>(null);
 
   const [kind, setKind] = useState<MasterKind>('categories');
   const [filter, setFilter] = useState('');
@@ -278,6 +279,21 @@ export default function ItemMastersPage() {
     return `SCI-${String(max + 1).padStart(4, '0')}`;
   }, [materials]);
 
+  const nextCodePreview = useMemo(() => {
+    if (kind === 'materials') return nextMaterialCode;
+    const source = kind === 'categories' ? categories.map((c) => c.categoryCode)
+      : kind === 'units' ? units.map((u) => u.unitCode)
+        : kind === 'brands' ? brands.map((b) => b.brandCode)
+          : locations.map((l) => l.locationCode);
+    const prefix = kind === 'categories' ? 'CAT' : kind === 'units' ? 'UNT' : kind === 'brands' ? 'BRD' : 'LOC';
+    let max = 0;
+    for (const code of source) {
+      const m = new RegExp(`^${prefix}-(\\d+)$`, 'i').exec(String(code).trim());
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+    return `${prefix}-${String(max + 1).padStart(3, '0')}`;
+  }, [kind, categories, units, brands, locations, nextMaterialCode]);
+
   async function openMaterialItems(row: MasterRow) {
     setItemsFor(row);
     setMaterialItems([]);
@@ -388,17 +404,17 @@ export default function ItemMastersPage() {
                   />
                 </TableCell>
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                  {kind === 'materials' && (
-                    <IconButton
-                      size="small"
-                      aria-label={`${tr('View items')} ${row.nameEn}`}
-                      onClick={() => void openMaterialItems(row)}
-                    >
-                      <VisibilityOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  )}
                   <IconButton
                     size="small"
+                    color="info"
+                    aria-label={`${tr('View')} ${row.nameEn}`}
+                    onClick={() => { if (kind === 'materials') { void openMaterialItems(row); } else { setViewRow(row); } }}
+                  >
+                    <VisibilityOutlinedIcon fontSize="small" />
+                  </IconButton>
+                  <IconButton
+                    size="small"
+                    color="primary"
                     aria-label={`${tr('Edit')} ${row.nameEn}`}
                     onClick={() => openEdit(row)}
                   >
@@ -420,15 +436,13 @@ export default function ItemMastersPage() {
           <Stack spacing={2} sx={{ mt: 0.5 }}>
             <TextField
               label={tr('Code')}
-              value={kind === 'materials' && !dialog.row ? nextMaterialCode : draft.code}
+              value={!dialog.row ? nextCodePreview : draft.code}
               onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value }))}
               size="small"
-              disabled={kind === 'materials' ? true : !!dialog.row}
-              helperText={kind === 'materials' && !dialog.row
-                ? tr('Assigned automatically')
-                : dialog.row
-                  ? tr('Code is stable — it cannot be changed after the row is created.')
-                  : tr('Leave blank to assign the next code automatically.')}
+              disabled
+              helperText={dialog.row
+                ? tr('Code is stable — it cannot be changed after the row is created.')
+                : tr('Assigned automatically by sequence.')}
               fullWidth
             />
             <TextField
@@ -496,6 +510,25 @@ export default function ItemMastersPage() {
           <Button variant="contained" onClick={() => void save()} disabled={saving}>
             {dialog.row ? tr('Save Changes') : tr('Add')}
           </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={!!viewRow} onClose={() => setViewRow(null)} maxWidth="sm" fullWidth>
+        <DialogTitle>{tr('View')} {active.singular}</DialogTitle>
+        <DialogContent>
+          {viewRow && (
+            <Stack spacing={1.25} sx={{ mt: 0.5 }}>
+              <Typography variant="body2"><strong>{tr('Code')}:</strong> {viewRow.code}</Typography>
+              <Typography variant="body2"><strong>{tr('English name')}:</strong> {viewRow.nameEn}</Typography>
+              <Typography variant="body2" dir="rtl" sx={{ textAlign: 'right' }}><strong>{tr('Arabic name')}:</strong> {viewRow.nameAr}</Typography>
+              {kind === 'categories' && <Typography variant="body2"><strong>{tr('Parent category')}:</strong> {parentLabel(viewRow.parentCategoryId)}</Typography>}
+              {kind === 'materials' && <Typography variant="body2"><strong>{tr('Description')}:</strong> {viewRow.description ?? '—'}</Typography>}
+              <Typography variant="body2"><strong>{tr('Status')}:</strong> {viewRow.isActive ? tr('Active') : tr('Inactive')}</Typography>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setViewRow(null)}><T>Close</T></Button>
         </DialogActions>
       </Dialog>
 
