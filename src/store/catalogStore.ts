@@ -239,6 +239,29 @@ interface CatalogState {
 // actually reached storage before committing its version token.
 export const CATALOG_STORE_NAME = 'pharmacy-catalog';
 
+// Barcode lookup index (rebuilt only when the items array reference changes).
+let barcodeIndexItems: Item[] | null = null;
+let barcodeIndex: Map<string, Item[]> | null = null;
+function getBarcodeIndex(items: Item[]): Map<string, Item[]> {
+  if (barcodeIndexItems === items && barcodeIndex) return barcodeIndex;
+  const map = new Map<string, Item[]>();
+  const add = (key: string, item: Item) => {
+    const k = key.trim().toLowerCase();
+    if (!k) return;
+    const arr = map.get(k);
+    if (arr) { if (!arr.includes(item)) arr.push(item); }
+    else map.set(k, [item]);
+  };
+  for (const item of items) {
+    for (const code of itemCodes(item)) add(code, item);
+    if (item.itemCode) add(item.itemCode, item);
+    if (item.itemNo !== undefined) add(String(item.itemNo), item);
+  }
+  barcodeIndexItems = items;
+  barcodeIndex = map;
+  return map;
+}
+
 export const useCatalogStore = create<CatalogState>()(
   persist(
     (set, get) => ({
@@ -258,13 +281,8 @@ export const useCatalogStore = create<CatalogState>()(
       findItemsByBarcode: (barcode) => {
         const key = barcode.trim().toLowerCase();
         if (!key) return [];
-        // Exact scan lookup also answers to the item's ITM code / Item No, so a shelf label
-        // or a typed ITM-31842 at the till resolves the same way a printed barcode does.
-        return get().items.filter((i) =>
-          itemCodes(i).some((code) => code.toLowerCase() === key)
-          || (i.itemCode ?? '').trim().toLowerCase() === key
-          || (i.itemNo !== undefined && String(i.itemNo) === key)
-        );
+        // O(1) lookup via index (rebuilt only when items reference changes).
+        return getBarcodeIndex(get().items).get(key) ?? [];
       },
       // Singular compatibility helper for callers that only need one item. The POS uses the plural
       // lookup so two cosmetics sharing a printed barcode are never silently collapsed to the first.

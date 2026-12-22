@@ -163,11 +163,31 @@ export interface ItemSearchResult {
 // can say so, rather than silently showing a partial list as if it were complete.
 const SEARCH_LIMIT = 100;
 
+// Extract GTIN from a GS1 scan so we query by GTIN (indexed/exact) instead of the full GS1 payload.
+function gtinCandidatesFromScan(scan: string): string[] {
+  const raw = scan.trim();
+  const s = raw.startsWith(']d2') ? raw.slice(3) : raw;
+  const m = s.match(/^(?:01|\(01\))(\d{14})/);
+  const bare = !m && /^\d{14}(?:17|10|21|11|15|30|240|\d{6})/.test(s) ? s.slice(0, 14) : null;
+  const gtin = m?.[1] ?? bare;
+  if (!gtin) return [];
+  const out = [gtin];
+  const unpadded = gtin.replace(/^0+/, '');
+  if (unpadded && unpadded !== gtin && unpadded.length >= 8) out.push(unpadded);
+  return out;
+}
+
 // GTIN_NO first (one call, most items), FcodStockBarcode as a fallback (a second round-trip, for
 // whatever fraction of items don't have GTIN_NO set) - shared by searchItems() (the browse UI) and
 // getItemAndBatchesByBarcode() (the actual POS scan field), so both resolve a scanned code the
 // same way instead of the POS scan silently using a narrower/staler path.
 export async function resolveItemByBarcode(barcode: string): Promise<ErpItem | null> {
+  // For GS1 DataMatrix, try extracted GTIN candidates first (avoids futile full-payload lookups).
+  for (const candidate of gtinCandidatesFromScan(barcode)) {
+    const byGtin = await findItemByGtin(candidate);
+    if (byGtin) return byGtin;
+  }
+
   const gtinMatch = await findItemByGtin(barcode);
   if (gtinMatch) return gtinMatch;
 

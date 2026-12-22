@@ -138,7 +138,7 @@ export default function POSPage() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [priceCheckMode, setPriceCheckMode] = useState(false);
   const [priceCheckResult, setPriceCheckResult] = useState<PriceCheckResult | null>(null);
-  const [isScanning, setIsScanning] = useState(false);
+  const [isScanning] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -401,7 +401,12 @@ export default function POSPage() {
       );
     } else if (result.type === 'expired-batch') {
       notify(`Batch ${result.batchNo} of ${result.itemNameEn} has expired and cannot be sold.`, 'warning');
-    } else if (result.type === 'no-batch-matched') notify(`Scanned batch/expiry doesn't match stock on hand for ${result.itemNameEn}.`, 'warning');
+    } else if (result.type === 'no-batch-matched') {
+      const detail = result.scannedBatchNo
+        ? ` (scanned: ${result.scannedBatchNo}${result.availableBatchNos?.length ? `, on hand: ${result.availableBatchNos.join(', ')}` : ''})`
+        : '';
+      notify(`Scanned batch/expiry doesn't match stock on hand for ${result.itemNameEn}.${detail}`, 'warning');
+    }
     else if (result.type === 'choose-batch') setPicker({
       open: true,
       item: result.item,
@@ -548,21 +553,16 @@ export default function POSPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  async function handleScanSubmit() {
-    if (!scanValue.trim() || isScanning) return;
-    setIsScanning(true);
+  function handleScanSubmit() {
     const value = normalizeScannerValue(scanValue);
+    if (!value) return;
     setScanValue('');
-    try {
-      if (priceCheckMode) {
-        runPriceCheck(value); // Price check never calls `scan`, `applyScanResult`, or any add-line path.
-      } else {
-        applyScanResult(await scan(value));
-      }
-    } finally {
-      setIsScanning(false);
-      inputRef.current?.focus();
+    if (priceCheckMode) {
+      runPriceCheck(value); // Price check never calls `scan`, `applyScanResult`, or any add-line path.
+    } else {
+      applyScanResult(scan(value));
     }
+    inputRef.current?.focus();
   }
 
   function runPriceCheck(rawScan: string, selectedItemId?: string) {

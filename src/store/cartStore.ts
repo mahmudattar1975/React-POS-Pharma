@@ -26,7 +26,7 @@ export type ScanResult =
   | { type: 'added'; item: Item }
   | { type: 'not-found' }
   | { type: 'out-of-stock'; item: Item }
-  | { type: 'no-batch-matched'; itemNameEn: string }
+  | { type: 'no-batch-matched'; itemNameEn: string; scannedBatchNo?: string; availableBatchNos?: string[] }
   // The same physical pack was already scanned into this basket. RSD identifies a sale by
   // (GTIN, serial), so selling one unit twice is never a legitimate quantity change.
   | { type: 'duplicate-serial'; itemNameEn: string; serialNo: string }
@@ -52,7 +52,7 @@ interface CartState {
   endWasfaty: () => void;
   setCustomer: (c: Customer) => void;
   totals: () => CartTotals;
-  scan: (rawScan: string) => Promise<ScanResult>;
+  scan: (rawScan: string) => ScanResult;
   // Resolves the item the cashier picked from a choose-item scan. Re-parses the original scan so
   // a GS1 DataMatrix still targets its named batch/serial instead of falling back to FEFO.
   chooseItem: (item: Item, rawScan?: string) => ScanResult;
@@ -196,19 +196,33 @@ function maxSellableQty(
 
 function resolveScannedItem(
   get: () => CartState,
-  item: Item,
+  originalItem: Item,
   gs1: ParsedGs1 | undefined,
 ): ScanResult {
+  const state = useCatalogStore.getState();
+  // Guard against stale/duplicate local item records: if this record has no sellable batches but
+  // another record with same barcode/itemNo does, use it (local-store ID drift).
+  let item = originalItem;
+  let onHandBatches = state.batchesForItem(item.id);
+  if (onHandBatches.length === 0) {
+    const sameBarcode = item.barcode ? state.findItemsByBarcode(item.barcode) : [];
+    const sameItemNo = item.itemNo !== undefined ? state.items.filter((c) => c.itemNo === item.itemNo) : [];
+    const alt = [...sameBarcode, ...sameItemNo].find((c) => c.id !== item.id && state.batchesForItem(c.id).some((b) => b.qtyOnHand > 0 && !b.quarantined));
+    if (alt) {
+      item = alt;
+      onHandBatches = state.batchesForItem(item.id);
+    }
+  }
   // A GS1 scan names a specific batch - go straight to it instead of asking the cashier to pick.
   // The batch number is the match key: an expiry-only match can silently land on a different lot
   // with the same date, which would decrement the wrong stock and report the wrong lot to RSD.
   // Expiry is only a fallback for the older GS1 payloads that carry no batch AI at all.
   if (gs1?.batchNo || gs1?.expiryDate) {
-    const { batchesForItem } = useCatalogStore.getState();
-    const onHand = fefoSort(batchesForItem(item.id));
+    const onHand = fefoSort(onHandBatches);
     if (onHand.length === 0) return { type: 'out-of-stock', item };
+    const normalizeBatch = (v: string | undefined) => (v ?? '').trim().toUpperCase();
     const matchesNamedBatch = (b: Batch) =>
-      gs1.batchNo ? b.batchNo === gs1.batchNo : b.expiryDate === gs1.expiryDate;
+      gs1.batchNo ? normalizeBatch(b.batchNo) === normalizeBatch(gs1.batchNo) : b.expiryDate === gs1.expiryDate;
     // Match against the full shelf first. If the scanned lot exists but has passed its date, say
     // so instead of falling through to another batch with the same expiry (or to "not found").
     const named = onHand.find(matchesNamedBatch);
@@ -218,7 +232,18 @@ function resolveScannedItem(
     const available = onHand.filter((b) => !isExpired(b.expiryDate));
     if (available.length === 0) return { type: 'all-batches-expired', item };
     const matched = available.find(matchesNamedBatch);
-    if (!matched) return { type: 'no-batch-matched', itemNameEn: item.nameEn };
+    if (!matched) {
+      // Diagnose why the named batch wasn't sellable (quarantined / zero qty / missing).
+      const raw = state.batchesForItem(item.id);
+      const rawNamed = raw.find(matchesNamedBatch);
+      if (rawNamed?.quarantined) {
+        return { type: 'out-of-stock', item }; // quarantined = not sellable
+      }
+      if (rawNamed && rawNamed.qtyOnHand <= 0) {
+        return { type: 'out-of-stock', item };
+      }
+      return { type: 'no-batch-matched', itemNameEn: item.nameEn, scannedBatchNo: gs1.batchNo, availableBatchNos: available.map((b) => b.batchNo) };
+    }
 
     if (gs1.serialNo) {
       const gtin = normalizeGtin(gs1.gtin);
@@ -289,7 +314,7 @@ export const useCartStore = create<CartState>()((set, get) => ({
 
   totals: () => computeCartTotals(get().lines),
 
-  scan: async (rawScan) => {
+  scan: (rawScan) => {
     const scan = rawScan.trim();
     if (!scan) return { type: 'not-found' };
 
@@ -331,7 +356,11 @@ export const useCartStore = create<CartState>()((set, get) => ({
         );
       if (sharedCosmetic) return { type: 'choose-item', items: candidates, scan };
     }
-    return resolveScannedItem(get, candidates[0], gs1);
+    // Prefer the candidate that has on-hand stock in this branch (guards against duplicate
+    // item records sharing a barcode where one has no batches).
+    const { batchesForItem } = useCatalogStore.getState();
+    const chosen = candidates.find((c) => batchesForItem(c.id).some((b) => b.qtyOnHand > 0 && !b.quarantined)) ?? candidates[0];
+    return resolveScannedItem(get, chosen, gs1);
   },
 
   // A cosmetic barcode can point at several products. The picker sends the chosen item back here;
@@ -346,22 +375,35 @@ export const useCartStore = create<CartState>()((set, get) => ({
   // the item itself is identified, also reused when the cashier picks an item by name from the
   // search dropdown instead of scanning (see POSPage's suggestion list).
   pickItem: (item) => {
-    const onHand = fefoSort(useCatalogStore.getState().batchesForItem(item.id));
-    if (onHand.length === 0) return { type: 'out-of-stock', item };
+    const state = useCatalogStore.getState();
+    let onHand = fefoSort(state.batchesForItem(item.id));
+    let resolvedItem = item;
+    // Guard against duplicate/stale local item records: if this record has no batches but another
+    // record sharing the same barcode/itemNo does, use the one with stock.
+    if (onHand.length === 0) {
+      const sameBarcode = item.barcode ? state.findItemsByBarcode(item.barcode) : [];
+      const sameItemNo = item.itemNo !== undefined ? state.items.filter((c) => c.itemNo === item.itemNo) : [];
+      const alt = [...sameBarcode, ...sameItemNo].find((c) => c.id !== item.id && state.batchesForItem(c.id).some((b) => b.qtyOnHand > 0 && !b.quarantined));
+      if (alt) {
+        resolvedItem = alt;
+        onHand = fefoSort(state.batchesForItem(alt.id));
+      }
+    }
+    if (onHand.length === 0) return { type: 'out-of-stock', item: resolvedItem };
     // FEFO order is unchanged; only batches past their expiry date are removed from the sellable
     // set. null expiry still means "never expires" and therefore sorts last, as before.
     const available = onHand.filter((b) => !isExpired(b.expiryDate));
-    if (available.length === 0) return { type: 'all-batches-expired', item };
+    if (available.length === 0) return { type: 'all-batches-expired', item: resolvedItem };
     if (available.length === 1) {
       // A false result here is not expiry (available was already filtered) - it is the shelf or a
       // sibling line running out, so keep the existing out-of-stock meaning.
-      return get().addLineForBatch(item, available[0], 1)
-        ? { type: 'added', item }
-        : { type: 'out-of-stock', item };
+      return get().addLineForBatch(resolvedItem, available[0], 1)
+        ? { type: 'added', item: resolvedItem }
+        : { type: 'out-of-stock', item: resolvedItem };
     }
     return {
       type: 'choose-batch',
-      item,
+      item: resolvedItem,
       batches: available,
       // Display only: the picker shows expired rows as disabled so the cashier can see why FEFO
       // skipped them, but no expired batch is ever offered as a selectable sale line.
