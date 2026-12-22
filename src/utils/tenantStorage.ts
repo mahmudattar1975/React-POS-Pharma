@@ -188,6 +188,17 @@ export function tenantPersistStorage<S>(): PersistStorage<S> {
           version: rest.version ?? 0,
         } satisfies StorageValue<S>;
       }
+      // Recovery: items slice missing (quota failure in older build) but rest exists.
+      // Keep rest (batches/receivingLog/offers) and let boot sync restore items from server.
+      const rawRest = read(`${name}:rest`);
+      if (rawRest !== null) {
+        const rest = parse<{ state?: Record<string, unknown>; version?: number }>(rawRest) ?? {};
+        console.warn(`[catalog] missing ${itemsKey}; recovering rest state without items`);
+        return {
+          state: { ...(rest.state ?? {}) } as S,
+          version: rest.version ?? 0,
+        } satisfies StorageValue<S>;
+      }
       // One-time read of the pre-split layout. The first set() writes the split keys and removes it.
       const legacy = read(name);
       if (legacy === null) return null;
@@ -198,12 +209,16 @@ export function tenantPersistStorage<S>(): PersistStorage<S> {
       const cache = cacheFor(name);
       const itemsRef = state.items;
       const cachedItems = cache.get('items');
+      let itemsOk = cachedItems?.ref === itemsRef && read(`${name}:items`) !== null;
       if (!cachedItems || cachedItems.ref !== itemsRef) {
         const json = JSON.stringify(itemsRef ?? []);
         // Remember the slice only after it really landed, so a quota failure is retried by the next
         // set instead of being recorded as persisted.
         if (write(name, `${name}:items`, json)) {
           cache.set('items', { ref: itemsRef, json });
+          itemsOk = true;
+        } else {
+          itemsOk = false;
         }
       }
       const parts: string[] = [];
@@ -223,9 +238,9 @@ export function tenantPersistStorage<S>(): PersistStorage<S> {
         `${name}:rest`,
         `{"state":{${parts.join(',')}},"version":${JSON.stringify(value.version ?? 0)}}`,
       );
-      // The single blob duplicates the whole catalogue, so free its quota now that the split keys
-      // are written.
-      stateStorage.removeItem(name);
+      // Only drop the legacy blob once the split items slice is actually in storage.
+      // Otherwise a quota failure would leave rest-only keys and lose the catalogue on refresh.
+      if (itemsOk) stateStorage.removeItem(name);
     },
     removeItem: (name) => {
       stateStorage.removeItem(name);
