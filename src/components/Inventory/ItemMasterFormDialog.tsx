@@ -47,6 +47,7 @@ import { usePurchasingStore } from '../../store/purchasingStore';
 import { useManufacturerStore } from '../../store/manufacturerStore';
 import VendorFormDialog from '../Purchasing/VendorFormDialog';
 import ManufacturerFormDialog from './ManufacturerFormDialog';
+import { looksLikeGs1, parseGs1 } from '../../utils/gs1';
 import type { ScientificMaterial } from '../../types/scientificMaterial';
 import type { Batch, Item, ItemCategory } from '../../types/catalog';
 import type { Vendor } from '../../types/purchasing';
@@ -418,9 +419,15 @@ export default function ItemMasterFormDialog({
   // live in `barcodes`. Keeping the write in one place means adding/removing rows can never leave
   // the primary code stale.
   function updateBarcodeRow(index: number, code: string) {
+    // GS1 DataMatrix scan: extract GTIN (AI 01) so the item stores a normal scannable code.
+    let next = code;
+    if (looksLikeGs1(code)) {
+      const gtin = parseGs1(code).gtin;
+      if (gtin) next = gtin;
+    }
     setValues((v) => {
       const rows = [v.barcode, ...v.barcodes];
-      rows[index] = code;
+      rows[index] = next;
       const [first = '', ...rest] = rows;
       return { ...v, barcode: first, barcodes: rest };
     });
