@@ -58,34 +58,104 @@ function yymmddToIso(yymmdd: string): string | null {
   return `${yyyy}-${mm}-${String(resolvedDay).padStart(2, '0')}`;
 }
 
-// Saudi/pharma fixed-layout without AI(01)/AI(21) prefixes and no FNC1:
-// GTIN(14) + serial(13 typical) + 17YYMMDD + 10 + lot
+// Fixed-layout GS1 without FNC1 / without AI(01)/(21) prefixes.
+// Tries multiple common pharma layouts. Returns null if no pattern matches.
 function parseFixedGs1(s: string): ParsedGs1 | null {
-  const m = /^(\d{14})([A-Za-z0-9]{1,20})(17)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(s);
-  if (!m) return null;
-  const [, gtin, serialNo, , expiryRaw, , batchNo] = m;
-  const errors: string[] = [];
-  const expiryDate = yymmddToIso(expiryRaw);
-  if (!expiryDate) errors.push('invalid-expiry');
-  if (batchNo.length > 20) errors.push('batch-too-long');
-  if (serialNo.length > 20) errors.push('serial-too-long');
-  return {
+  if (!/^\d{14}/.test(s) || s.length < 24) return null;
+  // Don't steal standard AI-formatted strings (01 + 14-digit GTIN + ...).
+  if (/^01\d{14}/.test(s)) return null;
+  const gtin = s.slice(0, 14);
+  const rest = s.slice(14);
+
+  type R = { serialNo?: string; batchNo?: string; expiryDate?: string; productionDate?: string; errors: string[] };
+  const ok = (r: R): ParsedGs1 => ({
     gtin,
-    serialNo,
-    batchNo,
-    expiryDate: expiryDate ?? undefined,
+    serialNo: r.serialNo,
+    batchNo: r.batchNo,
+    expiryDate: r.expiryDate,
+    productionDate: r.productionDate,
     gtinCheckDigitValid: gtinCheckDigitValid(gtin),
-    isValid: errors.length === 0,
-    error: errors.length ? errors.join(',') : undefined,
-  };
+    isValid: r.errors.length === 0,
+    ...(r.errors.length ? { error: r.errors.join(',') } : {}),
+  });
+
+  // Helper: parse a YYMMDD field
+  const date = (v: string) => yymmddToIso(v);
+
+  // Pattern A: implicit serial + 17YYMMDD + 10lot
+  let m = /^([A-Za-z0-9]{1,20})(17)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const expiryDate = date(m[3]); const errors: string[] = []; if (!expiryDate) errors.push('invalid-expiry');
+    if (m[5].length > 20) errors.push('batch-too-long');
+    return ok({ serialNo: m[1], expiryDate: expiryDate ?? undefined, batchNo: m[5], errors });
+  }
+  // Pattern B: implicit serial + 17YYMMDD + 11YYMMDD + 10lot
+  m = /^([A-Za-z0-9]{1,20})(17)(\d{6})(11)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const expiryDate = date(m[3]); const prod = date(m[5]); const errors: string[] = [];
+    if (!expiryDate) errors.push('invalid-expiry'); if (!prod) errors.push('invalid-production-date');
+    return ok({ serialNo: m[1], expiryDate: expiryDate ?? undefined, productionDate: prod ?? undefined, batchNo: m[7], errors });
+  }
+  // Pattern C: implicit serial + 11YYMMDD + 17YYMMDD + 10lot
+  m = /^([A-Za-z0-9]{1,20})(11)(\d{6})(17)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const prod = date(m[3]); const expiryDate = date(m[5]); const errors: string[] = [];
+    if (!prod) errors.push('invalid-production-date'); if (!expiryDate) errors.push('invalid-expiry');
+    return ok({ serialNo: m[1], productionDate: prod ?? undefined, expiryDate: expiryDate ?? undefined, batchNo: m[7], errors });
+  }
+  // Pattern D: implicit serial + 15YYMMDD + 10lot
+  m = /^([A-Za-z0-9]{1,20})(15)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const expiryDate = date(m[3]); const errors: string[] = []; if (!expiryDate) errors.push('invalid-expiry');
+    return ok({ serialNo: m[1], expiryDate: expiryDate ?? undefined, batchNo: m[5], errors });
+  }
+  // Pattern E: no serial, 17YYMMDD + 10lot
+  m = /^(17)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const expiryDate = date(m[2]); const errors: string[] = []; if (!expiryDate) errors.push('invalid-expiry');
+    return ok({ expiryDate: expiryDate ?? undefined, batchNo: m[4], errors });
+  }
+  // Pattern F: no serial, 17YYMMDD + 11YYMMDD + 10lot
+  m = /^(17)(\d{6})(11)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const expiryDate = date(m[2]); const prod = date(m[4]); const errors: string[] = [];
+    if (!expiryDate) errors.push('invalid-expiry'); if (!prod) errors.push('invalid-production-date');
+    return ok({ expiryDate: expiryDate ?? undefined, productionDate: prod ?? undefined, batchNo: m[6], errors });
+  }
+  // Pattern G: 21serial + 17YYMMDD + 10lot (explicit AI 21, no FNC1, fixed order)
+  m = /^(21)([A-Za-z0-9]{1,20})(17)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const expiryDate = date(m[4]); const errors: string[] = []; if (!expiryDate) errors.push('invalid-expiry');
+    return ok({ serialNo: m[2], expiryDate: expiryDate ?? undefined, batchNo: m[6], errors });
+  }
+  // Pattern H: 17YYMMDD + 21serial + 10lot
+  m = /^(17)(\d{6})(21)([A-Za-z0-9]{1,20})(10)([A-Za-z0-9]{1,20})$/.exec(rest);
+  if (m) {
+    const expiryDate = date(m[2]); const errors: string[] = []; if (!expiryDate) errors.push('invalid-expiry');
+    return ok({ expiryDate: expiryDate ?? undefined, serialNo: m[4], batchNo: m[6], errors });
+  }
+  return null;
 }
 
 // Heuristic mirrored from the legacy PowerBuilder screen: a GS1 payload is recognized by being
 // longer than a plain barcode and starting with a 14-digit numeric GTIN under AI (01), optionally
 // preceded by the AIM identifier "]d2" some scanners prepend to DataMatrix/QR reads.
+function normalizeParens(s: string): string {
+  const parts = Array.from(s.matchAll(/\((\d{2,3})\)([^()]+)/g));
+  if (parts.length < 2) return s;
+  let out = '';
+  parts.forEach((p, idx) => {
+    out += p[1] + p[2];
+    if (idx < parts.length - 1 && VARIABLE_LENGTH_AIS.has(p[1])) out += '\x1d';
+  });
+  return out;
+}
+
 export function looksLikeGs1(scan: string): boolean {
-  const s = stripAimIdentifier(scan.trim());
+  const s0 = stripAimIdentifier(scan.trim());
+  const s = s0.includes('(') ? normalizeParens(s0) : s0;
   if (s.length <= 16) return false;
+  if (/^\((01|17|10|21|11|15|30|240)\)/.test(s0)) return true;
   if (/^01\d{14}/.test(s)) return true;
   // Scanner stripped the leading AI: bare 14-digit GTIN followed by a known AI.
   if (/^\d{14}(17|11|15|10|21|240|30)/.test(s)) return true;
@@ -94,11 +164,24 @@ export function looksLikeGs1(scan: string): boolean {
 
 const KNOWN_AI_PREFIXES = ['01', '11', '15', '17', '10', '21', '240', '30'] as const;
 
+function looksLikeAiBoundary(tail: string): boolean {
+  // Fixed-length AIs: AI + exact-length value
+  if (/^17\d{6}(10|11|15|21|30|240|$)/.test(tail)) return true;
+  if (/^11\d{6}(10|15|17|21|30|240|$)/.test(tail)) return true;
+  if (/^15\d{6}(10|11|17|21|30|240|$)/.test(tail)) return true;
+  if (/^01\d{14}(10|11|15|17|21|30|240|$)/.test(tail)) return true;
+  // Variable-length AIs followed by a plausible fixed AI or end
+  if (/^21[A-Za-z0-9]{1,20}(17\d{6}|11\d{6}|15\d{6}|10[A-Za-z0-9]{1,20}|$)/.test(tail)) return true;
+  if (/^10[A-Za-z0-9]{1,20}(17\d{6}|11\d{6}|15\d{6}|21[A-Za-z0-9]{1,20}|$)/.test(tail)) return true;
+  return false;
+}
+
 export function parseGs1(rawScan: string): ParsedGs1 {
   const GS = '\x1d';
   const errors: string[] = [];
   const parsed: Omit<ParsedGs1, 'isValid' | 'error'> = {};
-  const stripped = stripAimIdentifier(rawScan.trim());
+  const stripped0 = stripAimIdentifier(rawScan.trim());
+  const stripped = stripped0.includes('(') ? normalizeParens(stripped0) : stripped0;
   // Fixed-layout Saudi pharma GS1 without AI prefixes: GTIN(14)+serial+17YYMMDD+10lot
   const fixed = parseFixedGs1(stripped);
   if (fixed) return fixed;
@@ -139,14 +222,29 @@ export function parseGs1(rawScan: string): ParsedGs1 {
     if (variableAi) {
       const rest = remaining.slice(variableAi.length);
       const gsIndex = rest.indexOf(GS);
-      const value = gsIndex === -1 ? rest : rest.slice(0, gsIndex);
+      let value = gsIndex === -1 ? rest : rest.slice(0, gsIndex);
+      let consumedSep = gsIndex === -1 ? 0 : 1;
+      // No FNC1 separator: try to split before the next plausible AI boundary.
+      if (gsIndex === -1 && value.length > 0) {
+        let best = -1;
+        let bestFixed = -1;
+        for (let len = 1; len <= Math.min(value.length, 20); len++) {
+          const tail = value.slice(len);
+          if (!tail) { best = len; break; }
+          // Prefer fixed-length AI boundaries (17/11/15/01) — unambiguous.
+          if (/^(17\d{6}|11\d{6}|15\d{6}|01\d{14})/.test(tail)) { bestFixed = len; break; }
+          if (best < 0 && looksLikeAiBoundary(tail)) { best = len; }
+        }
+        const pick = bestFixed > 0 ? bestFixed : best;
+        if (pick > 0) { value = value.slice(0, pick); consumedSep = 0; }
+      }
       // AI(10)/(21) are capped at 20 chars by the GS1 spec; longer means the separator was
       // missed or the payload is corrupt — flag it instead of silently selling a wrong serial.
       if (variableAi === '10' && value.length > 20) errors.push('batch-too-long');
       else if (variableAi === '10') parsed.batchNo = value;
       if (variableAi === '21' && value.length > 20) errors.push('serial-too-long');
       else if (variableAi === '21') parsed.serialNo = value;
-      i += variableAi.length + value.length + (gsIndex === -1 ? 0 : 1);
+      i += variableAi.length + value.length + consumedSep;
       continue;
     }
 

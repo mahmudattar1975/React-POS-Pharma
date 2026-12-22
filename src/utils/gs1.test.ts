@@ -146,6 +146,20 @@ describe('parseGs1 hardening (SFDA spec cases)', () => {
     });
   });
 
+  it('parses standard GS1 without FNC1 by splitting variable AI before fixed AI boundary', () => {
+    // Real sample: 01 + GTIN + 21 + serial + 17(YYMMDD, day=00 => end of month) + 10 + lot
+    const raw = '0126285157000280212QTGQG9081F10217261000101240106';
+    expect(looksLikeGs1(raw)).toBe(true);
+    expect(parseGs1(raw)).toEqual({
+      gtin: '26285157000280',
+      serialNo: '2QTGQG9081F102',
+      expiryDate: '2026-10-31',
+      batchNo: '1240106',
+      gtinCheckDigitValid: true,
+      isValid: true,
+    });
+  });
+
   it('plain EAN-13 is not GS1', () => {
     expect(looksLikeGs1('5901234123457')).toBe(false);
     expect(looksLikeGs1('012345678905')).toBe(false);
