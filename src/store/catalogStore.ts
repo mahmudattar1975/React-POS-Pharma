@@ -245,16 +245,19 @@ let barcodeIndex: Map<string, Item[]> | null = null;
 function getBarcodeIndex(items: Item[]): Map<string, Item[]> {
   if (barcodeIndexItems === items && barcodeIndex) return barcodeIndex;
   const map = new Map<string, Item[]>();
-  const add = (key: string, item: Item) => {
-    const k = key.trim().toLowerCase();
+  const add = (raw: string | undefined | null, item: Item) => {
+    if (!raw) return;
+    const k = raw.trim().toLowerCase();
     if (!k) return;
     const arr = map.get(k);
-    if (arr) { if (!arr.includes(item)) arr.push(item); }
+    if (arr) { if (arr[arr.length - 1] !== item) arr.push(item); }
     else map.set(k, [item]);
   };
   for (const item of items) {
-    for (const code of itemCodes(item)) add(code, item);
-    if (item.itemCode) add(item.itemCode, item);
+    add(item.barcode, item);
+    add(item.gtin, item);
+    if (item.barcodes) { for (let i = 0; i < item.barcodes.length; i++) add(item.barcodes[i], item); }
+    add(item.itemCode, item);
     if (item.itemNo !== undefined) add(String(item.itemNo), item);
   }
   barcodeIndexItems = items;

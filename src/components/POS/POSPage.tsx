@@ -554,8 +554,12 @@ export default function POSPage() {
   });
 
   function handleScanSubmit() {
-    const value = normalizeScannerValue(scanValue);
+    const raw = scanValue;
+    const value = normalizeScannerValue(raw);
     if (!value) return;
+    if (value !== raw && /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(raw)) {
+      notify(tr('Keyboard was Arabic during scan — converted automatically. Set scanner/keyboard to English.'), 'warning');
+    }
     setScanValue('');
     if (priceCheckMode) {
       runPriceCheck(value); // Price check never calls `scan`, `applyScanResult`, or any add-line path.

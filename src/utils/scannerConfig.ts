@@ -48,10 +48,35 @@ export function scannerTerminatorKey(): ScannerTerminatorKey {
   return (SCANNER_TERMINATORS as string[]).includes(raw) ? (raw as ScannerTerminatorKey) : 'Enter';
 }
 
+// Arabic 101 keyboard -> Latin transliteration for scans entered while keyboard was on Arabic.
+const AR101_TO_LATIN: Record<string, string> = {
+  'ذ': '`', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9', '٠': '0',
+  'ض': 'q', 'ص': 'w', 'ث': 'e', 'ق': 'r', 'ف': 't', 'غ': 'y', 'ع': 'u', 'ه': 'i', 'خ': 'o', 'ح': 'p', 'ج': '[', 'د': ']',
+  'ش': 'a', 'س': 's', 'ي': 'd', 'ب': 'f', 'ل': 'g', 'ا': 'h', 'ت': 'j', 'ن': 'k', 'م': 'l', 'ك': ';', 'ط': "'",
+  'ئ': 'z', 'ء': 'x', 'ؤ': 'c', 'ر': 'v', 'ى': 'n', 'ة': 'm', 'و': ',', 'ز': '.', 'ظ': '/',
+  'أ': 'h', 'إ': 'y', 'آ': 'h', 'ﻵ': 'b', 'ﻷ': 'b', 'ﻹ': 'b', 'ﻻ': 'b',
+};
+
+function transliterateArabicKeyboard(value: string): string {
+  let out = '';
+  for (const ch of value) out += AR101_TO_LATIN[ch] ?? ch;
+  return out;
+}
+
+function looksBarcodeLike(value: string): boolean {
+  const ascii = value.replace(/[^\x20-\x7E]/g, '');
+  return ascii.length === value.length && /[0-9]/.test(value) && /^[0-9A-Za-z\[\]`;,'./\\\-()]+$/.test(value);
+}
+
 export function normalizeScannerValue(rawScan: string, prefix = scannerPrefix(), suffix = scannerSuffix()): string {
   let value = rawScan;
   if (prefix && value.startsWith(prefix)) value = value.slice(prefix.length);
   if (suffix && value.endsWith(suffix)) value = value.slice(0, -suffix.length);
+  // Fix keyboard-layout mismatch (scanner typed while OS keyboard was Arabic).
+  if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(value)) {
+    const latin = transliterateArabicKeyboard(value);
+    if (looksBarcodeLike(latin)) value = latin;
+  }
   return value;
 }
 
