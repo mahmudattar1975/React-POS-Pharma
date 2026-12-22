@@ -11,11 +11,14 @@ interface Props {
   // Expired rows are shown disabled, not hidden: the cashier can see why FEFO skipped a lot with
   // stock instead of wondering where it went. They are never passed to onPick.
   expiredBatches?: Batch[];
+  // When a GS1 scan named a specific batch, highlight it so the cashier can confirm it while
+  // still seeing the other sellable batches.
+  scannedBatchId?: string;
   onPick: (batch: Batch) => void;
   onClose: () => void;
 }
 
-export default function BatchPickerDialog({ open, item, batches, expiredBatches = [], onPick, onClose }: Props) {
+export default function BatchPickerDialog({ open, item, batches, expiredBatches = [], scannedBatchId, onPick, onClose }: Props) {
   const tr = useT();
   // Defensive filter: callers already split sellable/expired, but an older caller could still pass
   // an expired row in `batches`. The dialog must never render it as clickable.
@@ -42,6 +45,7 @@ export default function BatchPickerDialog({ open, item, batches, expiredBatches 
                 secondary={`${b.expiryDate ? `Expires ${b.expiryDate}` : 'No expiry'} · ${formatQty(b.qtyOnHand)} in stock`}
               />
               <Stack direction="row" spacing={1}>
+                {b.id === scannedBatchId && <Chip size="small" color="success" label={tr('Scanned batch')} />}
                 {idx === 0 && <Chip size="small" color="primary" label={tr('FEFO suggested')} />}
                 {isNearExpiry(b.expiryDate) && <Chip size="small" color="warning" label={tr('Near expiry')} />}
               </Stack>

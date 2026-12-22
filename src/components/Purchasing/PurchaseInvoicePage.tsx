@@ -1,26 +1,30 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Alert, Autocomplete, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  Divider, FormControl, FormControlLabel, IconButton, InputLabel, List, ListItemButton,
-  ListItemText, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
+  Divider, FormControl, FormControlLabel, IconButton, InputAdornment, InputLabel, List, ListItemButton,
+  ListItemText, MenuItem, Paper, Popover, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, TextField, Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import PrintIcon from '@mui/icons-material/Print';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
+import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import ReplayOutlinedIcon from '@mui/icons-material/ReplayOutlined';
 import type { Item, PackLevel } from '../../types/catalog';
 import type { PurchaseInvoice, PurchaseLine } from '../../types/purchasing';
 import { PARTY_TYPE_FLAG, type PartyTypeFlag } from '../../types/party';
 import { buildPartyTable } from '../../utils/party';
-import { computePurchaseTotals, dilutedUnitCost, discountInputToFraction, formatDiscountInput, formatDiscountPercent, lastBatchPurchasePrice, lastPurchaseUnitPrice, previewPurchaseLine, pricePurchaseLine } from '../../utils/purchasing';
+import { computePurchaseTotals, dilutedUnitCost, discountInputToFraction, formatDiscountInput, formatDiscountPercent, formatTierAmountInput, lastBatchPurchasePrice, lastPurchaseUnitPrice, maskPercentText, previewPurchaseLine, pricePurchaseLine, tier1AmountToFraction } from '../../utils/purchasing';
 import { itemCodes, itemTracksExpiry } from '../../utils/itemMaster';
 import { gs1LookupCodes, looksLikeGs1, parseGs1 } from '../../utils/gs1';
 import { PACK_LEVEL_LABEL_PLURAL, purchasePackLevels } from '../../utils/packUnits';
-import { cleanVatNumberInput, isVatNumberComplete, isVatNumberEmptyOrComplete } from '../../utils/vat';
+import { cleanVatNumberInput, isVatNumberComplete, isVatNumberEmptyOrComplete, vatBreakdownFromExcl, vatBreakdownFromIncl } from '../../utils/vat';
 import { ISO_DATE_BOUNDS, isValidIsoDate } from '../../utils/date';
 import { alertWithSound } from '../../utils/alertSound';
 import { formatMoney, formatQty, formatUnitPrice } from '../../utils/format';
@@ -33,6 +37,8 @@ import { useCostCenterStore } from '../../store/costCenterStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { allocateDocumentRange } from '../../api/documentApi';
 import PurchaseInvoiceDocument from './PurchaseInvoiceDocument';
+import PurchaseBarcodeLabelsDialog from './PurchaseBarcodeLabelsDialog';
+import ExportPurchaseInvoiceMenu from './ExportPurchaseInvoiceMenu';
 import DiscountInput from '../common/DiscountInput';
 
 import { T, useT } from '../../i18n';
@@ -55,6 +61,7 @@ export default function PurchaseInvoicePage() {
     receivePurchaseInvoice,
     updatePurchaseInvoice,
     deletePurchaseInvoice,
+    repostPurchaseInvoiceStock,
   } = usePurchasingStore();
   const { items } = useCatalogStore();
   const cashierName = useSettingsStore((s) => s.settings.cashierName);
@@ -119,6 +126,13 @@ export default function PurchaseInvoicePage() {
   // purchase record's sale price (see selectItem).
   const [salePrice, setSalePrice] = useState(initialDraft?.salePrice ?? '');
   const [salePriceAuto, setSalePriceAuto] = useState(initialDraft?.salePriceAuto ?? true);
+  // VAT popover beside Sale Price: the operator may type the price before VAT or after it,
+  // and the box derives the other two figures at the SELECTED ITEM's own VAT rate. Apply
+  // writes the ex-VAT price back (the field, and the whole app, store prices before VAT);
+  // closing without Apply discards the popover edits.
+  const [vatAnchorEl, setVatAnchorEl] = useState<HTMLElement | null>(null);
+  const [vatExcl, setVatExcl] = useState('');
+  const [vatIncl, setVatIncl] = useState('');
   // Packed items: which unit this delivery line is written in. Price/qty/bonus are all in it.
   const [receiveUnit, setReceiveUnit] = useState<PackLevel>(initialDraft?.receiveUnit ?? 'box');
   // Up to three cascading vendor discount tiers, entered as fractions like the legacy screen's
@@ -126,6 +140,10 @@ export default function PurchaseInvoicePage() {
   // quote 1, 2 or 3 successive discounts on the same invoice); leaving one empty simply means
   // that tier is 0, so the cascade stops there.
   const [discountPercent1, setDiscountPercent1] = useState(initialDraft?.discountPercent1 ?? '');
+  // Tier-1 value off in SAR, editable both ways. It becomes the source of truth only when the
+  // AMOUNT was typed (see tier1FromAmount below); typing the percent re-seeds it, so editing
+  // either field re-derives the other - with the amount following qty/price changes too.
+  const [discountAmount1, setDiscountAmount1] = useState(initialDraft?.discountAmount1 ?? '');
   const [discountPercent2, setDiscountPercent2] = useState(initialDraft?.discountPercent2 ?? '');
   const [discountPercent3, setDiscountPercent3] = useState(initialDraft?.discountPercent3 ?? '');
   const [lines, setLines] = useState<PurchaseLine[]>(initialDraft?.lines ?? []);
@@ -136,8 +154,12 @@ export default function PurchaseInvoicePage() {
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PurchaseInvoice | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [repostTarget, setRepostTarget] = useState<PurchaseInvoice | null>(null);
+  const [repostError, setRepostError] = useState<string | null>(null);
 
   const [viewing, setViewing] = useState<PurchaseInvoice | null>(null);
+  // Shelf barcode labels for the invoice whose button was pressed (list row or preview).
+  const [labeling, setLabeling] = useState<PurchaseInvoice | null>(null);
   // A4 goods-received document, printable from the row and from the quick-view dialog. Same
   // "reprint what was posted" rule as sales: the document is rebuilt from the stored invoice, never
   // from the current vendor/item master, so a later rename cannot rewrite history.
@@ -174,6 +196,7 @@ export default function PurchaseInvoicePage() {
       salePriceAuto,
       receiveUnit,
       discountPercent1,
+      discountAmount1,
       discountPercent2,
       discountPercent3,
       editingLineId,
@@ -189,7 +212,7 @@ export default function PurchaseInvoicePage() {
   }, [
     editing, partyType, partyId, costCenterId, vendorInvoiceNo, date, notes, lines,
     selectedItem, itemQuery, qty, bonusQty, batchNo, expiryDate, unitPurchasePrice,
-    salePrice, salePriceAuto, receiveUnit, discountPercent1, discountPercent2,
+    salePrice, salePriceAuto, receiveUnit, discountPercent1, discountAmount1, discountPercent2,
     discountPercent3, editingLineId, newPartyOpen, newPartyNameEn, newPartyNameAr,
     newPartyPhone, newPartyVat, newPartyGln, saveDraft, clearDraft,
   ]);
@@ -243,7 +266,19 @@ export default function PurchaseInvoicePage() {
   // source array is oldest-first), while search still runs across every posted invoice.
   const visibleInvoices = useMemo(() => [...filteredInvoices].reverse().slice(0, 15), [filteredInvoices]);
 
-  const entryTiers = [discountPercent1, discountPercent2, discountPercent3].map(discountInputToFraction);
+  // Tier 1 keeps its full-precision fraction when the amount was the typed value: the ##.## mask
+  // would round 0.13636 to 0.1364 and post 6.82 instead of the typed 6.818. The amount field is
+  // the source there; otherwise (percent typed, or no gross yet) the fraction rides the field
+  // text exactly as tiers 2/3 always have.
+  const entryGross = (Number(qty) || 0) * (Number(unitPurchasePrice) || 0);
+  const discount1AmountNum = Number(discountAmount1);
+  const tier1FromAmount =
+    discountAmount1.trim() !== '' && Number.isFinite(discount1AmountNum) && entryGross > 0;
+  const entryTiers = [
+    tier1FromAmount ? tier1AmountToFraction(discount1AmountNum, entryGross) : discountInputToFraction(discountPercent1),
+    discountInputToFraction(discountPercent2),
+    discountInputToFraction(discountPercent3),
+  ];
   // The per-RECEIVED-unit cost (paid + bonus) after the tier cascade - exactly what gets written to
   // Batch.costPrice when the line posts. qty 100 + bonus 10 @ 20 -> 18.182, so the preview moves
   // the moment the user types a bonus qty, which is the whole point of showing it here.
@@ -301,6 +336,51 @@ export default function PurchaseInvoicePage() {
 
   const totals = useMemo(() => computePurchaseTotals(lines), [lines]);
 
+  // VAT popover beside Sale Price (see the state note by salePrice). The rate is the selected
+  // item's own: 0% for SFDA-registered medicines, 15% standard-rated - so the box always
+  // agrees with what the posted line will actually charge. Typing either price re-derives
+  // the other two figures; Apply writes the ex-VAT price back into the Sale Price field.
+  const saleVatRate = selectedItem?.vatRate ?? 0;
+  const vatExclNum = Number(vatExcl);
+  const vatExclValid = vatExcl.trim() !== '' && Number.isFinite(vatExclNum) && vatExclNum >= 0;
+  // The VAT amount reads at 2-decimal SAR like every customer-facing figure (1.53); the two
+  // editable prices keep the field's 3-decimal entry precision.
+  const vatAmountDisplay = vatExclValid ? formatMoney(vatBreakdownFromExcl(vatExclNum, saleVatRate).vatAmount) : '';
+  function openVatPopover(anchor: HTMLElement) {
+    setVatExcl(salePrice);
+    const current = Number(salePrice);
+    setVatIncl(
+      salePrice.trim() !== '' && Number.isFinite(current) && current >= 0
+        ? String(vatBreakdownFromExcl(current, saleVatRate).inclVat)
+        : '',
+    );
+    setVatAnchorEl(anchor);
+  }
+  function onVatExclChange(value: string) {
+    setVatExcl(value);
+    const n = Number(value);
+    setVatIncl(
+      value.trim() !== '' && Number.isFinite(n) && n >= 0
+        ? String(vatBreakdownFromExcl(n, saleVatRate).inclVat)
+        : '',
+    );
+  }
+  function onVatInclChange(value: string) {
+    setVatIncl(value);
+    const n = Number(value);
+    setVatExcl(
+      value.trim() !== '' && Number.isFinite(n) && n >= 0
+        ? String(vatBreakdownFromIncl(n, saleVatRate).exclVat)
+        : '',
+    );
+  }
+  function applyVatPopover() {
+    if (!vatExclValid) return;
+    setSalePrice(String(vatExclNum));
+    setSalePriceAuto(false);
+    setVatAnchorEl(null);
+  }
+
   // Same double-post guard philosophy as HeadOfficeReceiving's transfer-number check: the vendor +
   // their own invoice number is the key that identifies a physical delivery, so re-entering it
   // would double-credit stock.
@@ -331,6 +411,7 @@ export default function PurchaseInvoicePage() {
     setSalePriceAuto(true);
     setReceiveUnit('box');
     setDiscountPercent1('');
+    setDiscountAmount1('');
     setDiscountPercent2('');
     setDiscountPercent3('');
   }
@@ -468,6 +549,14 @@ export default function PurchaseInvoicePage() {
     setSalePriceAuto(line.salePrice == null);
     setReceiveUnit(line.packLevel ?? 'box');
     setDiscountPercent1(formatDiscountInput(line.discount1Percent));
+    // A line whose tier-1 amount needed >2 decimals of percent reopens with the amount typed
+    // (and the full-precision fraction) intact instead of the rounded mask value.
+    setDiscountAmount1(
+      maskPercentText(line.discount1Percent) === formatDiscountInput(line.discount1Percent) &&
+      Math.abs(line.discount1Percent - discountInputToFraction(formatDiscountInput(line.discount1Percent))) > 0.0000001
+        ? formatTierAmountInput(line.discount1Amount)
+        : '',
+    );
     setDiscountPercent2(formatDiscountInput(line.discount2Percent));
     setDiscountPercent3(formatDiscountInput(line.discount3Percent));
   }
@@ -586,6 +675,19 @@ export default function PurchaseInvoicePage() {
       if (editing?.id === deleteTarget.id) cancelEdit();
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function confirmRepostStock() {
+    if (!repostTarget) return;
+    try {
+      repostPurchaseInvoiceStock(repostTarget.id);
+      setPosted(repostTarget);
+      setRepostTarget(null);
+      setRepostError(null);
+      setViewing(null);
+    } catch (err) {
+      setRepostError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -1033,7 +1135,24 @@ export default function PurchaseInvoicePage() {
                 size="small"
                 disabled={!headerReadyForLines}
                 helperText={salePriceAuto ? tr('Defaults to purchase price') : tr('From last purchase record')}
-                slotProps={{ htmlInput: { step: '0.001', min: 0 } }}
+                slotProps={{
+                  htmlInput: { step: '0.001', min: 0 },
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          size="small"
+                          edge="end"
+                          disabled={!headerReadyForLines || !selectedItem}
+                          aria-label={tr('VAT price calculator')}
+                          onClick={(e) => openVatPopover(e.currentTarget)}
+                        >
+                          <CalculateOutlinedIcon fontSize="small" />
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  },
+                }}
                 fullWidth
               />
               <TextField
@@ -1045,6 +1164,54 @@ export default function PurchaseInvoicePage() {
                 fullWidth
               />
             </Stack>
+            {/* VAT price popover: one column - ex-VAT price, VAT amount, incl-VAT price. Either
+                price is editable and the other two figures follow at the item's own VAT rate;
+                Apply writes the ex-VAT price into the Sale Price field above. */}
+            <Popover
+              open={!!vatAnchorEl}
+              anchorEl={vatAnchorEl}
+              onClose={() => setVatAnchorEl(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            >
+              <Stack spacing={1.25} sx={{ p: 2, width: 270 }}>
+                <Typography variant="subtitle2">
+                  {tr('Sale price & VAT')} — {Math.round(saleVatRate * 100)}%
+                </Typography>
+                <TextField
+                  label={tr('Sale price (excl. VAT)')}
+                  type="number"
+                  size="small"
+                  value={vatExcl}
+                  onChange={(e) => onVatExclChange(e.target.value)}
+                  slotProps={{ htmlInput: { step: '0.001', min: 0, 'aria-label': tr('Sale price (excl. VAT)') } }}
+                  fullWidth
+                />
+                <TextField
+                  label={`${tr('VAT amount')} (${Math.round(saleVatRate * 100)}%)`}
+                  value={vatAmountDisplay}
+                  size="small"
+                  disabled
+                  slotProps={{ htmlInput: { readOnly: true, 'aria-label': tr('VAT amount') } }}
+                  fullWidth
+                />
+                <TextField
+                  label={tr('Sale price (incl. VAT)')}
+                  type="number"
+                  size="small"
+                  value={vatIncl}
+                  onChange={(e) => onVatInclChange(e.target.value)}
+                  slotProps={{ htmlInput: { step: '0.001', min: 0, 'aria-label': tr('Sale price (incl. VAT)') } }}
+                  fullWidth
+                />
+                <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                  <Button size="small" onClick={() => setVatAnchorEl(null)}><T>Cancel</T></Button>
+                  <Button size="small" variant="contained" disabled={!vatExclValid} onClick={applyVatPopover}>
+                    {tr('Apply')}
+                  </Button>
+                </Stack>
+              </Stack>
+            </Popover>
             {/* All three vendor discount tiers are always shown, like the legacy screen's
                 em_11-1..3 masks. They cascade: #1 comes off the paid gross, #2 off what is left,
                 #3 off what is left after that - so any subset can be used without re-laying out
@@ -1058,17 +1225,34 @@ export default function PurchaseInvoicePage() {
               <Stack spacing={1} sx={{ flex: '1 1 190px', minWidth: 190 }}>
                 <DiscountInput
                   label={tr('Discount 1')}
-                  value={discountPercent1}
-                  onChange={setDiscountPercent1}
+                  value={tier1FromAmount ? maskPercentText(entryTiers[0]) : discountPercent1}
+                  onChange={(value) => {
+                    // Typing the percent makes the percent the source: clear the amount so the
+                    // cascade rides the typed percent exactly, and any live amount afterwards
+                    // is only the derived read-out shown under the field.
+                    setDiscountPercent1(value);
+                    setDiscountAmount1('');
+                  }}
                   size="small"
                   disabled={!headerReadyForLines}
                 />
                 <TextField
                   label={tr('Value off #1 (SAR)')}
-                  value={linePreview ? formatMoney(linePreview.tierAmounts[0]) : ''}
+                  type="number"
+                  value={tier1FromAmount ? discountAmount1 : (linePreview ? formatTierAmountInput(linePreview.tierAmounts[0]) : '')}
                   placeholder="0.00"
                   size="small"
-                  disabled
+                  disabled={!headerReadyForLines}
+                  onChange={(e) => {
+                    setDiscountAmount1(e.target.value);
+                    const n = Number(e.target.value);
+                    setDiscountPercent1(
+                      e.target.value.trim() !== '' && Number.isFinite(n) && entryGross > 0
+                        ? maskPercentText(tier1AmountToFraction(n, entryGross))
+                        : '',
+                    );
+                  }}
+                  slotProps={{ htmlInput: { step: '0.001', min: 0, 'aria-label': tr('Value off #1 (SAR)') } }}
                   fullWidth
                 />
               </Stack>
@@ -1370,6 +1554,15 @@ export default function PurchaseInvoicePage() {
                         </IconButton>
                         <IconButton
                           size="small"
+                          color="secondary"
+                          onClick={() => setLabeling(inv)}
+                          aria-label={tr('Print barcode labels')}
+                        >
+                          <QrCode2OutlinedIcon fontSize="small" />
+                        </IconButton>
+                        <ExportPurchaseInvoiceMenu invoice={inv} onPdf={(i) => setPrinting(i)} />
+                        <IconButton
+                          size="small"
                           color="warning"
                           onClick={() => beginEdit(inv)}
                           aria-label={tr('Modify purchase invoice')}
@@ -1495,6 +1688,33 @@ export default function PurchaseInvoicePage() {
           )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
+          {viewing && (
+            <ExportPurchaseInvoiceMenu
+              invoice={viewing}
+              onPdf={(i) => { setPrinting(i); setViewing(null); }}
+              renderButton={(open) => (
+                <Button
+                  variant="outlined"
+                  color="success"
+                  startIcon={<SaveOutlinedIcon />}
+                  onClick={(e) => open(e.currentTarget)}
+                >
+                  <T>Save / export</T>
+                </Button>
+              )}
+            />
+          )}
+          <Button
+            variant="outlined"
+            color="secondary"
+            startIcon={<QrCode2OutlinedIcon />}
+            onClick={() => {
+              setLabeling(viewing);
+              setViewing(null);
+            }}
+          >
+            <T>Barcode labels</T>
+          </Button>
           <Button
             variant="outlined"
             color="primary"
@@ -1505,6 +1725,13 @@ export default function PurchaseInvoicePage() {
             }}
           >
             <T>Print A4</T>
+          </Button>
+          <Button
+            color="info"
+            startIcon={<ReplayOutlinedIcon />}
+            onClick={() => { if (viewing) { setRepostError(null); setRepostTarget(viewing); } }}
+          >
+            <T>Repost stock</T>
           </Button>
           <Button
             color="warning"
@@ -1538,12 +1765,40 @@ export default function PurchaseInvoicePage() {
         </DialogActions>
       </Dialog>
 
+      <Dialog open={!!repostTarget} onClose={() => setRepostTarget(null)} maxWidth="xs" fullWidth>
+        <DialogTitle><T>Repost stock</T> {repostTarget?.invoiceNo}?</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            {repostError && <Alert severity="error" onClose={() => setRepostError(null)}>{repostError}</Alert>}
+            <Typography variant="body2">
+              <T>Use this only when a posted purchase invoice is missing its batch/stock movements. It will create the missing receiving movements for this invoice.</T>
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              <T>If stock movements already exist, reposting is blocked to prevent duplicate stock.</T>
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setRepostTarget(null)}><T>Cancel</T></Button>
+          <Button color="info" variant="contained" startIcon={<ReplayOutlinedIcon />} onClick={confirmRepostStock}>
+            <T>Repost stock</T>
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <PurchaseInvoiceDocument
         open={printing !== null}
         invoice={printing}
         party={printingParty}
         costCenterLabel={printingCenter ? `${printingCenter.code} · ${printingCenter.nameEn}` : undefined}
         onClose={() => setPrinting(null)}
+      />
+
+      <PurchaseBarcodeLabelsDialog
+        open={labeling !== null}
+        invoice={labeling}
+        items={items}
+        onClose={() => setLabeling(null)}
       />
     </Box>
   );

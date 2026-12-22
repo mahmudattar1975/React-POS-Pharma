@@ -13,6 +13,8 @@ import {
   lineVat,
   round2,
   round3,
+  vatBreakdownFromExcl,
+  vatBreakdownFromIncl,
 } from './vat';
 
 describe('round2', () => {
@@ -156,6 +158,28 @@ describe('groupVatByRate', () => {
     const a = groupVatByRate([line(0.15, 10, 1.5), line(0.15, 20, 3)]);
     const b = groupVatByRate([line(0.15, 20, 3), line(0.15, 10, 1.5)]);
     expect(a).toEqual(b);
+  });
+});
+
+// The purchase-invoice VAT popover edits a price either before or after VAT, so both
+// directions must agree exactly: 10.20 excl. = 1.53 VAT = 11.73 incl. at 15%.
+describe('vat breakdown (purchase sale-price popover)', () => {
+  it('derives VAT and the inclusive price from an entered exclusive price', () => {
+    expect(vatBreakdownFromExcl(10.2, 0.15)).toEqual({ exclVat: 10.2, vatAmount: 1.53, inclVat: 11.73 });
+    expect(vatBreakdownFromExcl(50, 0)).toEqual({ exclVat: 50, vatAmount: 0, inclVat: 50 });
+  });
+
+  it('derives the exclusive price and VAT from an entered inclusive price', () => {
+    expect(vatBreakdownFromIncl(11.73, 0.15)).toEqual({ exclVat: 10.2, vatAmount: 1.53, inclVat: 11.73 });
+    expect(vatBreakdownFromIncl(50, 0)).toEqual({ exclVat: 50, vatAmount: 0, inclVat: 50 });
+  });
+
+  it('round-trips both directions and keeps excl + vat = incl at 3-decimal precision', () => {
+    for (const [excl, rate] of [[10.2, 0.15], [3.333, 0.15], [99.99, 0.15], [7.5, 0]] as const) {
+      const fromExcl = vatBreakdownFromExcl(excl, rate);
+      expect(round3(fromExcl.exclVat + fromExcl.vatAmount)).toBe(fromExcl.inclVat);
+      expect(vatBreakdownFromIncl(fromExcl.inclVat, rate).exclVat).toBeCloseTo(excl, 2);
+    }
   });
 });
 

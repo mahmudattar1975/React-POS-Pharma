@@ -30,8 +30,11 @@ export function erpItemId(itemNo: number): string {
 
 // A SQL catalogue row (Excel import or boot sync) may omit isActive: that flag is branch-local and
 // must not be overwritten by a terminal that only knows the shared master fields.
-export type ImportedItemRow = Omit<Item, 'isActive'> & {
+export type ImportedItemRow = Omit<Item, 'isActive' | 'pack'> & {
   isActive?: boolean;
+  // Pack ladder as the server sends it: object = set, explicit null = cleared, absent
+  // (older payloads) = keep this terminal's ladder. Item itself never carries null.
+  pack?: PackConfig | null;
   // Set by the Excel import plan when the row updates a known local item. Kept optional so boot
   // sync rows (which only know the SQL identity) still fit the same shape.
   preferredId?: string;
@@ -751,13 +754,18 @@ export const useCatalogStore = create<CatalogState>()(
             ...(row.isNarcotic !== undefined ? { isNarcotic: row.isNarcotic } : {}),
             // SQL links win when present; an older payload without them keeps local links.
             ...(row.scientificMaterials !== undefined ? { scientificMaterials: row.scientificMaterials } : {}),
+            // The server always sends the ladder now (null = cleared): adopt both its set and
+            // its clear so a ladder removed elsewhere does not survive locally. An older
+            // payload without the field keeps this terminal's ladder, like the links above.
+            ...(row.pack !== undefined ? { pack: row.pack ?? undefined } : {}),
           } as Partial<Item>;
           // A boot sync has no branch-local active flag: keep this terminal's current choice
           // instead of silently re-enabling an item it had discontinued.
           if (row.isActive !== undefined) master.isActive = row.isActive;
           if (existing) {
-            // Keep local-only metadata (pack ladder, dosage links, Wasfaty mapping, alias codes)
-            // that a catalogue import has no source for.
+            // Keep local-only metadata (dosage links, Wasfaty mapping, alias codes) that a
+            // catalogue import has no source for. (The pack ladder rides the catalogue now;
+            // `master` above already carries the server's set/clear when it sent one.)
             const patched = { ...existing, ...master };
             patches.set(existing.id, patched);
             indexItem(patched);
@@ -771,6 +779,8 @@ export const useCatalogStore = create<CatalogState>()(
             ...row, ...master, id, itemNo,
             itemCode: master.itemCode ?? nextItemCode([...current, ...fresh]),
             isActive: row.isActive ?? true,
+            // A fresh row has no local ladder to keep: the wire null becomes "no ladder".
+            pack: row.pack ?? undefined,
           };
           fresh.push(created);
           indexItem(created);

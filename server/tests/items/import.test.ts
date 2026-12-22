@@ -72,6 +72,43 @@ describe('item import server validation', () => {
       .toThrow(/cost price.*negative/i);
   });
 
+  // Regression: the Item Master pack ladder (1 box = 2 strips, 1 strip = 16 tablets)
+  // never reached SQL - the validator dropped `pack`, so the saved item reopened blank.
+  it('accepts a multi-level pack ladder and an explicit clear, and leaves absent untouched', () => {
+    const packed = validateItemImportBody({
+      items: [row({ barcode: '05413868100693', pack: { cartonSize: 1, boxSize: 2, stripSize: 16 } })],
+    });
+    expect(packed.items[0].pack).toEqual({ cartonSize: 1, boxSize: 2, stripSize: 16 });
+
+    // Explicit null = clear the ladder; absent (Excel sheet) = leave SQL untouched.
+    const cleared = validateItemImportBody({ items: [row({ pack: null })] });
+    expect(cleared.items[0].pack).toBeNull();
+    expect(validateItemImportBody({ items: [row()] }).items[0].pack).toBeUndefined();
+
+    expect(() => validateItemImportBody({ items: [row({ pack: { boxSize: 2 } })] }))
+      .toThrow(/pack.*strip/i);
+    expect(() => validateItemImportBody({ items: [row({ pack: { cartonSize: 1, boxSize: 0, stripSize: 16 } })] }))
+      .toThrow(/strips per box/i);
+    expect(() => validateItemImportBody({ items: [row({ pack: { cartonSize: 1, boxSize: 2, stripSize: 1.5 } })] }))
+      .toThrow(/tablets per strip/i);
+    expect(() => validateItemImportBody({ items: [row({ pack: { cartonSize: 0, boxSize: 2, stripSize: 16 } })] }))
+      .toThrow(/boxes per carton/i);
+    expect(() => validateItemImportBody({ items: [row({ pack: '2x16' })] }))
+      .toThrow(/pack ladder/i);
+  });
+
+  // Regression: deleting GTIN 2 on the item card must clear dbo.items.gtin. The literal
+  // "None" placeholder (blank Excel GTIN cells) used to be stored verbatim and resurfaced
+  // as a phantom second code on every terminal.
+  it('normalizes the "None" gtin placeholder to an explicit clear and preserves absence/real values', () => {
+    expect(validateItemImportBody({ items: [row({ gtin: 'None' })] }).items[0].gtin).toBeNull();
+    expect(validateItemImportBody({ items: [row({ gtin: ' none ' })] }).items[0].gtin).toBeNull();
+    expect(validateItemImportBody({ items: [row({ gtin: null })] }).items[0].gtin).toBeNull();
+    expect(validateItemImportBody({ items: [row()] }).items[0].gtin).toBeUndefined();
+    expect(validateItemImportBody({ items: [row({ gtin: '0628000000001' })] }).items[0].gtin).toBe('0628000000001');
+    expect(() => validateItemImportBody({ items: [row({ gtin: 123 })] })).toThrow(/gtin/i);
+  });
+
   it('accepts legacy supplier codes containing @', () => {
     const result = validateItemImportBody({ items: [row({ barcode: '04694@43983' })] });
     expect(result.items[0].barcode).toBe('04694@43983');

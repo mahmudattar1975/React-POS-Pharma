@@ -19,6 +19,7 @@ import type { PurchaseInvoice, PurchaseLine, Vendor } from '../types/purchasing'
 import { PARTY_TYPE_FLAG, type PartyTypeFlag } from '../types/party';
 import { computeCostPrice } from './pricing';
 import { PACK_LEVEL_LABEL, tabletsPerUnit } from './packUnits';
+import { formatUnitPrice } from './format';
 import { groupVatByRate, round2, round3, type VatBucket } from './vat';
 
 // Up to three cascading discount tiers, as fractions (0.2 = 20%). The SCR entry screen exposes
@@ -416,4 +417,36 @@ export function discountInputToFraction(value: string): number {
 
 export function formatDiscountPercent(percent: number): string {
   return `${(percent * 100).toFixed(2)}%`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Discount 1 amount <-> percent, both directions (the vendor sometimes quotes the value off
+// in SAR instead of a percentage). The tier-1 fraction is the storage truth - it keeps full
+// precision (4+ decimals) so the posted amount is the typed amount to the halala, while the
+// percent FIELD shows it through the ##.## mask (0.13636 -> "13.64"). Both conversions are
+// pure functions of the line gross (qty x unit price) and are pinned by unit tests:
+// owner example qty 5 @ 10 (gross 50), amount 6.818 -> 0.13636; percent 16.67 of 50 -> 8.335.
+// ---------------------------------------------------------------------------------------------
+export function tier1AmountToFraction(amount: number, gross: number): number {
+  if (!Number.isFinite(amount) || !Number.isFinite(gross) || gross <= 0 || amount <= 0) return 0;
+  return Math.min(amount / gross, 1);
+}
+
+// Masked percent text for a stored fraction: 0 -> "" (blank tier), 0.1667 -> "16.67".
+export function maskPercentText(fraction: number): string {
+  if (!Number.isFinite(fraction) || fraction <= 0) return '';
+  return (fraction * 100).toFixed(2);
+}
+
+export function tier1FractionToAmount(fraction: number, gross: number): number {
+  if (!Number.isFinite(fraction) || !Number.isFinite(gross) || gross <= 0 || fraction <= 0) return 0;
+  return round3(gross * fraction);
+}
+
+// Amount field text at the app's 3-decimal money precision (the cascading tiers round each
+// step at 3 decimals - see runTierCascade), formatted through the ONE display standard so
+// 6.818 reads "6.818" and 8.335 reads "8.335"; 0 -> "" (blank tier).
+export function formatTierAmountInput(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '';
+  return formatUnitPrice(round3(amount));
 }

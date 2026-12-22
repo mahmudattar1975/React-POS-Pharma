@@ -24,6 +24,8 @@ import { zatcaStatusLabel } from '../../utils/zatcaInvoice';
 import { formatMoney, formatQty } from '../../utils/format';
 
 import CompanyLogo, { BRAND_BLUE, BRAND_GREEN } from '../common/CompanyLogo';
+import ExportDocumentMenu from '../common/ExportDocumentMenu';
+import { saleDocumentExport } from '../../utils/documentExport';
 import { T, useT } from '../../i18n';
 interface Props {
   open: boolean;
@@ -321,6 +323,17 @@ export default function TaxInvoiceDocument({ open, invoice, onPrintReceipt, onCl
       </DialogContent>
 
       <DialogActions sx={{ px: 3, pb: 2 }}>
+        {invoice && (
+          <ExportDocumentMenu
+            exportDoc={saleDocumentExport(invoice)}
+            onPdf={() => window.print()}
+            renderButton={(open) => (
+              <Button variant="outlined" color="success" onClick={(e) => open(e.currentTarget)}>
+                <T>Save / export</T>
+              </Button>
+            )}
+          />
+        )}
         <Button variant="outlined" startIcon={<PrintIcon />} onClick={() => window.print()}>
           <T>Print A4</T>
         </Button>

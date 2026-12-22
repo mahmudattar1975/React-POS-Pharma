@@ -4,6 +4,47 @@ import { test, expect } from './fixtures';
 // business customer account (type_flag 2). POS retail patients (Ahmed Al-Otaibi, Walk-in Customer)
 // live in a different master and must never be offered as a purchase party.
 test.describe('purchase invoices', () => {
+  // Barcode labels + save/export from a posted invoice: the row carries both new icon
+  // buttons beside print, and the labels dialog defaults to one label per received unit
+  // (paid + bonus) with a template picker and an editable count.
+  test('barcode labels dialog and save/export menu are reachable from a posted invoice', async ({ page }) => {
+    await page.goto('/purchases');
+
+    await page.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: /Al-Hayat Drug Distribution/ }).click();
+    await page.getByLabel("Vendor's invoice no").fill('LBL-2026-001');
+
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').fill('Paracetamol');
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').press('Enter');
+    await page.getByLabel('Qty (paid)').fill('3');
+    await page.getByLabel('Batch / Lot No.').fill('PC26L01');
+    await page.getByLabel('Expiry Date').fill('2028-05-31');
+    await page.getByLabel('Unit purchase price (excl. VAT)').fill('3.5');
+    await page.getByRole('button', { name: 'Add line to invoice' }).click();
+    await page.getByRole('button', { name: /Receive into stock/ }).click();
+    await expect(page.getByText(/received from Al-Hayat/)).toBeVisible();
+
+    const row = page.getByRole('row', { name: /LBL-2026-001/ });
+    await expect(row.getByLabel('Print barcode labels')).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Save / export invoice' })).toBeVisible();
+
+    // Save menu offers the three formats.
+    await row.getByRole('button', { name: 'Save / export invoice' }).click();
+    await expect(page.getByRole('menuitem', { name: /Excel/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /CSV/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /PDF/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Labels dialog defaults: 3 paid + 0 bonus = 3 labels, template picker present, and the
+    // scannable bars themselves visible in the preview as Code128 carrying the full stored
+    // value 6281007320014 (owner option C - never a recomputed-check EAN-13).
+    await row.getByLabel('Print barcode labels').click();
+    await expect(page.getByLabel('Labels for Paracetamol 500mg')).toHaveValue('3');
+    await expect(page.getByLabel('Label size')).toBeVisible();
+    await expect(page.getByRole('dialog').locator('[data-barcode-format="code128"] svg rect').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+  });
+
   test('books a customer purchase from the party table and prints it as a customer document', async ({ page }) => {
     await page.goto('/purchases');
 
@@ -62,6 +103,63 @@ test.describe('purchase invoices', () => {
     await row.getByLabel('Print purchase invoice').click();
     await expect(page.getByText('Customer / العميل')).toBeVisible();
     await expect(page.getByRole('dialog').getByText(/customer document CUS-2026-001/)).toBeVisible();
+  });
+
+  // The VAT popover beside Sale Price: Vitamin D3 is taxed at 15%, so typing the price AFTER
+  // VAT (11.73) must derive VAT (1.53) and the ex-VAT price (10.2) - and Apply writes the
+  // ex-VAT value back into the Sale Price field, since the app stores prices before VAT.
+  test('sale-price VAT calculator derives both directions and applies the ex-VAT price', async ({ page }) => {
+    await page.goto('/purchases');
+
+    await page.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: /Al-Hayat Drug Distribution/ }).click();
+    await page.getByLabel("Vendor's invoice no").fill('VAT-2026-001');
+
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').fill('Vitamin D3');
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').press('Enter');
+    await expect(page.getByLabel('Qty (paid)')).toBeFocused();
+
+    await page.getByLabel('VAT price calculator').click();
+    await expect(page.getByLabel('Sale price (incl. VAT)')).toBeVisible();
+
+    // Type the AFTER-VAT price first: VAT and the before-VAT price follow.
+    await page.getByLabel('Sale price (incl. VAT)').fill('11.73');
+    await expect(page.getByLabel('VAT amount')).toHaveValue('1.53');
+    await expect(page.getByLabel('Sale price (excl. VAT)')).toHaveValue('10.2');
+
+    // And the other way round: typing before VAT re-derives the after-VAT price.
+    await page.getByLabel('Sale price (excl. VAT)').fill('20');
+    await expect(page.getByLabel('VAT amount')).toHaveValue('3.00');
+    await expect(page.getByLabel('Sale price (incl. VAT)')).toHaveValue('23');
+
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByRole('spinbutton', { name: 'Sale Price', exact: true })).toHaveValue('20');
+  });
+
+  // Discount 1 both ways (owner example): qty 5 @ 10 SAR is a 50.00 gross; typing the value
+  // off 6.818 SAR must derive 13.64%, and typing the percent must derive the amount back.
+  test('discount 1 amount and percent derive each other in both directions', async ({ page }) => {
+    await page.goto('/purchases');
+
+    await page.getByRole('combobox').first().click();
+    await page.getByRole('option', { name: /Al-Hayat Drug Distribution/ }).click();
+    await page.getByLabel("Vendor's invoice no").fill('DISC1-2026-001');
+
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').fill('Paracetamol');
+    await page.getByLabel('Scan barcode or type item name / SKU, then Enter').press('Enter');
+    await page.getByLabel('Qty (paid)').fill('5');
+    await page.getByLabel('Batch / Lot No.').fill('PC26B01');
+    await page.getByLabel('Expiry Date').fill('2028-05-31');
+    await page.getByLabel('Unit purchase price (excl. VAT)').fill('10');
+
+    // Amount first: 6.818 off a 50.00 gross is 13.636% -> the percent field shows 13.64.
+    await page.getByLabel('Value off #1 (SAR)').fill('6.818');
+    await expect(page.getByLabel('Discount 1')).toHaveValue('13.64');
+
+    // Percent first: clear the derived mask value, then type 16.67% of 50.00 -> amount 8.335.
+    await page.getByLabel('Discount 1').fill('');
+    await page.getByLabel('Discount 1').pressSequentially('1667');
+    await expect(page.getByLabel('Value off #1 (SAR)')).toHaveValue('8.335');
   });
 
   test('shows each line\'s three discount tiers and lets the line be modified or removed', async ({ page }) => {
@@ -217,12 +315,12 @@ test.describe('purchase invoices', () => {
     await expect(page.getByLabel('Line net (excl. VAT)')).toHaveValue('25.00');
     await expect(page.getByLabel('Input VAT (15%)')).toHaveValue('3.75');
     await expect(page.getByLabel('Line total (incl. VAT)')).toHaveValue('28.75');
-    await expect(page.getByLabel('Value off #1 (SAR)')).toHaveValue('0.00');
+    await expect(page.getByLabel('Value off #1 (SAR)')).toHaveValue('');
     await expect(page.getByLabel('Invoice total (incl. VAT, SAR)')).toHaveValue('0.00');
 
     // Each discount field carries its own money value: 10% of 25.00 = 2.50 off, then VAT on 22.50.
     await page.getByLabel('Discount 1').fill('10');
-    await expect(page.getByLabel('Value off #1 (SAR)')).toHaveValue('2.50');
+    await expect(page.getByLabel('Value off #1 (SAR)')).toHaveValue('2.500');
     await expect(page.getByLabel('Line net (excl. VAT)')).toHaveValue('22.50');
     await expect(page.getByLabel('Input VAT (15%)')).toHaveValue('3.38');
     await expect(page.getByLabel('Line total (incl. VAT)')).toHaveValue('25.88');

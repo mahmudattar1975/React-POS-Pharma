@@ -1,4 +1,22 @@
 import { test, expect } from './fixtures';
+
+// Item-card shelf labels: same dialog as purchase invoices, but the default count is the
+// item's TOTAL on-hand in this branch (Paracetamol seeds: 120 + 18 = 138), editable before
+// printing. The barcode button sits beside edit/delete in the row actions.
+test('item card barcode labels default to the total on-hand quantity', async ({ page }) => {
+  await page.goto('/items');
+  await expect(page.getByLabel('Print barcode labels').first()).toBeVisible();
+
+  const row = page.getByRole('row', { name: /Paracetamol 500mg/ });
+  await row.getByLabel('Print barcode labels').click();
+
+  await expect(page.getByLabel('Labels for Paracetamol 500mg')).toHaveValue('138');
+  await expect(page.getByLabel('Label size')).toBeVisible();
+  // The print portal also contains the same SVG (hidden until @media print) - assert on the
+  // VISIBLE preview instance inside the dialog, not the portal's hidden copy.
+  await expect(page.getByRole('dialog').locator('[data-barcode-format] svg rect').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+});
 import { seedItems } from '../src/utils/seedData';
 
 // Item-code search: an item's ITM code (and Item No) must work everywhere a barcode does -

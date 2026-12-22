@@ -299,6 +299,46 @@ describe('inventory movement', () => {
     expect(purchasing.getState().nextReturnNo()).toBe('RET-000002');
   });
 
+  it('reposts stock for a posted purchase invoice when receiving movements are missing (repair)', () => {
+    purchasing.getState().receivePurchaseInvoice(invoice());
+    expect(qtyOf('bat-1a')).toBe(127);
+    expect(catalog.getState().receivingLog).toHaveLength(1);
+
+    // Simulate the reported incident: invoice record exists but its receiving/batch movement was lost.
+    catalog.setState((s) => ({
+      receivingLog: s.receivingLog.filter((e) => e.purchaseInvoiceNo !== 'PUR-000001'),
+      batches: s.batches.map((b) => (b.id === 'bat-1a' ? { ...b, qtyOnHand: 120 } : b)),
+    }));
+    expect(qtyOf('bat-1a')).toBe(120);
+    expect(catalog.getState().receivingLog).toHaveLength(0);
+    expect(purchasing.getState().invoices).toHaveLength(1);
+
+    purchasing.getState().repostPurchaseInvoiceStock('pur-test-1');
+
+    expect(qtyOf('bat-1a')).toBe(127);
+    expect(catalog.getState().receivingLog).toHaveLength(1);
+    expect(catalog.getState().receivingLog[0]).toMatchObject({
+      purchaseInvoiceNo: 'PUR-000001',
+      itemId: 'itm-1',
+      batchNo: 'PC24A17',
+      qty: 7,
+    });
+    // Document is unchanged (no duplicate invoice, no counter change).
+    expect(purchasing.getState().invoices).toHaveLength(1);
+    expect(purchasing.getState().invoices[0].id).toBe('pur-test-1');
+  });
+
+  it('refuses to repost when stock movements already exist (prevents double stock)', () => {
+    purchasing.getState().receivePurchaseInvoice(invoice());
+    expect(qtyOf('bat-1a')).toBe(127);
+
+    expect(() => purchasing.getState().repostPurchaseInvoiceStock('pur-test-1')).toThrow(/already has stock movements/i);
+
+    // Nothing changed.
+    expect(qtyOf('bat-1a')).toBe(127);
+    expect(catalog.getState().receivingLog).toHaveLength(1);
+  });
+
   it('issues purchase numbers from a server-reserved range (Phase 3)', () => {
     purchasing.getState().reservePurchaseRange('purchase', 500, 100);
     expect(purchasing.getState().nextPurchaseNo()).toBe('PUR-000500');

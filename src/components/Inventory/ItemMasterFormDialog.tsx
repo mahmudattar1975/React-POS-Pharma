@@ -22,6 +22,7 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import QrCode2RoundedIcon from '@mui/icons-material/QrCode2Rounded';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
@@ -76,6 +77,8 @@ interface Props {
   receivingLog: ReceivingEvent[];
   saleLines: { itemId: string; qty: number; returnedQty: number }[];
   onSave: (input: Omit<Item, 'id' | 'itemNo'>, stockFactor?: number) => void;
+  // Opens the shelf-label dialog for this (already saved) item; absent for new items.
+  onPrintLabels?: (item: Item) => void;
   onClose: () => void;
   error?: string | null;
   // True while the page posts the row through the import writer; disables the footer
@@ -97,7 +100,7 @@ const PAIR_GRID = {
 };
 
 export default function ItemMasterFormDialog({
-  open, item, items, itemCategories, units, locations, brands, vendors, manufacturers, batches, receivingLog, saleLines, onSave, onClose, error, saving,
+  open, item, items, itemCategories, units, locations, brands, vendors, manufacturers, batches, receivingLog, saleLines, onSave, onPrintLabels, onClose, error, saving,
 }: Props) {
   const tr = useT();
   const [values, setValues] = useState<ItemMasterFormValues>(() =>
@@ -1316,6 +1319,18 @@ export default function ItemMasterFormDialog({
             </Typography>
           )}
         </Box>
+        {item && onPrintLabels && (
+          <Button
+            variant="outlined"
+            color="secondary"
+            startIcon={<QrCode2OutlinedIcon />}
+            disabled={saving}
+            onClick={() => onPrintLabels(item)}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+          >
+            <T>Barcode labels</T>
+          </Button>
+        )}
         <Button onClick={onClose} color="inherit" disabled={saving} sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           <T>Cancel</T>
         </Button>

@@ -404,6 +404,13 @@ model Item {
   unitId   Int?
   unit     String @db.NVarChar(100)
   packSize Int?
+  // Multi-level pack ladder (Item Master "Pack ladder"): boxes per carton, strips per box and
+  // tablets per strip. All NULL = plain single-unit item; the POS counts stock in tablets when
+  // boxSize/stripSize are set. Additive columns (migration 20261221140000) - packSize above is
+  // the separate replenishment order-pack factor and stays untouched.
+  packCartonSize Int?
+  packBoxSize    Int?
+  packStripSize  Int?
 
   // Regulatory / pharmaceutical metadata. controlledStatus remains the single detailed source
   // (prescription / schedule_a..e); the booleans below are convenience filters for the same facts.

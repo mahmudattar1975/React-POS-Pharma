@@ -49,6 +49,28 @@ export function lineTotalInclVat(netExclVat: number, vatRate: number): number {
   return round2(netExclVat + lineVat(netExclVat, vatRate));
 }
 
+// Bidirectional price/VAT split for the purchase-invoice sale-price popover, where the
+// operator may type the price either before VAT (10.20) or after it (11.73) and the other
+// two figures must follow. Precision is round3 like every other purchase/unit price in the
+// app (the Sale Price field takes 0.001 steps), and excl + vat always re-adds to incl.
+export interface VatPriceBreakdown {
+  exclVat: number;
+  vatAmount: number;
+  inclVat: number;
+}
+
+export function vatBreakdownFromExcl(exclVat: number, vatRate: number): VatPriceBreakdown {
+  const excl = round3(exclVat);
+  const vatAmount = round3(excl * vatRate);
+  return { exclVat: excl, vatAmount, inclVat: round3(excl + vatAmount) };
+}
+
+export function vatBreakdownFromIncl(inclVat: number, vatRate: number): VatPriceBreakdown {
+  const incl = round3(inclVat);
+  const excl = round3(incl / (1 + vatRate));
+  return { exclVat: excl, vatAmount: round3(incl - excl), inclVat: incl };
+}
+
 export interface VatBucket {
   rate: number;
   taxableAmount: number;

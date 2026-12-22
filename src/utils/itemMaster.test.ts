@@ -3,7 +3,7 @@ import type { Batch, Item } from '../types/catalog';
 import {
   EMPTY_ITEM_FORM, codeConflictMessage, duplicateCodeOwner, duplicateIdentityErrors, formToItemInput,
   isValidBarcode, itemCodes, itemMovementTotals, itemNumberOf, itemToForm, itemTracksExpiry, nextItemNumber,
-  validateItemForm,
+  onHandQtyByItem, validateItemForm,
 } from './itemMaster';
 
 function item(overrides: Partial<Item> = {}): Item {
@@ -50,6 +50,21 @@ describe('item numbering', () => {
   it('numbers local items above existing local numbers but ignores ERP numbers', () => {
     const items = [item({ id: 'itm-1' }), item({ id: 'itm-2', barcode: '2' }), item({ id: 'erp-101682', barcode: '3' })];
     expect(nextItemNumber(items)).toBe(1003);
+  });
+});
+
+describe('on-hand totals by item (POS search quantity)', () => {
+  it('sums batch quantities per item in one pass and omits items without batches', () => {
+    const totals = onHandQtyByItem([
+      { itemId: 'itm-1', qtyOnHand: 7 },
+      { itemId: 'itm-1', qtyOnHand: 3 },
+      { itemId: 'itm-2', qtyOnHand: 40 },
+      { itemId: 'itm-2', qtyOnHand: 0 },
+    ]);
+    expect(totals.get('itm-1')).toBe(10);
+    expect(totals.get('itm-2')).toBe(40);
+    expect(totals.get('itm-999')).toBeUndefined();
+    expect(onHandQtyByItem([]).size).toBe(0);
   });
 });
 
@@ -471,6 +486,16 @@ describe('pack ladder on the item form', () => {
     expect(formToItemInput(values).pack).toEqual({ cartonSize: 1, boxSize: 2, stripSize: 10 });
     // A stored no-carton ladder reloads with the carton row blank, not as "1 box per carton".
     expect(itemToForm(item({ pack: { cartonSize: 1, boxSize: 2, stripSize: 10 } })).packCarton).toBe('');
+  });
+
+  // Regression (DICLON 05413868100693): the legacy gtin column holds the literal "None"
+  // placeholder, which itemToForm folded into the code list as GTIN 2 - deleting it in
+  // the form never stuck because the column was never cleared and re-folded on reopen.
+  it('does not resurrect the "None" gtin placeholder as a second code row', () => {
+    expect(itemToForm(item({ gtin: 'None' })).barcodes).toEqual([]);
+    expect(itemToForm(item({ gtin: ' none ' })).barcodes).toEqual([]);
+    // A real legacy GTIN still joins the list as before.
+    expect(itemToForm(item({ gtin: '0628OTHER1' })).barcodes).toEqual(['0628OTHER1']);
   });
 
   it('suggests the old unit as the conversion source when an unpacked item gets a ladder', () => {

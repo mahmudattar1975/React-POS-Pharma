@@ -35,6 +35,8 @@ import { useCostCenterStore } from '../../store/costCenterStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { allocateDocumentRange } from '../../api/documentApi';
 import PurchaseInvoiceDocument from './PurchaseInvoiceDocument';
+import ExportDocumentMenu from '../common/ExportDocumentMenu';
+import { purchaseReturnDocumentExport } from '../../utils/documentExport';
 
 import { T, useT } from '../../i18n';
 export default function ReturnPurchaseInvoicePage() {
@@ -660,6 +662,7 @@ export default function ReturnPurchaseInvoicePage() {
                         <IconButton size="small" color="primary" onClick={() => setPrinting(r)} aria-label={tr('Print return')}>
                           <PrintIcon fontSize="small" />
                         </IconButton>
+                        <ExportDocumentMenu exportDoc={purchaseReturnDocumentExport(r)} onPdf={() => setPrinting(r)} />
                         <IconButton size="small" color="warning" onClick={() => beginEdit(r)} aria-label={tr('Modify return')}>
                           <EditOutlinedIcon fontSize="small" />
                         </IconButton>
@@ -755,6 +758,17 @@ export default function ReturnPurchaseInvoicePage() {
           )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
+          {viewing && (
+            <ExportDocumentMenu
+              exportDoc={purchaseReturnDocumentExport(viewing)}
+              onPdf={() => { setPrinting(viewing); setViewing(null); }}
+              renderButton={(open) => (
+                <Button variant="outlined" color="success" onClick={(e) => open(e.currentTarget)}>
+                  <T>Save / export</T>
+                </Button>
+              )}
+            />
+          )}
           <Button
             variant="outlined"
             color="primary"

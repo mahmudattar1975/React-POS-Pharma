@@ -21,6 +21,9 @@ import {
   buildCreditNoteSubmitRequest, classifyZatcaCheckoutFailure, needsResubmission,
   zatcaPatchFromSubmission, zatcaStatusLabel,
 } from '../../utils/zatcaInvoice';
+import ExportDocumentMenu from '../common/ExportDocumentMenu';
+import { salesReturnDocumentExport } from '../../utils/documentExport';
+import SalesReturnPrintView from './SalesReturnPrintView';
 
 import { T, useT } from '../../i18n';
 // Loyalty points earned/redeemed on a sale are proportional to money, so a return claws back /
@@ -73,6 +76,8 @@ export default function ReturnsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [messageSeverity, setMessageSeverity] = useState<'success' | 'error'>('success');
   const [busyReturnId, setBusyReturnId] = useState<string | null>(null);
+  // Credit-note print surface for the PDF export of a posted sales return.
+  const [printingReturn, setPrintingReturn] = useState<ReturnHeader | null>(null);
 
   const invoice = invoiceByNo(invoiceNo);
   const returnRows = invoice ? returns.filter((ret) => ret.originalInvoiceId === invoice.id) : [];
@@ -493,6 +498,10 @@ export default function ReturnsPage() {
                           )}
                         </TableCell>
                         <TableCell align="right">
+                          <ExportDocumentMenu
+                            exportDoc={salesReturnDocumentExport(ret, invoice.invoiceNo)}
+                            onPdf={() => setPrintingReturn(ret)}
+                          />
                           <Button
                             size="small"
                             disabled={busyReturnId !== null || !needsResubmission(ret)}
@@ -510,6 +519,8 @@ export default function ReturnsPage() {
           )}
         </Paper>
       )}
+
+      <SalesReturnPrintView open={printingReturn !== null} ret={printingReturn} onClose={() => setPrintingReturn(null)} />
     </Box>
   );
 }

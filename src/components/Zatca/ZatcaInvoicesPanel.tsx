@@ -46,6 +46,8 @@ import { formatMoney } from '../../utils/format';
 import TaxInvoiceDocument from './TaxInvoiceDocument';
 import DosagePrintView from '../POS/DosagePrintView';
 import ReceiptView from '../POS/ReceiptView';
+import ExportDocumentMenu from '../common/ExportDocumentMenu';
+import { saleDocumentExport } from '../../utils/documentExport';
 
 import { T, useT } from '../../i18n';
 type Filter = 'all' | 'needs' | 'failed' | 'accepted';
@@ -328,6 +330,7 @@ export default function ZatcaInvoicesPanel() {
                       </Typography>
                     </TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      <ExportDocumentMenu exportDoc={saleDocumentExport(inv)} onPdf={() => setPrintInvoice(inv)} />
                       <Button size="small" startIcon={<ReceiptLongIcon />} onClick={() => setPrintInvoice(inv)}>
                         <T>Invoice</T>
                       </Button>

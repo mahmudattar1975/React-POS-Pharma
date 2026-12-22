@@ -8,14 +8,17 @@ import {
   type SharedCatalogItem,
   type SharedCatalogOptions,
 } from '../api/catalogApi';
-import { CATALOG_STORE_NAME, useCatalogStore } from '../store/catalogStore';
+import { CATALOG_STORE_NAME, useCatalogStore, type ImportedItemRow } from '../store/catalogStore';
 import { itemsPersistError } from './tenantStorage';
-import type { Item } from '../types/catalog';
 
 // The wire row carries the SQL identity plus the shared master fields; the offline store keeps
-// branch-local data (isActive, pack ladders, directions, Wasfaty mapping) from the merge in
-// upsertImportedItems, so this mapping must only supply what SQL actually owns.
-export function sharedCatalogRowsToItems(rows: SharedCatalogItem[]): Item[] {
+// branch-local data (isActive, directions, Wasfaty mapping) from the merge in
+// upsertImportedItems, so this mapping must only supply what SQL actually owns. The pack
+// ladder is SQL-owned now: object sets it, explicit null clears it, absent (older server)
+// leaves this terminal's own ladder alone.
+// Returns ImportedItemRow (not Item) because the pack ladder keeps its wire shape here:
+// object = set, explicit null = cleared on the server, absent = older payload.
+export function sharedCatalogRowsToItems(rows: SharedCatalogItem[]): ImportedItemRow[] {
   return rows.map((row) => ({
     id: row.id,
     barcode: row.barcode,
@@ -51,6 +54,9 @@ export function sharedCatalogRowsToItems(rows: SharedCatalogItem[]): Item[] {
     manufacturerNo: row.manufacturerNo ?? undefined,
     // Scientific-material links (with denormalized names) ride the catalogue for POS search.
     scientificMaterials: row.scientificMaterials ?? undefined,
+    // Preserve the set/cleared/absent distinction: undefined only when an older server
+    // sent no ladder at all, null when the shared ladder was cleared.
+    pack: row.pack === undefined ? undefined : row.pack ? { ...row.pack } : null,
     // isActive is intentionally absent: upsertImportedItems keeps this terminal's own flag and
     // only defaults genuinely new rows to active.
   }));

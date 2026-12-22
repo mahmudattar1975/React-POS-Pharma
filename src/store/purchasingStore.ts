@@ -131,6 +131,9 @@ interface PurchasingState {
   // invoiceNo and id stay fixed on modify; the PUR sequence is never reused.
   updatePurchaseInvoice: (id: string, invoice: PurchaseInvoice) => void;
   deletePurchaseInvoice: (id: string) => void;
+  // Repair: repost stock for a posted purchase invoice that has no receiving-log movements.
+  // Refuses when movements already exist (would double-post) or when invoice is a return.
+  repostPurchaseInvoiceStock: (id: string) => void;
   receiveReturnInvoice: (invoice: PurchaseInvoice) => void;
   // Modifying a return reverses its own outgoing stock, then posts the corrected lines. The RET
   // number and document id stay fixed; the return being edited does not count against its own
@@ -510,6 +513,28 @@ export const usePurchasingStore = create<PurchasingState>()(
         useCatalogStore.getState().reversePurchaseInvoice(existing.invoiceNo);
         set((s) => ({ invoices: s.invoices.filter((i) => i.id !== id) }));
         mirrorPurchaseDelete(existing.id);
+      },
+
+      repostPurchaseInvoiceStock: (id) => {
+        const branchId = currentBranchId();
+        const invoice = get().invoices.find((i) => i.id === id && belongsToBranch(i, branchId));
+        if (!invoice) throw new Error(`Purchase invoice ${id} is no longer in the history.`);
+        if (invoice.isReturn) {
+          throw new Error(`Invoice ${invoice.invoiceNo} is a purchase return. Use the return flow instead.`);
+        }
+        const alreadyPosted = useCatalogStore
+          .getState()
+          .receivingLog.some((e) => e.purchaseInvoiceNo === invoice.invoiceNo && belongsToBranch(e, branchId));
+        if (alreadyPosted) {
+          throw new Error(
+            `Invoice ${invoice.invoiceNo} already has stock movements posted. Reposting was blocked to prevent duplicate stock.`
+          );
+        }
+        // Post stock only: create missing batch/receiving movements for an existing posted document.
+        // Counters and the invoice record are not changed.
+        postInvoiceStock(invoice);
+        // Best-effort mirror, same as normal posting.
+        mirrorPurchase(invoice);
       },
       receiveReturnInvoice: (invoice) => {
         const stamped = stampBranch(invoice);

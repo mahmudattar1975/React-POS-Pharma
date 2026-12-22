@@ -46,6 +46,14 @@ export interface ItemScientificMaterialInput {
   sequence: number;
 }
 
+// Multi-level pack ladder from the Item Master form (dbo.items pack*Size columns):
+// 1 carton = cartonSize boxes, 1 box = boxSize strips, 1 strip = stripSize tablets.
+export interface ItemPackInput {
+  cartonSize: number;
+  boxSize: number;
+  stripSize: number;
+}
+
 export interface ItemImportInput {
   preferredId?: string;
   barcode: string;
@@ -53,7 +61,9 @@ export interface ItemImportInput {
   // from SQL so every terminal sees the same cosmetic identity.
   autoBarcode?: boolean;
   itemNo?: number;
-  gtin?: string;
+  // GTIN column: a real code sets it, explicit null clears it (Item Master deletions),
+  // absent (Excel rows without the column) leaves the stored value untouched.
+  gtin?: string | null;
   // Other printed codes for the same item, stored in the app's ItemBarcodes child table.
   barcodes?: string[];
   nameEn: string;
@@ -90,6 +100,9 @@ export interface ItemImportInput {
   vendorNo?: string;
   manufacturerNo?: string;
   scientificMaterials?: ItemScientificMaterialInput[];
+  // Pack ladder: present object sets it, explicit null clears it, absent (Excel rows)
+  // leaves the SQL value untouched - same contract as barcodes/scientificMaterials.
+  pack?: ItemPackInput | null;
 }
 
 function text(value: unknown, label: string, max: number, required = false): string {
@@ -187,6 +200,33 @@ function scientificMaterials(value: unknown, at: (label: string) => string): Ite
   return links;
 }
 
+function packLadder(value: unknown, at: (label: string) => string): ItemPackInput | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${at('pack ladder')} must be an object with cartonSize, boxSize and stripSize, or null to clear it.`);
+  }
+  const pack = value as Record<string, unknown>;
+  const whole = (raw: unknown, label: string): number => {
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > 2_147_483_647) {
+      throw new Error(`${at(label)} must be a whole number of 1 or more.`);
+    }
+    return raw;
+  };
+  if (pack.boxSize === undefined) {
+    throw new Error(`${at('pack ladder')} must include strips per box (boxSize).`);
+  }
+  if (pack.stripSize === undefined) {
+    throw new Error(`${at('pack ladder')} must include tablets per strip (stripSize).`);
+  }
+  return {
+    // A blank carton row on the form arrives as cartonSize 1 (ladder stops at the box).
+    cartonSize: pack.cartonSize === undefined ? 1 : whole(pack.cartonSize, 'boxes per carton'),
+    boxSize: whole(pack.boxSize, 'strips per box'),
+    stripSize: whole(pack.stripSize, 'tablets per strip'),
+  };
+}
+
 function validateRow(raw: unknown, index: number): ItemImportInput {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error(`Row ${index + 2} is not an object.`);
@@ -208,7 +248,14 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     }
     itemNo = rawItemNo;
   }
-  const gtin = text(row.gtin, at('gtin'), 32) || undefined;
+  // The literal "None" is the blank-cell placeholder the Excel planner migrates (see
+  // ITEM_IMPORT_NONE): it means "no GTIN", never a scannable code. Normalize it - and an
+  // explicit null from the Item Master - to a clear so the placeholder cannot be stored
+  // and resurface as a phantom second code. Absent stays undefined (leave untouched).
+  const gtinText = row.gtin === null ? null : text(row.gtin, at('gtin'), 32);
+  const gtin = gtinText === null || gtinText.toLowerCase() === ITEM_IMPORT_NONE.toLowerCase()
+    ? null
+    : gtinText || undefined;
   const barcodes = extraBarcodes(row.barcodes, barcode, at);
   const nameEn = text(row.nameEn, at('English name'), 150, true);
   const nameAr = text(row.nameAr, at('Arabic name'), 150);
@@ -269,6 +316,7 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
   const vendorNo = text(row.vendorNo, at('vendor'), 50) || undefined;
   const manufacturerNo = text(row.manufacturerNo, at('manufactured'), 50) || undefined;
   const scientificMaterialsInput = scientificMaterials(row.scientificMaterials, at);
+  const packInput = packLadder(row.pack, at);
 
   return {
     preferredId,
@@ -302,6 +350,7 @@ function validateRow(raw: unknown, index: number): ItemImportInput {
     vendorNo,
     manufacturerNo,
     scientificMaterials: scientificMaterialsInput,
+    pack: packInput,
   };
 }
 

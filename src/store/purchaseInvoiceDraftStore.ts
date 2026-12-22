@@ -36,6 +36,9 @@ export interface PurchaseInvoiceDraft {
   salePriceAuto: boolean;
   receiveUnit: PackLevel;
   discountPercent1: string;
+  // Tier-1 value off (SAR) as typed; kept beside the percent so an amount-entered discount
+  // survives navigation at its full precision. Absent on pre-existing drafts (= derived).
+  discountAmount1?: string;
   discountPercent2: string;
   discountPercent3: string;
   editingLineId: string | null;

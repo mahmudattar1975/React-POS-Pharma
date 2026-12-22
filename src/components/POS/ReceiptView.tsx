@@ -15,6 +15,8 @@ import { hasDosages } from '../../utils/dosages';
 import { openExternalShareUrl, receiptMailtoUrl, receiptWhatsAppUrl } from '../../utils/receiptShare';
 
 import CompanyLogo from '../common/CompanyLogo';
+import ExportDocumentMenu from '../common/ExportDocumentMenu';
+import { saleDocumentExport } from '../../utils/documentExport';
 import { T, useT } from '../../i18n';
 interface Props {
   open: boolean;
@@ -397,6 +399,17 @@ export default function ReceiptView({
         </Box>
       )}
       <DialogActions sx={{ px: 3, pb: 2.5, gap: 1, flexWrap: 'wrap' }}>
+        {invoice && (
+          <ExportDocumentMenu
+            exportDoc={saleDocumentExport(invoice)}
+            onPdf={handlePrint}
+            renderButton={(open) => (
+              <Button variant="outlined" color="success" onClick={(e) => open(e.currentTarget)}>
+                <T>Save / export</T>
+              </Button>
+            )}
+          />
+        )}
         <Button variant="outlined" startIcon={<PrintIcon />} onClick={handlePrint}>
           <T>Print receipt</T>
         </Button>

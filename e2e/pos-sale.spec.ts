@@ -33,6 +33,25 @@ test.describe('core POS sale flow', () => {
     await expect(page.getByText('Cart is empty')).toBeVisible();
   });
 
+  // The cashier sees the shelf quantity right in the search suggestions, before picking:
+  // Amoxicillin's single seeded batch holds 40 bottles (seedData bat-2a).
+  test('search suggestions show the on-hand quantity after the item data', async ({ page }) => {
+    await page.goto('/');
+    const scan = page.getByLabel(/Scan barcode/);
+    await scan.fill('Amoxicillin');
+    await expect(page.getByText('(40)')).toBeVisible();
+  });
+
+  // Shelf-label round trip: the value printed on a label (exact stored code) must scan at
+  // the till and add the item - no GS1 reinterpretation, no check-digit surprises.
+  test('a shelf-label code scans straight to its item at the till', async ({ page }) => {
+    await page.goto('/');
+    const scan = page.getByLabel(/Scan barcode/);
+    await scan.fill('6281007320021');
+    await scan.press('Enter');
+    await expect(page.getByText('Amoxicillin Syrup')).toBeVisible();
+  });
+
   test('scanning an unknown barcode shows a warning, not a crash', async ({ page }) => {
     await page.goto('/');
     const scan = page.getByLabel(/Scan barcode/);

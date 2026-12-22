@@ -4,7 +4,7 @@
 // same catalogue with slightly different names. The dialog lets the owner override every detected
 // column, but these aliases cover the common cases so most files need no adjustment. Nothing here
 // writes anything: every row becomes a reviewable `create`, `update` or `error` before Apply.
-import type { ControlledStatus, Item, ItemCategory } from '../types/catalog';
+import type { ControlledStatus, Item, ItemCategory, PackConfig } from '../types/catalog';
 import { isValidBarcode, itemCodes } from './itemMaster';
 import { isCosmeticItem, isIgnoredItemCategoryValue, itemCategoryLabel, resolveItemCategory } from './itemCategories';
 import { seedItemCategories } from './seedData';
@@ -211,7 +211,10 @@ export interface ItemImportPayloadRow {
   // Generated itm-N code from the shared master. Sent back by the server on boot sync; never
   // supplied by the Excel sheet.
   itemCode?: string;
-  gtin?: string;
+  // Legacy pack GTIN column: a real code preserves it, explicit null clears it in SQL
+  // (Item Master sync-out always sends one or the other - absent would leave a deleted
+  // GTIN 2 in the column to resurrect on reopen).
+  gtin?: string | null;
   // Other codes printed on the same pack: either from the Extra Barcodes column or from later rows
   // with the same English name. The server mirrors them into ItemBarcodes for every branch.
   barcodes?: string[];
@@ -251,6 +254,11 @@ export interface ItemImportPayloadRow {
   // Scientific-material links: present (possibly empty) replaces the item's links in SQL;
   // absent leaves them untouched (Excel imports never send this field).
   scientificMaterials?: ItemScientificMaterialPayloadRow[];
+  // Multi-level pack ladder (1 box = boxSize strips, 1 strip = stripSize tablets): present
+  // replaces the SQL ladder and explicit null clears it; absent (Excel rows) leaves it
+  // untouched. The Item Master form always sends it - collapsing it here is what made the
+  // ladder vanish on save.
+  pack?: PackConfig | null;
 }
 
 export interface ItemImportRow extends ItemImportPayloadRow {
@@ -874,7 +882,9 @@ export function itemToImportPayload(item: Item, preferredId?: string): ItemImpor
     barcode,
     autoBarcode: barcode === '' || undefined,
     itemNo: item.itemNo !== undefined && item.itemNo > 0 ? Math.trunc(item.itemNo) : undefined,
-    gtin: item.gtin?.trim() || undefined,
+    // Explicit clear when there is no usable GTIN (including the literal "None"
+    // placeholder): absent would keep the stale SQL value on update.
+    gtin: item.gtin?.trim() && item.gtin.trim().toLowerCase() !== 'none' ? item.gtin.trim() : null,
     // Present (possibly empty) whenever the local item carries an alias list, so removing
     // every extra barcode in the form clears the SQL aliases instead of leaving them stale.
     // Items predating alias support have no list and keep their server aliases untouched.
@@ -902,6 +912,9 @@ export function itemToImportPayload(item: Item, preferredId?: string): ItemImpor
     registrationNo: item.registrationNo || undefined,
     vendorNo: item.vendorNo || undefined,
     manufacturerNo: item.manufacturerNo || undefined,
+    // Always sent (null = no ladder) so a ladder removed on the form clears SQL instead of
+    // surviving as the previous value on every terminal.
+    pack: item.pack ? { ...item.pack } : null,
     // Present whenever the local item carries a link list (possibly empty = clear all links),
     // mirroring the alias-list contract above.
     scientificMaterials: item.scientificMaterials
@@ -922,7 +935,7 @@ export function importedRecordToItem(record: ItemImportPayloadRow & { id: string
     id: record.id,
     barcode: record.barcode,
     itemNo: record.itemNo,
-    gtin: record.gtin,
+    gtin: record.gtin ?? undefined,
     barcodes: record.barcodes ?? [],
     nameAr: record.nameAr,
     nameEn: record.nameEn,
@@ -948,6 +961,8 @@ export function importedRecordToItem(record: ItemImportPayloadRow & { id: string
     registrationNo: record.registrationNo ?? undefined,
     vendorNo: record.vendorNo ?? undefined,
     manufacturerNo: record.manufacturerNo ?? undefined,
+    // Server ladder (or null/undefined when cleared/absent) becomes the local ladder.
+    pack: record.pack ? { ...record.pack } : undefined,
     scientificMaterials: record.scientificMaterials ?? undefined,
   };
 }

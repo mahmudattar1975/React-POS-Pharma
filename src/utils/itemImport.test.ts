@@ -706,6 +706,51 @@ describe('item sync-out payload', () => {
     expect(itemToImportPayload(base).barcodes).toBeUndefined();
   });
 
+  // Regression: the multi-level pack ladder typed on the item card (box = 2 strips,
+  // strip = 16 tablets) was silently dropped on save because the sync-out payload
+  // never carried it - reopening item 05413868100693 showed a blank ladder again.
+  it('carries the multi-level pack ladder to the server and clears it explicitly when blank', () => {
+    const packed = {
+      ...item('05413868100693', 'Packed Item'),
+      pack: { cartonSize: 1, boxSize: 2, stripSize: 16 },
+    };
+    expect(itemToImportPayload(packed).pack).toEqual({ cartonSize: 1, boxSize: 2, stripSize: 16 });
+
+    // No ladder on the form must reach the server as an explicit clear (null), never
+    // as an absent field - absent means "leave the SQL value untouched" for imports.
+    expect(itemToImportPayload(item('05413868100693', 'Packed Item')).pack).toBeNull();
+  });
+
+  it('restores the pack ladder from a server record and maps a cleared ladder to undefined', () => {
+    const serverRow = {
+      id: 'imp-1',
+      barcode: '05413868100693',
+      nameEn: 'Packed Item',
+      nameAr: '',
+      unit: 'Box',
+      category: 'Drug',
+      basePrice: 10,
+      vatRate: 0,
+      requiresBatchTracking: true,
+      reorderLevel: 0,
+      isTaxable: false,
+      isActive: true,
+    };
+    expect(importedRecordToItem({ ...serverRow, pack: { cartonSize: 1, boxSize: 2, stripSize: 16 } }).pack)
+      .toEqual({ cartonSize: 1, boxSize: 2, stripSize: 16 });
+    expect(importedRecordToItem({ ...serverRow, pack: null }).pack).toBeUndefined();
+    expect(importedRecordToItem(serverRow).pack).toBeUndefined();
+  });
+
+  // Regression: deleting GTIN 2 on the item card must clear the legacy dbo.items.gtin
+  // column - sending gtin as absent left the old value in SQL and it came back on reopen.
+  it('sends an explicit gtin clear when the item has no (or placeholder) gtin, and preserves a real one', () => {
+    expect(itemToImportPayload(item('05413868100693', 'DICLON EMULGEL 45GM')).gtin).toBeNull();
+    expect(itemToImportPayload({ ...item('05413868100693', 'DICLON EMULGEL 45GM'), gtin: 'None' }).gtin).toBeNull();
+    expect(itemToImportPayload({ ...item('05413868100693', 'DICLON EMULGEL 45GM'), gtin: ' 0628000000001 ' }).gtin)
+      .toBe('0628000000001');
+  });
+
   it('marks a blank barcode for server assignment and derives taxability from VAT', () => {
     const payload = itemToImportPayload({ ...item('', 'Blank Code'), vatRate: 0 });
     expect(payload.autoBarcode).toBe(true);

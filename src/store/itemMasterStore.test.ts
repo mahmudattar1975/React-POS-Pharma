@@ -195,6 +195,30 @@ describe('catalogStore item master CRUD', () => {
     expect(created.isActive).toBe(true); // SQL sync omits this branch-local field
   });
 
+  // Regression: a ladder saved on the item card (05413868100693: 1 box = 2 strips,
+  // 1 strip = 16 tablets) must survive adoption and arrive on other terminals via sync.
+  it('adopts the server pack ladder, clears it on an explicit null, and keeps local on absent', () => {
+    const existing = catalog.getState().itemById('itm-1')!;
+    const ladder = { cartonSize: 1, boxSize: 2, stripSize: 16 };
+
+    catalog.getState().upsertImportedItems([{
+      ...draft, id: `sql-${existing.barcode}`, barcode: existing.barcode, pack: ladder,
+    }]);
+    expect(catalog.getState().itemById('itm-1')?.pack).toEqual(ladder);
+
+    // Older payload without the field: local ladder untouched.
+    catalog.getState().upsertImportedItems([{
+      ...draft, id: `sql-${existing.barcode}`, barcode: existing.barcode,
+    }]);
+    expect(catalog.getState().itemById('itm-1')?.pack).toEqual(ladder);
+
+    // Explicit clear from the server removes it.
+    catalog.getState().upsertImportedItems([{
+      ...draft, id: `sql-${existing.barcode}`, barcode: existing.barcode, pack: null,
+    }]);
+    expect(catalog.getState().itemById('itm-1')?.pack).toBeUndefined();
+  });
+
   it('keeps a locally discontinued item inactive when the shared catalogue syncs', () => {
     const existing = catalog.getState().itemById('itm-1')!;
     catalog.getState().setItemActive(existing.id, false);

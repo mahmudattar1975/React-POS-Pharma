@@ -167,7 +167,20 @@ function itemPayloadData(payload: Record<string, unknown>) {
     sfdaRegistrationNo: (payload.registrationNo as string | null) ?? null,
     vendorNo: (payload.vendorNo as string | null) ?? null,
     manufacturerNo: (payload.manufacturerNo as string | null) ?? null,
+    // Pack ladder rides the payload as a nested {cartonSize, boxSize, stripSize} (or null
+    // for no ladder); flatten it onto the three dbo.items columns. Older payloads without
+    // the field map to NULLs, matching their pre-ladder rows.
+    packCartonSize: packNum(payload, 'cartonSize'),
+    packBoxSize: packNum(payload, 'boxSize'),
+    packStripSize: packNum(payload, 'stripSize'),
   };
+}
+
+function packNum(payload: Record<string, unknown>, key: string): number | null {
+  const pack = payload.pack;
+  if (!pack || typeof pack !== 'object' || Array.isArray(pack)) return null;
+  const value = (pack as Record<string, unknown>)[key];
+  return value === null || value === undefined ? null : Number(value);
 }
 
 async function applyItemChange(tx: PullDb, change: PullChange): Promise<void> {

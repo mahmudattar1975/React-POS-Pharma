@@ -35,9 +35,10 @@ import {
 } from '../../utils/zatcaInvoice';
 import * as zatcaApi from '../../api/zatcaApi';
 import { isExpired, isNearExpiry } from '../../utils/fefo';
-import { itemCodes } from '../../utils/itemMaster';
+import { itemCodes, onHandQtyByItem } from '../../utils/itemMaster';
+import { useBranchBatches } from '../../store/branchSelectors';
 import { activeOfferFor } from '../../utils/pricing';
-import { formatUnitPrice, PACK_LEVEL_LABEL_PLURAL, SELLABLE_PACK_LEVELS, tabletsPerUnit } from '../../utils/packUnits';
+import { formatPackBreakdown, formatUnitPrice, PACK_LEVEL_LABEL_PLURAL, SELLABLE_PACK_LEVELS, tabletsPerUnit } from '../../utils/packUnits';
 import { pointsEarnedFor, sarToPoints } from '../../utils/loyalty';
 import { round2 } from '../../utils/vat';
 import { currentBranchId } from '../../utils/branchScope';
@@ -206,9 +207,20 @@ export default function POSPage() {
       })
       .slice(0, 8);
   }, [items, scanValue, searchHaystackById]);
+  // On-hand quantity per item for the suggestion rows, summed once per batch change over THIS
+  // branch's batches (the same boundary the till sells from) - never re-filtered per keystroke.
+  const branchBatches = useBranchBatches();
+  const onHandByItemId = useMemo(() => onHandQtyByItem(branchBatches), [branchBatches]);
+  // "(10)" after the item's data in the dropdown - number only, no "Qty" label (owner: the
+  // bracket alone reads cleaner at the till). A packed item's shelf is counted in tablets, so
+  // it reads as its pack breakdown ("1 box + 4 tablets") instead of a raw count.
+  const stockCaption = (item: Item): string => {
+    const qty = onHandByItemId.get(item.id) ?? 0;
+    return `(${item.pack ? formatPackBreakdown(item.pack, qty) : formatQty(qty)})`;
+  };
   const dropdownOpen = isSearchFocused && suggestions.length > 0;
 
-  const [picker, setPicker] = useState<{ open: boolean; item: Item | null; batches: Batch[]; expiredBatches: Batch[] }>({
+  const [picker, setPicker] = useState<{ open: boolean; item: Item | null; batches: Batch[]; expiredBatches: Batch[]; scannedBatchId?: string }>({
     open: false,
     item: null,
     batches: [],
@@ -395,6 +407,7 @@ export default function POSPage() {
       item: result.item,
       batches: result.batches,
       expiredBatches: result.expiredBatches ?? [],
+      scannedBatchId: result.scannedBatchId,
     });
     else if (result.type === 'choose-item') setItemPicker({
       open: true,
@@ -1366,7 +1379,7 @@ export default function POSPage() {
                   >
                     <ListItemText
                       primary={item.nameEn}
-                      secondary={`${item.nameAr} · ${itemCodes(item).join(' / ')}${materialCaption(item.id) ? ` · ${materialCaption(item.id)}` : ''}`}
+                      secondary={`${item.nameAr} · ${itemCodes(item).join(' / ')}${materialCaption(item.id) ? ` · ${materialCaption(item.id)}` : ''} · ${stockCaption(item)}`}
                     />
                   </ListItemButton>
                 ))}
@@ -1975,6 +1988,7 @@ export default function POSPage() {
         item={picker.item}
         batches={picker.batches}
         expiredBatches={picker.expiredBatches}
+        scannedBatchId={picker.scannedBatchId}
         onPick={pickBatch}
         onClose={() => setPicker({ open: false, item: null, batches: [], expiredBatches: [] })}
       />

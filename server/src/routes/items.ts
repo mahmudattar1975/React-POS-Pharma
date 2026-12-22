@@ -53,6 +53,9 @@ interface AppRow {
   sfdaRegistrationNo: string | null;
   vendorNo: string | null;
   manufacturerNo: string | null;
+  packCartonSize: number | null;
+  packBoxSize: number | null;
+  packStripSize: number | null;
 }
 
 type AppSnapshot =
@@ -106,6 +109,7 @@ const catalogueSelect = {
   requiresPrescription: true, isControlledDrug: true, isTaxable: true,
   isTemperatureSensitive: true, requiresSerialNumber: true, isNarcotic: true,
   sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
+  packCartonSize: true, packBoxSize: true, packStripSize: true,
 } as const;
 
 type CatalogueRow = Prisma.ItemGetPayload<{ select: typeof catalogueSelect }>;
@@ -131,7 +135,10 @@ function toSharedCatalogItem(row: CatalogueRow, aliases: string[], scientificMat
     barcode: row.barcode,
     itemNo: row.itemNo === null ? null : asNumber(row.itemNo),
     itemCode: row.itemCode,
-    gtin: row.gtin,
+    // Legacy rows can still carry the literal "None" placeholder in gtin (blank Excel cells
+    // migrated verbatim). It is not a code - report it as no GTIN so terminals never fold it
+    // into their barcode list as a phantom GTIN 2.
+    gtin: row.gtin === null || row.gtin.trim().toLowerCase() === 'none' ? null : row.gtin,
     barcodes: aliases,
     nameAr: row.nameAr,
     nameEn: row.nameEn,
@@ -158,6 +165,17 @@ function toSharedCatalogItem(row: CatalogueRow, aliases: string[], scientificMat
     registrationNo: row.sfdaRegistrationNo,
     vendorNo: row.vendorNo,
     manufacturerNo: row.manufacturerNo,
+    // Multi-level pack ladder (1 box = packBoxSize strips, 1 strip = packStripSize tablets).
+    // Always present (null = no ladder) so terminals can tell "cleared on the server" apart
+    // from an older payload that predates the ladder and must keep its local value.
+    pack: row.packBoxSize !== null && row.packBoxSize !== undefined &&
+      row.packStripSize !== null && row.packStripSize !== undefined
+      ? {
+          cartonSize: row.packCartonSize ?? 1,
+          boxSize: row.packBoxSize,
+          stripSize: row.packStripSize,
+        }
+      : null,
     // Scientific-material links ride the catalogue so POS search can match by material
     // name/code offline. Omitted (not empty) for items without links to keep the payload lean.
     ...(scientificMaterials && scientificMaterials.length > 0 ? { scientificMaterials } : {}),
@@ -422,7 +440,7 @@ itemsRouter.get('/', async (req, res) => {
         CAST([vatRate] AS FLOAT) AS [vatRate], [controlledStatus], [requiresBatchTracking],
         [requiresExpiryDate], [reorderLevel], [requiresPrescription], [isControlledDrug], [isTaxable],
         [isTemperatureSensitive], [requiresSerialNumber], [isNarcotic], [sfdaRegistrationNo],
-        [vendorNo], [manufacturerNo]
+        [vendorNo], [manufacturerNo], [packCartonSize], [packBoxSize], [packStripSize]
       FROM [dbo].[items] ORDER BY [nameEn] ASC
     `;
     // Alternate codes are part of the shared catalogue too: a branch that never imported the file
@@ -832,6 +850,7 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
           requiresPrescription: true, isControlledDrug: true, isNarcotic: true, isTaxable: true,
           isTemperatureSensitive: true, reorderLevel: true,
           sfdaRegistrationNo: true, vendorNo: true, manufacturerNo: true,
+          packCartonSize: true, packBoxSize: true, packStripSize: true,
         },
       }),
     );
@@ -1051,6 +1070,13 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
           // been resolved to their master rows by resolveImportMasters.
           ...(row.vendorNo !== undefined ? { vendorNo: row.vendorNo } : {}),
           ...(row.manufacturerNo !== undefined ? { manufacturerNo: row.manufacturerNo } : {}),
+          // Pack ladder: present (object or explicit null) replaces the SQL ladder - the Item
+          // Master always sends it, Excel rows omit it and leave the existing ladder untouched.
+          ...(row.pack !== undefined ? {
+            packCartonSize: row.pack?.cartonSize ?? null,
+            packBoxSize: row.pack?.boxSize ?? null,
+            packStripSize: row.pack?.stripSize ?? null,
+          } : {}),
         };
         if (row.appExisting) {
           appSnapshots.push({ kind: 'update', id: row.appExisting.id, before: row.appExisting });
@@ -1155,6 +1181,7 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
                 reorderLevel: b.reorderLevel,
                 sfdaRegistrationNo: b.sfdaRegistrationNo,
                 vendorNo: b.vendorNo, manufacturerNo: b.manufacturerNo,
+                packCartonSize: b.packCartonSize, packBoxSize: b.packBoxSize, packStripSize: b.packStripSize,
               },
             });
           }
@@ -1241,6 +1268,8 @@ itemsRouter.post('/import', requirePermission('inventory.items.import'), async (
         barcodes: row.barcodes ?? [],
         // Echoed only when the caller sent links, so adoption never clears existing ones.
         ...(row.scientificMaterials !== undefined ? { scientificMaterials: row.scientificMaterials } : {}),
+        // Same contract for the pack ladder: echoed only when the caller sent one (or a clear).
+        ...(row.pack !== undefined ? { pack: row.pack } : {}),
       })),
     });
   } catch (err) {

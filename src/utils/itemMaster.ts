@@ -163,8 +163,10 @@ export function itemToForm(item: Item, categories: ItemCategory[] = seedItemCate
   return {
     barcode: item.barcode,
     // A legacy GTIN is just another printed code, so it joins the list on first edit instead of
-    // staying a separate field that could contradict the barcode list.
-    barcodes: [item.gtin ?? '', ...(item.barcodes ?? [])]
+    // staying a separate field that could contradict the barcode list. The literal "None"
+    // placeholder some rows carry in gtin is not a code and must never join the list -
+    // otherwise a deleted GTIN 2 resurrects on every reopen.
+    barcodes: [item.gtin && item.gtin.trim().toLowerCase() !== 'none' ? item.gtin : '', ...(item.barcodes ?? [])]
       .map((code) => code.trim())
       .filter((code, index, all) => code !== '' && code !== item.barcode.trim() && all.indexOf(code) === index),
     gtin: '',
@@ -664,4 +666,18 @@ export function itemMovementTotals(
   }, 0);
 
   return { onHandQty, purchasedQty, bonusReceivedQty, soldQty, salesReturnQty, stockCostValue, stockRetailValue };
+}
+
+// On-hand quantity per item summed over the given (already branch-scoped) batches in ONE pass.
+// The POS search dropdown shows this next to each suggestion, so it is computed once per batch
+// change - never by filtering the batch list per suggestion per keystroke. Items with no batch
+// are absent from the map (callers read them as 0), matching itemMovementTotals' onHandQty.
+export function onHandQtyByItem(
+  batches: Iterable<Pick<Batch, 'itemId' | 'qtyOnHand'>>,
+): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const batch of batches) {
+    totals.set(batch.itemId, (totals.get(batch.itemId) ?? 0) + batch.qtyOnHand);
+  }
+  return totals;
 }

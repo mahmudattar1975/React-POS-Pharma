@@ -40,7 +40,7 @@ export type ScanResult =
   // More than one product answers to the scanned code (allowed for cosmetics). The cashier must
   // choose the pack in front of them; the till must never silently sell the first match.
   | { type: 'choose-item'; items: Item[]; scan: string }
-  | { type: 'choose-batch'; item: Item; batches: Batch[]; expiredBatches?: Batch[] };
+  | { type: 'choose-batch'; item: Item; batches: Batch[]; expiredBatches?: Batch[]; scannedBatchId?: string };
 
 interface CartState {
   lines: CartLine[];
@@ -240,8 +240,16 @@ function resolveScannedItem(
       return added ? { type: 'added', item } : { type: 'out-of-stock', item };
     }
 
-    const added = get().addLineForBatch(item, matched, 1);
-    return added ? { type: 'added', item } : { type: 'out-of-stock', item };
+    // A GS1 batch/expiry scan identifies the lot but must NOT auto-add the line: the cashier needs
+    // to see the other batches and confirm quantity (same reason purchase stops at the qty field).
+    // Show all sellable batches, with the scanned batch marked for easy selection.
+    return {
+      type: 'choose-batch',
+      item,
+      batches: available,
+      expiredBatches: onHand.filter((b) => isExpired(b.expiryDate)),
+      scannedBatchId: matched.id,
+    };
   }
 
   return get().pickItem(item);

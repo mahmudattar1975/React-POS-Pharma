@@ -23,14 +23,18 @@ import {
   effectiveTierDiscount,
   formatDiscountInput,
   formatDiscountPercent,
+  formatTierAmountInput,
   formatVendorNo,
   lastBatchPurchasePrice,
   lastPurchaseUnitPrice,
+  maskPercentText,
   maxVendorNumber,
   nextVendorNumber,
   previewPurchaseLine,
   pricePurchaseLine,
   splitReturnQty,
+  tier1AmountToFraction,
+  tier1FractionToAmount,
 } from './purchasing';
 
 function item(overrides: Partial<Item> = {}): Item {
@@ -573,6 +577,53 @@ describe('discount input mask', () => {
   it('round-trips a typed percentage through storage and back into the field', () => {
     const typed = '16.67';
     expect(formatDiscountInput(discountInputToFraction(typed))).toBe(typed);
+  });
+});
+
+// Discount 1 amount<->percent (owner example): qty 5 @ 10 SAR -> gross 50; a value-off of
+// 6.818 SAR is fraction 0.13636, which the ##.## percent mask shows as 13.64%. The fraction
+// stays full-precision in the cascade (13.64% would only be 6.82), so the typed amount and
+// the posted amount are the same money.
+describe('tier-1 discount amount <-> percent', () => {
+  it('converts the owner example: amount 6.818 on gross 50 -> fraction 0.13636 (shows 13.64%)', () => {
+    expect(tier1AmountToFraction(6.818, 50)).toBeCloseTo(0.13636, 10);
+    expect(formatDiscountInput(tier1AmountToFraction(6.818, 50))).toBe('13.64');
+    expect(maskPercentText(0.13636)).toBe('13.64');
+  });
+
+  it('derives the amount from a typed percent: 13.64% of 50 = 6.82, and 16.67% of 50 = 8.335', () => {
+    expect(tier1FractionToAmount(0.1364, 50)).toBe(6.82);
+    expect(tier1FractionToAmount(0.1667, 50)).toBe(8.335);
+    expect(formatTierAmountInput(8.335)).toBe('8.335');
+    expect(formatTierAmountInput(6.82)).toBe('6.820');
+    expect(formatTierAmountInput(0)).toBe('');
+  });
+
+  it('keeps edge cases safe: zero/invalid gross or amount is 0, fraction capped at 1', () => {
+    expect(tier1AmountToFraction(6.818, 0)).toBe(0);
+    expect(tier1AmountToFraction(-1, 50)).toBe(0);
+    expect(tier1AmountToFraction(75, 50)).toBe(1);
+    expect(tier1FractionToAmount(0.5, -10)).toBe(0);
+    expect(maskPercentText(0)).toBe('');
+    expect(maskPercentText(0.1667)).toBe('16.67');
+    expect(maskPercentText(1)).toBe('100.00');
+    expect(maskPercentText(0.13636)).toBe('13.64');
+    // A stored fraction derived from a typed AMOUNT may carry 4+ decimals (0.13636): the
+    // field shows the mask, but the cascade keeps the full precision - never re-parse this.
+    expect(maskPercentText(0.13636)).not.toBe('0.14');
+  });
+
+  it('round-trips through the preview cascade: amount 6.818 posts as net 43.182', () => {
+    const line = pricePurchaseLine({
+      item: { id: 'itm-1', barcode: '1', nameAr: '', nameEn: 'X', unit: 'Box', category: 'Drug', basePrice: 10, vatRate: 0, requiresBatchTracking: true, reorderLevel: 0 } as never,
+      qty: 5,
+      batchNo: 'B1',
+      expiryDate: null,
+      unitPurchasePrice: 10,
+      discountTiers: [tier1AmountToFraction(6.818, 50), 0, 0],
+    });
+    expect(line.discount1Amount).toBe(6.818);
+    expect(line.netExclVat).toBe(43.182);
   });
 });
 

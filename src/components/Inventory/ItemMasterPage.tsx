@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import SyncIcon from '@mui/icons-material/Sync';
@@ -42,6 +43,7 @@ import { usePendingSyncStore } from '../../store/pendingSyncStore';
 import { importItems } from '../../api/itemImportApi';
 import { importedRecordToItem, itemToImportPayload } from '../../utils/itemImport';
 import ItemMasterFormDialog from './ItemMasterFormDialog';
+import PurchaseBarcodeLabelsDialog from '../Purchasing/PurchaseBarcodeLabelsDialog';
 import ItemImportDialog from './ItemImportDialog';
 import ItemMastersPage from './ItemMastersPage';
 
@@ -91,6 +93,9 @@ export default function ItemMasterPage() {
   const deferredFilter = useDeferredValue(filter);
   const deferredStatusFilter = useDeferredValue(statusFilter);
   const [dialog, setDialog] = useState<{ open: boolean; item: Item | null }>({ open: false, item: null });
+  // Shelf labels for one item (same dialog as purchase invoices); the default count is the
+  // item's total on-hand in this branch, computed from the same totals the table shows.
+  const [labelItem, setLabelItem] = useState<Item | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Item | null>(null);
@@ -314,12 +319,16 @@ export default function ItemMasterPage() {
       upsertImportedItems([adopted]);
       // Adoption unions alias lists and takes the import result's isActive=true; a form save
       // carries the full alias list plus the branch-local Active flag, so restore exactly
-      // those two from the form input after adoption.
+      // those two from the form input after adoption. The pack ladder follows the same rule:
+      // the form value (present ladder or an explicit clear) is authoritative locally.
       useCatalogStore.setState((s) => ({
         items: s.items.map((i) => (i.id === adopted.id
           ? {
             ...i, barcodes: [...(adopted.barcodes ?? [])], isActive: input.isActive ?? i.isActive,
             scientificMaterials: input.scientificMaterials ?? i.scientificMaterials,
+            // Not `?? i.pack`: a blanked ladder must clear locally too, and spreading an
+            // explicit undefined below does exactly that.
+            pack: input.pack,
           }
           : i)),
       }));
@@ -480,6 +489,7 @@ export default function ItemMasterPage() {
               vendorNamesByNo={vendorNamesByNo}
               onOpenEdit={openEdit}
               onRequestDelete={requestDelete}
+              onPrintLabels={(item) => setLabelItem(item)}
             />
           </TableBody>
         </Table>
@@ -525,11 +535,21 @@ export default function ItemMasterPage() {
           receivingLog={receivingLog}
           saleLines={saleLines}
           onSave={save}
+          onPrintLabels={(it) => setLabelItem(it)}
           onClose={() => setDialog({ open: false, item: null })}
           error={saveError}
           saving={savingItem}
         />
       )}
+
+      <PurchaseBarcodeLabelsDialog
+        open={labelItem !== null}
+        invoice={null}
+        items={items}
+        item={labelItem}
+        defaultQty={labelItem ? (totalsByItem.get(labelItem.id)?.onHandQty ?? 0) : 0}
+        onClose={() => setLabelItem(null)}
+      />
 
       <Dialog open={!!deleteTarget} onClose={() => setDeleteTarget(null)} maxWidth="xs" fullWidth>
         <DialogTitle><T>Delete item?</T></DialogTitle>
@@ -562,13 +582,14 @@ export default function ItemMasterPage() {
 // Memoized rows: keystroke renders (urgent pass, deferred filter not yet updated) reuse the
 // previous table instead of re-diffing 50 MUI rows per character typed at catalogue scale.
 const ItemRows = memo(function ItemRows({
-  rows, manufacturerNamesByKey, vendorNamesByNo, onOpenEdit, onRequestDelete,
+  rows, manufacturerNamesByKey, vendorNamesByNo, onOpenEdit, onRequestDelete, onPrintLabels,
 }: {
   rows: Array<{ item: Item; itemNo: number | undefined; totals: ReturnType<typeof itemMovementTotals> }>;
   manufacturerNamesByKey: Map<string, string>;
   vendorNamesByNo: Map<string, string>;
   onOpenEdit: (item: Item) => void;
   onRequestDelete: (item: Item) => void;
+  onPrintLabels: (item: Item) => void;
 }) {
   const tr = useT();
   return (
@@ -666,6 +687,15 @@ const ItemRows = memo(function ItemRows({
                     )}
                   </TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    <IconButton
+                      size="small"
+                      color="secondary"
+                      title={tr('Print barcode labels')}
+                      aria-label={tr('Print barcode labels')}
+                      onClick={(e) => { e.stopPropagation(); onPrintLabels(item); }}
+                    >
+                      <QrCode2OutlinedIcon fontSize="small" />
+                    </IconButton>
                     <IconButton
                       size="small"
                       title={tr('Edit item')}
