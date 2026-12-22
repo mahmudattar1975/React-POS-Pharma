@@ -58,6 +58,28 @@ function yymmddToIso(yymmdd: string): string | null {
   return `${yyyy}-${mm}-${String(resolvedDay).padStart(2, '0')}`;
 }
 
+// Saudi/pharma fixed-layout without AI(01)/AI(21) prefixes and no FNC1:
+// GTIN(14) + serial(13 typical) + 17YYMMDD + 10 + lot
+function parseFixedGs1(s: string): ParsedGs1 | null {
+  const m = /^(\d{14})([A-Za-z0-9]{1,20})(17)(\d{6})(10)([A-Za-z0-9]{1,20})$/.exec(s);
+  if (!m) return null;
+  const [, gtin, serialNo, , expiryRaw, , batchNo] = m;
+  const errors: string[] = [];
+  const expiryDate = yymmddToIso(expiryRaw);
+  if (!expiryDate) errors.push('invalid-expiry');
+  if (batchNo.length > 20) errors.push('batch-too-long');
+  if (serialNo.length > 20) errors.push('serial-too-long');
+  return {
+    gtin,
+    serialNo,
+    batchNo,
+    expiryDate: expiryDate ?? undefined,
+    gtinCheckDigitValid: gtinCheckDigitValid(gtin),
+    isValid: errors.length === 0,
+    error: errors.length ? errors.join(',') : undefined,
+  };
+}
+
 // Heuristic mirrored from the legacy PowerBuilder screen: a GS1 payload is recognized by being
 // longer than a plain barcode and starting with a 14-digit numeric GTIN under AI (01), optionally
 // preceded by the AIM identifier "]d2" some scanners prepend to DataMatrix/QR reads.
@@ -66,7 +88,8 @@ export function looksLikeGs1(scan: string): boolean {
   if (s.length <= 16) return false;
   if (/^01\d{14}/.test(s)) return true;
   // Scanner stripped the leading AI: bare 14-digit GTIN followed by a known AI.
-  return /^\d{14}(17|11|15|10|21|240|30)/.test(s);
+  if (/^\d{14}(17|11|15|10|21|240|30)/.test(s)) return true;
+  return parseFixedGs1(s) !== null;
 }
 
 const KNOWN_AI_PREFIXES = ['01', '11', '15', '17', '10', '21', '240', '30'] as const;
@@ -76,6 +99,9 @@ export function parseGs1(rawScan: string): ParsedGs1 {
   const errors: string[] = [];
   const parsed: Omit<ParsedGs1, 'isValid' | 'error'> = {};
   const stripped = stripAimIdentifier(rawScan.trim());
+  // Fixed-layout Saudi pharma GS1 without AI prefixes: GTIN(14)+serial+17YYMMDD+10lot
+  const fixed = parseFixedGs1(stripped);
+  if (fixed) return fixed;
   const startsWithKnownAi = KNOWN_AI_PREFIXES.some((ai) => stripped.startsWith(ai));
   // Tolerate scanners that strip the leading AI(01) only: a bare 14-digit GTIN followed by a
   // known AI. Anything else starting with a known AI is parsed in place (never shifted).

@@ -131,6 +131,21 @@ describe('parseGs1 hardening (SFDA spec cases)', () => {
     expect(parseGs1(`0106281007320014112501011727010110AX${GS}21SN1`).productionDate).toBe('2025-01-01');
   });
 
+  it('parses fixed-layout Saudi GS1 without AI(01)/AI(21) prefixes (GTIN+serial+17+10)', () => {
+    // Real sample: GTIN(14) + serial(13) + 17YYMMDD + 10lot
+    const raw = '0628507400032116419868318461726053110E182683';
+    expect(looksLikeGs1(raw)).toBe(true);
+    expect(parseGs1(raw)).toEqual({
+      gtin: '06285074000321',
+      serialNo: '1641986831846',
+      batchNo: 'E182683',
+      expiryDate: '2026-05-31',
+      gtinCheckDigitValid: true,
+      isValid: true,
+      error: undefined,
+    });
+  });
+
   it('plain EAN-13 is not GS1', () => {
     expect(looksLikeGs1('5901234123457')).toBe(false);
     expect(looksLikeGs1('012345678905')).toBe(false);
