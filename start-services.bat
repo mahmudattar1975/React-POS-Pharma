@@ -21,6 +21,20 @@ echo Dev    :5173 ...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "Start-Process -FilePath '%NODE%' -ArgumentList '\"%ROOT%\node_modules\vite\bin\vite.js\"' -WorkingDirectory '%ROOT%' -WindowStyle Hidden"
 
+REM --- dotnet-pos :5000 (optional - same folder detection as the installer) ---
+set "POSFOLDER="
+if exist "%ROOT%\dotnet-pos.exe" set "POSFOLDER=%ROOT%"
+if not defined POSFOLDER if exist "%ROOT%\..\React-Backend-Portable-main\dotnet-pos.exe" set "POSFOLDER=%ROOT%\..\React-Backend-Portable-main"
+if not defined POSFOLDER if exist "%ROOT%\..\dotnet-pos\dotnet-pos.exe" set "POSFOLDER=%ROOT%\..\dotnet-pos"
+if not defined POSFOLDER if exist "%ROOT%\dotnet-pos\dotnet-pos.exe" set "POSFOLDER=%ROOT%\dotnet-pos"
+if defined POSFOLDER (
+  echo dotnet-pos :5000 ...
+  powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+    "Start-Process -FilePath '%POSFOLDER%\dotnet-pos.exe' -WorkingDirectory '%POSFOLDER%' -WindowStyle Hidden -RedirectStandardOutput '%POSFOLDER%\dotnet-pos.out.log' -RedirectStandardError '%POSFOLDER%\dotnet-pos.err.log'"
+) else (
+  echo dotnet-pos :5000 skipped ^(folder not found next to this one^)
+)
+
 echo.
 echo Started. Wait ~10 seconds, then open:
 echo   http://localhost:5173        (app)
