@@ -98,10 +98,13 @@ pause
 exit /b 0
 
 :killport
+REM If port %~1 is listening, close the old listener; otherwise do nothing.
+REM A short wait lets the OS release the port before the new service binds.
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr LISTENING ^| findstr ":%~1 "') do (
   echo Stopping previous listener on port %~1 (PID %%P)
   taskkill /PID %%P /F >nul 2>&1
 )
+ping -n 3 127.0.0.1 >nul
 exit /b 0
 
 :writeVbs
