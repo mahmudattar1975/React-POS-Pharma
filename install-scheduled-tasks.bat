@@ -64,16 +64,21 @@ schtasks /create /tn "PharmacyApp-Dev5173" /sc onlogon /rl limited ^
   /tr "\"%NODE%\" \"%ROOT%\node_modules\vite\bin\vite.js\"" /f
 if errorlevel 1 goto :fail
 
-REM --- task 3 (optional): dotnet-pos :5000 - hidden window, log to file ---
+REM --- task 3 (optional): dotnet-pos :5000 via a tiny launcher script ---
+REM (schtasks /tr is capped at 261 chars, so the PowerShell Start-Process
+REM  command lives in run-dotnet-pos.vbs inside the POS folder instead)
 if defined POSFOLDER (
+  >"%POSFOLDER%\run-dotnet-pos.vbs" echo Set sh = CreateObject("WScript.Shell")
+  >>"%POSFOLDER%\run-dotnet-pos.vbs" echo sh.CurrentDirectory = "%POSFOLDER%"
+  >>"%POSFOLDER%\run-dotnet-pos.vbs" echo sh.Run "cmd.exe /c """"%POSFOLDER%\dotnet-pos.exe"" 1>""%POSFOLDER%\dotnet-pos.out.log"" 2>""%POSFOLDER%\dotnet-pos.err.log""""", 0, False
   schtasks /create /tn "PharmacyApp-DotnetPos5000" /sc onlogon /rl limited ^
-    /tr "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process -FilePath '%POSFOLDER%\dotnet-pos.exe' -WorkingDirectory '%POSFOLDER%' -WindowStyle Hidden -RedirectStandardOutput '%POSFOLDER%\dotnet-pos.out.log' -RedirectStandardError '%POSFOLDER%\dotnet-pos.err.log'\"" /f
+    /tr "wscript.exe \"%POSFOLDER%\run-dotnet-pos.vbs\"" /f
   if errorlevel 1 goto :fail
 )
 
 REM --- enable auto-restart on failure (Settings: restart 3x, 1 min apart) ---
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$names=@('PharmacyApp-Server4300','PharmacyApp-Dev5173'); if('%POSFOLDER%' -ne ''){$names+='PharmacyApp-DotnetPos5000'}; foreach($n in $names){ $s=New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden; Set-ScheduledTask -TaskName $n -Settings $s | Out-Null }"
+  "try{ $names=@('PharmacyApp-Server4300','PharmacyApp-Dev5173'); if('%POSFOLDER%' -ne ''){$names+='PharmacyApp-DotnetPos5000'}; $s=New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden; foreach($n in $names){ Set-ScheduledTask -TaskName $n -Settings $s -ErrorAction Stop | Out-Null } }catch{ Write-Host ('note: restart settings skipped - ' + $_.Exception.Message) }"
 
 REM --- start them right now (no reboot needed) ---
 schtasks /run /tn "PharmacyApp-Server4300"
@@ -111,7 +116,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$set=New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden;" ^
   "Register-ScheduledTask -TaskName 'PharmacyApp-Server4300' -Action $srv -Trigger $logon -Settings $set -Force | Out-Null;" ^
   "Register-ScheduledTask -TaskName 'PharmacyApp-Dev5173' -Action $dev -Trigger $logon -Settings $set -Force | Out-Null;" ^
-  "if('%POSFOLDER%' -ne ''){ $pos=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -Command \"Start-Process -FilePath ''%POSFOLDER%\dotnet-pos.exe'' -WorkingDirectory ''%POSFOLDER%'' -WindowStyle Hidden -RedirectStandardOutput ''%POSFOLDER%\dotnet-pos.out.log'' -RedirectStandardError ''%POSFOLDER%\dotnet-pos.err.log''\"'); Register-ScheduledTask -TaskName 'PharmacyApp-DotnetPos5000' -Action $pos -Trigger $logon -Settings $set -Force | Out-Null; Start-ScheduledTask -TaskName 'PharmacyApp-DotnetPos5000' };" ^
+  "if('%POSFOLDER%' -ne ''){ $pos=New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('\"%POSFOLDER%\run-dotnet-pos.vbs\"') -WorkingDirectory '%POSFOLDER%'; Register-ScheduledTask -TaskName 'PharmacyApp-DotnetPos5000' -Action $pos -Trigger $logon -Settings $set -Force | Out-Null; Start-ScheduledTask -TaskName 'PharmacyApp-DotnetPos5000' };" ^
   "Start-ScheduledTask -TaskName 'PharmacyApp-Server4300';" ^
   "Start-ScheduledTask -TaskName 'PharmacyApp-Dev5173';" ^
   "Write-Host 'Tasks installed via PowerShell.'"
