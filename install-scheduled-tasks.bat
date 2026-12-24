@@ -57,7 +57,7 @@ schtasks /delete /tn "PharmacyApp-DotnetPos5000" /f >nul 2>&1
 
 REM --- task 1: Express server :4300 (compiled dist) ---
 schtasks /create /tn "PharmacyApp-Server4300" /sc onlogon /rl limited ^
-  /tr "\"%NODE%\" \"%ROOT%\server\dist\index.js\"" /f
+  /tr "cmd.exe /c cd /d \"\"%ROOT%\server\"\" ^&^& \"\"%NODE%\"\" \"\"%ROOT%\server\dist\index.js\"\"" /f
 if errorlevel 1 goto :fail
 
 REM --- task 2: Vite dev server :5173 (vite binary directly - no npm/cmd layer) ---
@@ -125,7 +125,7 @@ echo schtasks needs elevation here - retrying via PowerShell
 echo Register-ScheduledTask (current user, no admin)...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
-  "$srv=New-ScheduledTaskAction -Execute '%NODE%' -Argument '\"%ROOT%\server\dist\index.js\"' -WorkingDirectory '%ROOT%';" ^
+  "$srv=New-ScheduledTaskAction -Execute '%NODE%' -Argument '\"%ROOT%\server\dist\index.js\"' -WorkingDirectory '%ROOT%\server';" ^
   "$dev=New-ScheduledTaskAction -Execute '%NODE%' -Argument '\"%ROOT%\node_modules\vite\bin\vite.js\" --host 127.0.0.1 --port 5173 --strictPort --config \"%ROOT%\vite.config.ts\"' -WorkingDirectory '%ROOT%';" ^
   "$logon=New-ScheduledTaskTrigger -AtLogOn;" ^
   "$set=New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden;" ^

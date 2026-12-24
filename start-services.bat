@@ -19,7 +19,7 @@ REM     duplicate Vite instances jumping to 5174/5175.
 call :ensureport 4300
 echo Server :4300 ...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "Start-Process -FilePath '%NODE%' -ArgumentList '\"%ROOT%\server\dist\index.js\"' -WorkingDirectory '%ROOT%' -WindowStyle Hidden"
+  "Start-Process -FilePath '%NODE%' -ArgumentList '\"%ROOT%\server\dist\index.js\"' -WorkingDirectory '%ROOT%\server' -WindowStyle Hidden"
 
 call :ensureport 5173
 call :sweepvite
