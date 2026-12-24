@@ -66,7 +66,7 @@ REM tree (EBUSY spam on locked registry hives) and deps fail to resolve - so
 REM the action cds into the project first (verified: HTTP up, zero EBUSY).
 REM --strictPort makes a busy 5173 fail loudly instead of escaping to 5174.
 schtasks /create /tn "PharmacyApp-Dev5173" /sc onlogon /rl limited ^
-  /tr "cmd.exe /c \"cd /d \"%ROOT%\" && \"%NODE%\" \"%ROOT%\node_modules\vite\bin\vite.js\" --host 127.0.0.1 --port 5173 --strictPort\"" /f
+  /tr "cmd.exe /c cd /d \"\"%ROOT%\"\" ^&^& \"\"%NODE%\"\" \"\"%ROOT%\node_modules\vite\bin\vite.js\"\" --host 127.0.0.1 --port 5173 --strictPort" /f
 if errorlevel 1 goto :fail
 
 REM --- task 3 (optional): dotnet-pos :5000 via a tiny launcher script ---
