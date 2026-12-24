@@ -65,12 +65,12 @@ schtasks /create /tn "PharmacyApp-Dev5173" /sc onlogon /rl limited ^
 if errorlevel 1 goto :fail
 
 REM --- task 3 (optional): dotnet-pos :5000 via a tiny launcher script ---
-REM (schtasks /tr is capped at 261 chars, so the PowerShell Start-Process
-REM  command lives in run-dotnet-pos.vbs inside the POS folder instead)
+REM (schtasks /tr is capped at 261 chars, so the launcher command lives in
+REM  run-dotnet-pos.vbs inside the POS folder instead. The .vbs is written by
+REM  the :writeVbs subroutine - NEVER inside a ^(...) block: the parens in
+REM  CreateObject^(^) would terminate the block and truncate the line.)
+if defined POSFOLDER call :writeVbs
 if defined POSFOLDER (
-  >"%POSFOLDER%\run-dotnet-pos.vbs" echo Set sh = CreateObject("WScript.Shell")
-  >>"%POSFOLDER%\run-dotnet-pos.vbs" echo sh.CurrentDirectory = "%POSFOLDER%"
-  >>"%POSFOLDER%\run-dotnet-pos.vbs" echo sh.Run "cmd.exe /c """"%POSFOLDER%\dotnet-pos.exe"" 1>""%POSFOLDER%\dotnet-pos.out.log"" 2>""%POSFOLDER%\dotnet-pos.err.log""""", 0, False
   schtasks /create /tn "PharmacyApp-DotnetPos5000" /sc onlogon /rl limited ^
     /tr "wscript.exe \"%POSFOLDER%\run-dotnet-pos.vbs\"" /f
   if errorlevel 1 goto :fail
@@ -102,6 +102,12 @@ for /f "tokens=5" %%P in ('netstat -ano ^| findstr LISTENING ^| findstr ":%~1 "'
   echo Stopping previous listener on port %~1 (PID %%P)
   taskkill /PID %%P /F >nul 2>&1
 )
+exit /b 0
+
+:writeVbs
+>"%POSFOLDER%\run-dotnet-pos.vbs" echo Set sh = CreateObject("WScript.Shell")
+>>"%POSFOLDER%\run-dotnet-pos.vbs" echo sh.CurrentDirectory = "%POSFOLDER%"
+>>"%POSFOLDER%\run-dotnet-pos.vbs" echo sh.Run "cmd.exe /c """"%POSFOLDER%\dotnet-pos.exe"" 1>""%POSFOLDER%\dotnet-pos.out.log"" 2>""%POSFOLDER%\dotnet-pos.err.log""""", 0, False
 exit /b 0
 
 :fail
