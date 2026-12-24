@@ -25,7 +25,7 @@ call :ensureport 5173
 call :sweepvite
 echo Dev    :5173 ...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "Start-Process -FilePath '%NODE%' -ArgumentList '\"%ROOT%\node_modules\vite\bin\vite.js\"' -WorkingDirectory '%ROOT%' -WindowStyle Hidden"
+  "Start-Process -FilePath '%NODE%' -ArgumentList '\"%ROOT%\node_modules\vite\bin\vite.js\" --host 127.0.0.1 --port 5173 --strictPort --config \"%ROOT%\vite.config.ts\"' -WorkingDirectory '%ROOT%' -WindowStyle Hidden"
 
 REM --- dotnet-pos :5000 (optional - same folder detection as the installer) ---
 set "POSFOLDER="

@@ -7,6 +7,25 @@ import { defineConfig } from 'vitest/config'
 // tests live outside its tsconfig (which only builds src), so they are included here.
 export default defineConfig({
   plugins: [react()],
+  // Pin the dev-server root to this project folder, and never follow the watcher
+  // outside it. Without this, launching vite from a wrong cwd (e.g. an elevated
+  // CMD sitting in C:\Windows\System32) makes the file watcher walk the OS tree
+  // and spam EBUSY errors on locked registry hives. `ignored` covers the usual
+  // suspects even if the root is somehow wider.
+  server: {
+    fs: { strict: false },
+    watch: {
+      ignored: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/.git/**',
+        '**/server/**',
+        '**/e2e/**',
+        '**/test-results/**',
+        'C:/Windows/**',
+      ],
+    },
+  },
   build: {
     rolldownOptions: {
       output: {

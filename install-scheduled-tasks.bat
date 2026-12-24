@@ -60,8 +60,13 @@ schtasks /create /tn "PharmacyApp-Server4300" /sc onlogon /rl limited ^
 if errorlevel 1 goto :fail
 
 REM --- task 2: Vite dev server :5173 (vite binary directly - no npm/cmd layer) ---
+REM Vite takes its project root from the CURRENT directory, and scheduled
+REM tasks start in System32. Without an explicit cd the watcher walks the OS
+REM tree (EBUSY spam on locked registry hives) and deps fail to resolve - so
+REM the action cds into the project first (verified: HTTP up, zero EBUSY).
+REM --strictPort makes a busy 5173 fail loudly instead of escaping to 5174.
 schtasks /create /tn "PharmacyApp-Dev5173" /sc onlogon /rl limited ^
-  /tr "\"%NODE%\" \"%ROOT%\node_modules\vite\bin\vite.js\"" /f
+  /tr "cmd.exe /c \"cd /d \"%ROOT%\" && \"%NODE%\" \"%ROOT%\node_modules\vite\bin\vite.js\" --host 127.0.0.1 --port 5173 --strictPort\"" /f
 if errorlevel 1 goto :fail
 
 REM --- task 3 (optional): dotnet-pos :5000 via a tiny launcher script ---
@@ -120,7 +125,7 @@ echo Register-ScheduledTask (current user, no admin)...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$srv=New-ScheduledTaskAction -Execute '%NODE%' -Argument '\"%ROOT%\server\dist\index.js\"' -WorkingDirectory '%ROOT%';" ^
-  "$dev=New-ScheduledTaskAction -Execute '%NODE%' -Argument '\"%ROOT%\node_modules\vite\bin\vite.js\"' -WorkingDirectory '%ROOT%';" ^
+  "$dev=New-ScheduledTaskAction -Execute '%NODE%' -Argument '\"%ROOT%\node_modules\vite\bin\vite.js\" --host 127.0.0.1 --port 5173 --strictPort --config \"%ROOT%\vite.config.ts\"' -WorkingDirectory '%ROOT%';" ^
   "$logon=New-ScheduledTaskTrigger -AtLogOn;" ^
   "$set=New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -Hidden;" ^
   "Register-ScheduledTask -TaskName 'PharmacyApp-Server4300' -Action $srv -Trigger $logon -Settings $set -Force | Out-Null;" ^
