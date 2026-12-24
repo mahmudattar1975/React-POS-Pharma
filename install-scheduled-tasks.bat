@@ -37,6 +37,7 @@ if exist "%ROOT%\dotnet-pos.exe" set "POSFOLDER=%ROOT%"
 if not defined POSFOLDER if exist "%ROOT%\..\React-Backend-Portable-main\dotnet-pos.exe" set "POSFOLDER=%ROOT%\..\React-Backend-Portable-main"
 if not defined POSFOLDER if exist "%ROOT%\..\dotnet-pos\dotnet-pos.exe" set "POSFOLDER=%ROOT%\..\dotnet-pos"
 if not defined POSFOLDER if exist "%ROOT%\dotnet-pos\dotnet-pos.exe" set "POSFOLDER=%ROOT%\dotnet-pos"
+if not defined POSFOLDER if exist "%ROOT%\React-Backend-Portable-main\dotnet-pos.exe" set "POSFOLDER=%ROOT%\React-Backend-Portable-main"
 if defined POSFOLDER for %%I in ("%POSFOLDER%") do set "POSFOLDER=%%~fI"
 
 echo Root folder : %ROOT%
